@@ -80,6 +80,8 @@ export function target(at: number, calendar: Calendar, priority: Priority) {
   }
   return cursor;
 }
+// General cases require operational access. Specialist grants stay within their category.
+const generalRoles = "('admin','support','publisher','backup','responder','viewer')";
 export function customerScope(store: Store, user: Actor, domain: string, category: Category, page: string) {
   check(user.portal === 'management', 403);
   const role = category === 'billing' || category === 'privacy' ? category : undefined;
@@ -87,11 +89,10 @@ export function customerScope(store: Store, user: Actor, domain: string, categor
   else
     check(
       teamRole(store, domain, user.id, 'admin', page) ||
-        store.db.get("SELECT 1 FROM team_grant WHERE domain=? AND principal=? AND page IN ('',?)", [
-          domain,
-          user.id,
-          page,
-        ]),
+        store.db.get(
+          `SELECT 1 FROM team_grant WHERE domain=? AND principal=? AND page IN ('',?) AND role IN ${generalRoles}`,
+          [domain, user.id, page]
+        ),
       403
     );
 }
@@ -146,20 +147,24 @@ export function recipient(store: Store, r: Ticket) {
   return store.hash('support-recipient', JSON.stringify([r.domain, r.id, r.customer, r.version]));
 }
 export function customerDomains(store: Store, id: string) {
-  return store.db.all<{ domain: string; page: string; host: string | null; billing: number; privacy: number }>(
-    `WITH scopes AS (
+  return store.db
+    .all<{ domain: string; page: string; host: string | null; billing: number; privacy: number; general: number }>(
+      `WITH scopes AS (
        SELECT p.domain,'' page FROM platforms p JOIN platform_term t USING(domain)
        WHERE owner=? AND retired IS NULL
        UNION SELECT g.domain,g.page FROM team_grant g JOIN platform_term t USING(domain)
        WHERE g.principal=? AND t.retired IS NULL
      )
      SELECT s.domain,s.page,p.host,
+       (EXISTS(SELECT 1 FROM platforms WHERE domain=s.domain AND owner=?) OR
+        EXISTS(SELECT 1 FROM team_grant WHERE domain=s.domain AND principal=? AND page IN('',s.page) AND role IN ${generalRoles})) general,
        EXISTS(SELECT 1 FROM team_grant WHERE domain=s.domain AND principal=? AND page IN('',s.page) AND role='billing') billing,
        EXISTS(SELECT 1 FROM team_grant WHERE domain=s.domain AND principal=? AND page IN('',s.page) AND role='privacy') privacy
      FROM scopes s LEFT JOIN pages p ON p.domain=s.domain AND p.id=s.page AND p.state='active'
      WHERE s.page='' OR p.id IS NOT NULL ORDER BY s.domain,s.page LIMIT 100`,
-    [id, id, id, id]
-  );
+      [id, id, id, id, id, id]
+    )
+    .filter((d) => d.general || d.billing || d.privacy);
 }
 
 interface Filter {
@@ -201,7 +206,7 @@ export function list(store: Store, user: Actor, f: Filter) {
    AND (c.category<>'privacy' OR c.domain IN (SELECT value FROM json_each(?)))`
     : `c.customer=? AND ((c.category NOT IN('privacy','billing') AND p.owner=c.customer)
    OR EXISTS (SELECT 1 FROM team_grant g WHERE g.domain=c.domain AND g.principal=c.customer
-    AND (g.page='' OR g.page=c.page) AND (c.category NOT IN('privacy','billing') OR g.role=c.category)))`;
+    AND (g.page='' OR g.page=c.page) AND ((c.category NOT IN('privacy','billing') AND g.role IN ${generalRoles}) OR g.role=c.category)))`;
   const params: (string|number)[] = staff
     ? [
         JSON.stringify(person?.supportDomains ?? []),

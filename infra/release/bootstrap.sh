@@ -38,7 +38,11 @@ install -d -m 0700 /var/backups/uptimefinch
 install -d -m 0700 -o uf-writer -g uf-gateway /var/lib/uf-customer-ledger
 install -d -m 0700 -o uf-writer -g uf-gateway /var/lib/uf-journal
 install -d -m 2750 -o uf-writer -g uf-public /var/lib/uf-public
-install -m 0755 "$1" /opt/uptimefinch/node
+node_next=$(mktemp /opt/uptimefinch/.node.XXXXXXXX)
+trap 'rm -f "$node_next"' EXIT
+install -m 0755 "$1" "$node_next"
+mv -Tf "$node_next" /opt/uptimefinch/node
+trap - EXIT
 for file in admit.py archive.py provision.py check-admin.py snapshot.py recover.py host.py checkpoint.sh gate.sh backup.sh metrics.sh; do install -m 0755 "$here/$file" "$lib/$file"; done
 install -m 0755 "$here/activate.sh" /usr/local/sbin/uf-activate
 install -m 0644 "$here/uptimefinch.caddy" "$etc/uptimefinch.caddy"

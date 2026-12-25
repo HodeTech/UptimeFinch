@@ -8,7 +8,7 @@ Reviewed the website, customer portal and workforce portal from `81a9c78` throug
 
 ## Application checkout and workforce menus
 
-**25 December 2026 UTC · development after `1f1279a`.** [Owner direction](owner.md#application-transfers) · [ADR-22](../decisions/22-application-transfers.md) · [Order and approval rules](../reference/contracts.md#application-checkout-v1) · [Current plan](../roadmap/current.md).
+**25 December 2026 UTC · application checkout at `3226cd9`.** [Owner direction](owner.md#application-transfers) · [ADR-22](../decisions/22-application-transfers.md) · [Order and approval rules](../reference/contracts.md#application-checkout-v1) · [Current plan](../roadmap/current.md).
 
 Previously the handoff went from saved draft to technical review. The customer operations flow now shows plan, optional coupon, net USD amount, period, correction link and explicit confirmation on step four. A receipt tells the applicant who acts next and which reference to use. The design follows the [GOV.UK review pattern](https://design-system.service.gov.uk/patterns/check-answers/), [confirmation guidance](https://design-system.service.gov.uk/patterns/confirmation-pages/) and [WCAG 3.3.4](https://www.w3.org/WAI/WCAG22/Understanding/error-prevention-legal-financial-data.html).
 
@@ -26,7 +26,7 @@ Previously the handoff went from saved draft to technical review. The customer o
 | Campaigns | Default to first-month discounts, explain full discounts and show campaign status. |
 | Investigations | Filter active and closed investigations while retaining pagination. |
 
-**Observed locally.** [Order tests](../../tests/release-payment.test.ts) covered prices, expiry, revocation, caps, exact credit, duplicate handling, duty changes, recovery and funded access. [Browser checks](../../scripts/check-customer.ts) covered a Turkish no-script coupon and English transfer approval. Thirteen focused Turkish screens returned 200 at loopback. Layout checks at 320, 375 and 1280 CSS px with 100% and 200% text found no horizontal overflow. The automated axe checks at 320 px reported no violations in the tested rules. These checks do not establish full accessibility conformance.
+**Observed locally.** [Order tests](../../tests/release-payment.test.ts) covered prices, expiry, revocation, caps, exact credit, duplicate handling, and duty changes. [Commerce tests](../../tests/release-commerce.test.ts) exercise recovery and funded access. [Browser checks](../../scripts/check-customer.ts) covered a Turkish no-script coupon and English transfer approval. Thirteen focused Turkish screens returned 200 at loopback. Layout checks at 320, 375 and 1280 CSS px with 100% and 200% text found no horizontal overflow. The automated axe checks at 320 px reported no violations in the tested rules. These checks do not establish full accessibility conformance.
 
 **Limits.** No bank connection, real credit, provider, email, hosted opening or assistive technology user testing. The two decisions use existing hosting and a local database. Hosted load and cost impact remain unmeasured. For rollback follow the [v20 recovery procedure](../runbooks/cx33-production.md#application-checkout-rehearsal).
 
@@ -44,7 +44,7 @@ Previously the handoff went from saved draft to technical review. The customer o
 
 ## Team management · 25 December 2026
 
-**Local change record · development after `df77e8c`.** The authenticated Management portal groups members by platform and shows direct and inherited rights for a selected status page. Operations reviewers have a separate queue. [Team management](../product/portal-workspaces.md#managing-a-team-in-the-local-package) describes the workflow. The existing page identifier and platform domain define the two scopes. This introduces no new role, identity lookup, tenancy layer or delivery channel.
+**Local change record · development after `df77e8c`.** The authenticated Management portal groups members by platform and shows direct and inherited rights for a selected status page. Operations reviewers have a separate queue. [Team management](../product/portal-workspaces.md#managing-a-team-in-the-local-package) describes the workflow. The existing page identifier and platform domain define the two scopes. The directory resolves existing members within the selected platform and preserves the role and tenant boundaries.
 
 | Check | Observed result with synthetic accounts |
 | --- | --- |
@@ -94,7 +94,7 @@ Reviewed the local development build after `314c500`. The [website](../../websit
 
 Local checks included `npm run check`, `node website/build.mjs && node --test website/check.mjs`, `npm run check:ui`, `npm run check:customer` and `npm run check:release`. Browser checks used isolated Chromium and synthetic records. An additional local sweep covered 84 generated HTML files across 12 widths between 320 and 1280 px. A Turkish header wrap at 825 px led to an earlier menu breakpoint. The repeat sweep passed. A separate crawl checked 223 route and language combinations with axe at desktop width and layout checks down to 320 px with enlarged text. A further 12 monitoring views covered pending and measured data. These samples do not establish physical device, other engine or hosted acceptance.
 
-There is no schema, delivery or measurement policy change. To roll back the presentation, rebuild the prior application and website together using the same release profile. Keep the existing maintenance and mail holds.
+This observation concerns the presentation changes alone. The wider PR includes v19 and v20, collector and history changes and the application checkout. To roll back the presentation, rebuild the prior application and website together using the same release profile. Keep the existing maintenance and mail holds.
 
 ## Design decisions
 

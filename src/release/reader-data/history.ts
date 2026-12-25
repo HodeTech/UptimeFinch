@@ -110,7 +110,9 @@ function rateSummary(l: Language, w: Copy, d: HistoryDay | undefined, now: numbe
   return `<div class="day-rates">${stamp}
     ${stat(w.uptime, rates.uptime ? percent(rates.uptime) : w.insufficient)}
     ${rates.coverage ? stat(w.coverage, percent(rates.coverage)) : ''}
-    ${rates.degraded ? stat(w.degradedMinutes, rates.degraded + ' '+w.minuteUnit) : ''}
+    ${rates.unknown !== undefined ? stat(w.unknownMinutes, rates.unknown + ' ' + w.minuteUnit) : ''}
+    ${rates.voteCoverage ? stat(w.voteCoverage, percent(rates.voteCoverage)) : ''}
+    ${rates.degraded ? stat(w.degradedMinutes, rates.degraded + ' ' + w.minuteUnit) : ''}
     ${rates.success ? stat(w.success, percent(rates.success)) : rates.sparse ? stat(w.success, w.sparse) : ''}
     ${rates.incomplete ? '<span>' + w.missing + '</span>' : ''}</div>`;
 }

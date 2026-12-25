@@ -162,8 +162,9 @@ function capacity(store: Store, a: Application, d: Candidate, organization: stri
       );
     }
   }
-  const live = poolUsage(store, 'org/' + store.hash('organization', organization), store.now);
-  const reserved = reservedUsage(store, organization, a.id);
+  const pool = 'org/' + store.hash('organization', organization);
+  const live = poolUsage(store, pool, store.now);
+  const reserved = reservedUsage(store, organization, pool, a.id);
   const wanted = requested(d);
   check(
     live.checks + reserved.checks + wanted.checks <= cap.checks &&

@@ -288,6 +288,14 @@ test('The support form pairs each topic with an eligible scope and preserves dra
   assert.equal((await send(customer, 'open', fields)).status, 303);
   assert.equal((await send(customer, 'open', { ...opening, topic })).status, 400);
   assert.ok(db.get("SELECT 1 FROM support_case WHERE domain=? AND category='billing'", [second]));
+  db.run("DELETE FROM team_grant WHERE domain=? AND role='support'", [second]);
+  const billingOnly = await (await customer.get('/support')).text();
+  assert.ok(billingOnly.includes('value="' + topic + '"'));
+  for (const category of ['service', 'access', 'closure']) {
+    const denied = category + '/' + second + '/';
+    assert.ok(!billingOnly.includes('value="' + denied + '"'));
+    assert.equal((await send(customer, 'open', { ...fields, topic: denied })).status, 403);
+  }
   db.run("DELETE FROM team_grant WHERE domain=? AND role='billing'", [second]);
   const response = await customer.post('/support?lang=tr', {
     ...fields,

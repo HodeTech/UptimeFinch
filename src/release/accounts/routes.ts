@@ -37,6 +37,7 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
     app.get('/account', (c) => {
       const actor = account(c, store, realm);
       const tr = t(c);
+      const transfer = realm === 'admin' ? (c.req.query('transfer') ?? '') : '';
       const migrated = linked(store, actor.id);
       const keys = store.db.all<{ id: string; created: number }>(
         'SELECT id,created FROM account_passkey WHERE principal=? ORDER BY created,id LIMIT 4',
@@ -54,12 +55,14 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
         : form(
             c,
             '/account',
-            input(
-              'code',
-              tr('New six-digit authenticator code', 'Yeni altı haneli doğrulama kodu'),
-              '',
-              'autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" required'
-            ) + button(tr('Verify again', 'Yeniden doğrula'), 'verify'),
+            (/^a[0-9a-f]{32}$/u.test(transfer) ? hidden('transfer', transfer) : '') +
+              input(
+                'code',
+                tr('New six-digit authenticator code', 'Yeni altı haneli doğrulama kodu'),
+                '',
+                'autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" required'
+              ) +
+              button(tr('Verify again', 'Yeniden doğrula'), 'verify'),
             actor
           );
       const custodians = actor.roles.includes('custody')
@@ -265,6 +268,9 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
           check(session, 401);
           issue(c, store, actor.id, actor.plan, store.now, session.started);
           store.event(actor.id, 'account_verified', actor.id);
+          const transfer = field(f, 'transfer');
+          if (realm === 'admin' && /^a[0-9a-f]{32}$/u.test(transfer))
+            return () => c.redirect(url(c, '/applications?transfer=' + transfer), 303);
         }
         return () => c.redirect(url(c, '/account'), 303);
       });

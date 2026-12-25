@@ -602,6 +602,10 @@ export class Store {
       'DELETE FROM promotion_hold WHERE rowid IN (SELECT rowid FROM promotion_hold WHERE expires<=? LIMIT 200)',
       [this.now]
     );
+    this.db.run(
+      'DELETE FROM admission_discount WHERE rowid IN (SELECT rowid FROM admission_discount WHERE expires<=? LIMIT 200)',
+      [this.now]
+    );
     this.db.run('DELETE FROM events WHERE at<?', [this.now - 365 * day]);
     this.db.run('DELETE FROM contacts WHERE closed<=?', [this.now - 90 * day]);
   }
@@ -926,7 +930,7 @@ export function protect(app: Hono, surface: Surface, federation = false) {
     failure(e);
     const code = e instanceof AppError ? e.status : 503;
     const tr = t(c);
-    if (code === 429 && c.req.path === '/billing') c.header('Retry-After', '900');
+    if (code === 429 && ['/billing', '/billing/statement'].includes(c.req.path)) c.header('Retry-After', '900');
     if (surface === 'management' && c.req.path.startsWith('/v1/pages/'))
       return c.json(
         {

@@ -87,8 +87,11 @@ function compose(c: Context, domains: ReturnType<typeof customerDomains>, user: 
   const single = available.length === 1 ? available[0] : undefined;
   const options = available.flatMap((d) =>
     categories
-      .filter((k) => (k !== 'billing' && k !== 'privacy') || d[k])
-      .map((k) => [k + '/' + d.domain + '/' + d.page, single ? labels[k] : labels[k] + ' · ' + (d.host ?? d.domain)])
+      .filter((k) => (k === 'billing' || k === 'privacy' ? d[k] : d.general))
+      .map((k) => [
+        k + '/' + d.domain + '/' + d.page,
+        single ? labels[k] : labels[k] + ' · ' + (d.host ?? d.domain),
+      ])
   );
   const selection = draft?.get('topic') ?? (draft ? draft.get('category') + '/' + draft.get('scope') : '');
   const title = tr('Open a case', 'Destek talebi oluştur');

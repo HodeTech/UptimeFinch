@@ -1,6 +1,17 @@
 import { isIP } from 'node:net';
 import { domainToASCII } from 'node:url';
 
+// Inputs are canonical DNS names. Walk labels so siblings with a shared suffix stay independent.
+export function reservedHost(name: string, reserved: ReadonlySet<string>) {
+  for (let host = name; host; ) {
+    if (reserved.has(host)) return true;
+    const dot = host.indexOf('.');
+    if (dot < 0) break;
+    host = host.slice(dot+1);
+  }
+  return false;
+}
+
 export class HostnameError extends Error {
   constructor(message: string) {
     super(message);

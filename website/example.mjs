@@ -10,7 +10,7 @@ function history(t, service, index, labels) {
       <span class="state" data-state="ok">${labels.ok}</span></div>
     <div class="history">
       <div class="bars" aria-hidden="true">${days}</div>
-      <input type="range" class="js" min="0" max="89" value="89" aria-label="${service.name} · ${t('Daily history', 'Günlük geçmiş')}">
+      <input type="range" class="js preview-tool" min="0" max="89" value="89" aria-label="${service.name} · ${t('Daily history', 'Günlük geçmiş')}">
       <span class="tip" aria-hidden="true"></span>
     </div>
     <noscript><p>${service.caption}</p></noscript>
@@ -76,7 +76,7 @@ export function example(t) {
             ${detail?`<p class="explanation">${detail}</p>`:''}
           </div>`).join('')}
         </div>
-        <button type="button" class="follow js" aria-haspopup="dialog">${icon('bell')}${t('Get updates','Bildirimler')}</button>
+        <button type="button" class="follow js preview-tool" aria-haspopup="dialog">${icon('bell')}${t('Get updates','Bildirimler')}</button>
       </div>
       ${services.map((service,i)=>history(t,service,i,labels)).join('')}
       <div class="scale"><span><span class="long">90</span><span class="short">30</span> ${t('days','gün')}</span>
@@ -84,7 +84,7 @@ export function example(t) {
         <span>${t('Today','Bugün')}</span>
       </div>
     </div>
-    <div class="controls js">
+    <div class="controls js preview-tool">
       <strong>${icon('tune')}${t('Demo scenario', 'Demo senaryosu')}</strong>
       <div class="scenarios" role="group" aria-label="${t('Select scenario', 'Senaryo seçin')}">
         ${scenarios.map(({name},i)=>`<button type="button" aria-pressed="${i===0}">${name}</button>`).join('')}

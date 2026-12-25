@@ -33,13 +33,14 @@ export function poolUsage(store: Store, pool: string, at: number, except?: { pag
 }
 
 // Reservations move to the live query exactly once, on opening.
-export function reservedUsage(store: Store, organization: string, exclude = '') {
+export function reservedUsage(store: Store, organization: string, pool: string, exclude = '') {
   const rows = store.db.all<{ candidate: string }>(
     `SELECT a.candidate FROM admission_task t JOIN admission_application a ON a.id=t.application AND a.version=t.version
      LEFT JOIN admission_workspace w ON w.application=a.id LEFT JOIN platform_term p ON p.domain=w.domain
      WHERE t.organization=? AND t.state IN ('preparing','ready') AND t.application<>? AND p.retired IS NULL
+     AND (p.pool=? OR (w.id IS NULL AND t.state='preparing' AND ?))
      AND NOT EXISTS (SELECT 1 FROM pages WHERE id=w.id)`,
-    [organization, exclude]
+    [organization, exclude, pool, Number(pool === 'org/' + store.hash('organization', organization))]
   );
   const total = { checks: 0, series: 0 };
   for (const row of rows) {

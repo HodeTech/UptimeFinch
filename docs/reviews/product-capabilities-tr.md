@@ -1,6 +1,6 @@
 # UptimeFinch hangi özellikleri sunuyor?
 
-**25 Aralık 2026 · İstanbul · Master `f2869b2` · [PR #7 ve doğrulama sonuçları](../evidence/phase05-commerce.md#merge-and-verification).** İlk beş faz tamamlandı. 40 geliştirme işinin 29’u Master dalına alındı (%72,5). [Faz 06’da](../roadmap/current.md#delivery-phases) yerel hazırlık ve dört inceleme turu tamamlandı. 11 kabul maddesi açık. Özel CX33 kurulumunun son kayıtlı sürümü `87787ee`.
+**25 Aralık 2026 · İstanbul · PR #8’in tabanı `origin/Master` · `f2869b2` · [PR #7 ve doğrulama sonuçları](../evidence/phase05-commerce.md#merge-and-verification).** İlk beş faz tamamlandı. 40 geliştirme işinin 29’u Master dalına alındı (%72,5). [Faz 06’da](../roadmap/current.md#delivery-phases) yerel hazırlık ve dört inceleme turu tamamlandı. 11 kabul maddesi açık. Özel CX33 kurulumunun son kayıtlı sürümü `87787ee`.
 
 [PR 8 incelemesi](../evidence/pr-8-remediation.md) otomatik izleme, başvuru, ekip ve portföy ekranlarında yerel olarak doğrulanan değişiklikleri kapsıyor. Paylaşımlı kurulumda müşteri erişimi, canlı izleme ve e-posta gönderimi kapalı.
 
@@ -14,7 +14,7 @@
 ## Platform yönetimi · 25 Aralık 2026 · development
 
 - **Portföy** içinde platformu seçerek paketi, hizmetin ne zaman sona ereceğini, durum sayfalarını ve kullanımı birlikte görebilirsiniz. Kurulumu tamamlamadıysanız çalışma alanına, sayfa açıksa doğrudan yönetimine geçebilirsiniz.
-- **Paket ve faturalama** içinde tahmini fiyatı ve kullanım sınırlarını inceleyebilirsiniz. Scale platform sahibi kuponun getireceği yeni bitiş tarihini görüp ayrıca onaylar. Ödeme alınmaz ve otomatik yenileme yapılmaz.
+- **Paket ve faturalama** içinde tahmini fiyatı ve kullanım sınırlarını inceleyebilirsiniz. Scale platform sahibi kuponun getireceği yeni bitiş tarihini görüp ayrıca onaylar. Bu Scale sponsorluğu için ödeme alınmaz ve otomatik yenileme yapılmaz.
 - **İzleme** içinde sayfa seçerek hizmetlerin bağlantılarını ve varsa ölçüm sonuçlarını inceleyebilirsiniz. Kayıtlı kaynak sayısı bağlantının sağlıklı olduğunu göstermez.
 - **Başvurular** taslağa dönme, istenen düzeltmeleri inceleme ve açılan sayfayı yönetme adımlarını başvurunun durumuna göre gösterir. Platform özetinden **Destek al** bağlantısını açtığınızda talebin hangi platformla ilgili olduğunu görebilirsiniz.
 - **Özel sayfalar** bölümünde yetkili olduğunuz uygun Scale platformunu seçip test ortamının SAML bilgilerini incelemeye gönderebilirsiniz. Mevcut sayfanın değiştirilmesi onaylandığında eski erişim izinleri sona erer.
@@ -33,7 +33,7 @@
 
 - Başvurular bölümünde sayfa bilgilerini girin. İlk hizmetin adını yazıp **Elle güncelleme** ile başlayabilirsiniz. Her yeni hizmet için izleme yöntemini ayrı seçin. Kurulumu daha sonra İzleme bölümünde değiştirebilirsiniz.
 - Panel dili ile ziyaretçi dilleri ayrıdır. Ziyaretçiler için tek dil yeterlidir. Ek dil seçtiğinizde hizmet adını çevirebilir veya ana dildeki adı kullanabilirsiniz. Duyurular seçtiğiniz tüm dillerde hazırlanır.
-- Önizlemeyi kontrol edip taslağı kaydedin. **İncelemeye gönder** ayrı bir adımdır. Başvuru kaydı, otomatik kontrol veya yayın başlatmaz. [Yerel doğrulama ve kapsam](portal-experience.md#service-applications-and-languages--25-december-2026)
+- Önizlemeyi kontrol edip **Kaydet ve ödemeye geç** seçeneğine basın. Dördüncü adımda varsa kuponunuzu uygulayın, tutarı kontrol edip başvuruyu gönderin. Tutar sıfırsa kurulum incelemesi hemen başlar. Kalan tutar varsa havale veya SWIFT onayı beklenir. Başvuru kaydı, otomatik kontrol veya yayın başlatmaz. [Yerel doğrulama ve kapsam](portal-experience.md#service-applications-and-languages--25-december-2026)
 
 ## Hizmet izleme · 25 Aralık 2026 · development
 

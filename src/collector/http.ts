@@ -49,7 +49,7 @@ export function approvedEndpoint(target: TargetPolicy, address: string) {
 
 // Connect only to the operator pin returned by this lookup. Never forward
 // machine credentials, follow a redirect or retain the response payload.
-export function healthCheck(target: TargetPolicy, address: string) {
+export function healthCheck(target: TargetPolicy, address: string, clock = Date.now) {
   const u = approvedEndpoint(target, address);
   const started = performance.now();
   const secure = u.protocol === 'https:';
@@ -74,7 +74,7 @@ export function healthCheck(target: TargetPolicy, address: string) {
       .then((ips) => {
         if (closed) return;
         if (!ips.includes(address)) return finish('runner');
-        if (target.expires <= Date.now()) return finish('runner');
+        if (target.expires <= clock()) return finish('runner');
         request = (secure ? https.request : http.request)(
           {
             hostname: address,
@@ -110,14 +110,16 @@ export function healthCheck(target: TargetPolicy, address: string) {
             socket.once('secureConnect', () => {
               negotiating = false;
               until = Date.parse(socket.getPeerCertificate().valid_to);
-              if (!socket.authorized || !Number.isSafeInteger(until) || until <= Date.now()) finish('tls');
+              if (!socket.authorized || !Number.isSafeInteger(until) || until <= clock()) finish('tls');
             });
           }
         });
         request.once('error', (error: NodeJS.ErrnoException) => {
           const code = error.code ?? '';
           finish(
-            secure && (negotiating || /TLS|CERT|SSL|ISSUER|SELF_SIGNED|VERIFY|EPROTO/u.test(code)) ? 'tls' : 'connect'
+            secure && (negotiating || /TLS|CERT|SSL|ISSUER|SELF_SIGNED|VERIFY|EPROTO/u.test(code))
+              ? 'tls'
+              : 'connect'
           );
         });
         request.end();

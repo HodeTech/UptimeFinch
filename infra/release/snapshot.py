@@ -126,8 +126,10 @@ def snapshot_custody(file):
 # Publish only after closing the validated copy. A failed or interrupted attempt
 # must never appear under the name used by restic and recovery.
 source = pathlib.Path("/var/lib/uf-writer/platform.sqlite")
-if source.is_symlink() or not source.is_file():
-    raise ValueError("Expected a regular database")
+if (source.is_symlink() or not source.is_file() or source.stat().st_mode & 0o077
+        or source.stat().st_nlink != 1 or os.geteuid() not in (0, source.stat().st_uid)
+        or source.stat().st_uid != source.parent.stat().st_uid):
+    raise ValueError("Expected a private database owned by its directory owner")
 partial = pathlib.Path(".partial.sqlite")
 partial.touch(mode=0o600, exist_ok=False)
 try:

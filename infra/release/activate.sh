@@ -1,7 +1,7 @@
 #!/bin/bash
 set -Eeuo pipefail
 umask 077
-export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 [[ $EUID == 0 && $# == 0 ]]
 IFS= read -r -t 15 -n 120 command
 [[ $command =~ ^(publish|confirm)\ ([0-9a-f]{40})\ ([0-9a-f]{64})$ ]]

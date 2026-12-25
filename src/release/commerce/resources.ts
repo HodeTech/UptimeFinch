@@ -1,3 +1,4 @@
+import { preserveZone } from '../management-ui.ts';
 import type { Context } from 'hono';
 import { PLANS, type Plan } from '../../domain/plans.ts';
 import { randomToken } from '../../lib/crypto.ts';
@@ -27,9 +28,9 @@ function inventory(store: Store, scope: Access) {
  FROM pages p JOIN page_identity i ON i.page=p.id JOIN platform_term t USING(domain)
  WHERE t.pool=? AND t.retired IS NULL AND p.state='active'),
  reserved AS MATERIALIZED (
- SELECT w.id,w.domain,w.manifest FROM admission_workspace w JOIN platform_term t USING(domain)
+ SELECT w.id,w.domain,w.manifest,a.candidate FROM admission_workspace w JOIN admission_application a ON a.id=w.application JOIN platform_term t ON t.domain=w.domain
  WHERE t.pool=? AND t.retired IS NULL AND NOT EXISTS(SELECT 1 FROM live WHERE id=w.id)
- UNION ALL SELECT a.id,a.domain,json_extract(a.candidate,'$.manifest') FROM admission_task r
+ UNION ALL SELECT a.id,a.domain,json_extract(a.candidate,'$.manifest'),a.candidate FROM admission_task r
  JOIN admission_application a ON a.id=r.application AND a.version=r.version
  WHERE r.state='preparing' AND r.organization=(SELECT organization FROM admission_workspace WHERE domain=?)
  AND NOT EXISTS(SELECT 1 FROM live WHERE id=a.id) AND NOT EXISTS(SELECT 1 FROM admission_workspace WHERE id=a.id)),
@@ -38,6 +39,10 @@ function inventory(store: Store, scope: Access) {
  sources AS MATERIALIZED (SELECT p.domain,json_extract(r.source,'$.kind') kind FROM live p
  JOIN source_registration r ON r.page=p.id AND r.binding=p.binding
  JOIN service s ON s.page=r.page AND r.key=s.publicKey WHERE s.retiredAt IS NULL AND r.starts<=? AND (r.ends IS NULL OR r.ends>?)
+ UNION ALL SELECT p.domain,json_extract(q.payload,'$.kind') FROM live p JOIN monitor_request q ON q.page=p.id AND q.binding=p.binding
+ WHERE q.payload IS NOT NULL AND NOT EXISTS (SELECT 1 FROM source_registration a WHERE a.page=q.page AND a.binding=q.binding
+ AND a.key=q.key AND a.starts<=? AND (a.ends IS NULL OR a.ends>?) AND json_extract(a.source,'$.kind')=json_extract(q.payload,'$.kind'))
+ UNION ALL SELECT r.domain,json_extract(j.value,'$.preference.kind') FROM reserved r,json_each(r.candidate,'$.requests') j
  UNION ALL SELECT r.domain,json_extract(j.value,'$.source.kind') FROM reserved r,json_each(r.manifest,'$.components') j)
  SELECT (SELECT count(*) FROM live)+(SELECT count(*) FROM reserved)+(SELECT slots FROM private) pages,
  max((SELECT coalesce(max(components),0) FROM live),(SELECT coalesce(max(json_array_length(manifest,'$.components')),0) FROM reserved)) components,
@@ -46,11 +51,11 @@ function inventory(store: Store, scope: Access) {
  (SELECT count(*) FROM enrollment e JOIN live l ON e.page=l.id AND e.binding=l.binding WHERE l.domain=? AND e.withdrawn IS NULL) subscribers,
  (SELECT coalesce(sum(length(small)+length(large)),0) FROM brand_asset WHERE domain=?) assets,
  (SELECT slots FROM private) privatePages`,
-    [pool, pool, domain, pool, now, now, now, domain, domain, domain, domain]
+    [pool, pool, domain, pool, now, now, now, now, now, domain, domain, domain, domain]
   )!;
   const { organization, ...counts } = totals;
   const live = poolUsage(store, pool, now);
-  const reserved = organization ? reservedUsage(store, organization) : { checks: 0, series: 0 };
+  const reserved = organization ? reservedUsage(store, organization, pool) : { checks: 0, series: 0 };
   const people = seats(store, domain),
     mail = usage(store, domain, plan);
   return {
@@ -254,7 +259,7 @@ export function resources(c: Context, store: Store, user: Actor, scope: Access, 
           '</p>'
         : form(
             c,
-            '/billing',
+            preserveZone(c, '/billing'),
             common +
               hidden('requested', k) +
               confirmAction(c, tr('Request', 'Talep et') + ' · ' + PLANS[k].name, 'request'),
@@ -264,7 +269,7 @@ export function resources(c: Context, store: Store, user: Actor, scope: Access, 
     html +=
       form(
         c,
-        '/billing',
+        preserveZone(c, '/billing'),
         common +
           hidden('requested', 'end') +
           confirmAction(c, tr('Record end at expiry', 'Dönem sonunda bitişi kaydet'), 'request'),
@@ -355,7 +360,7 @@ export function costHistory(
   if (reports.length > 10)
     html += link(
       c,
-      '/billing?domain=' + domain + '&costBefore=' + reports[9]!.seq,
+      preserveZone(c, '/billing?domain=' + domain + '&costBefore=' + reports[9]!.seq),
       tr('Earlier estimates', 'Önceki tahminler')
     );
   if (scope.row.retired !== null) return html + '</section>';
@@ -371,7 +376,7 @@ export function costHistory(
     '</p>' +
     form(
       c,
-      '/billing',
+      preserveZone(c, '/billing'),
       common +
         costFields
           .map((k) =>

@@ -135,53 +135,58 @@ def approve(db, digest):
                (digest,))
 
 
-private = os.stat(".")
-if os.geteuid() == 0 or private.st_uid != os.geteuid() or private.st_mode & 0o077:
-    raise SystemExit("Use an unprivileged recovery user in its own private directory")
-os.umask(0o077)
-digest = None
-if len(sys.argv) == 3 and sys.argv[1] == "--approve" and re.fullmatch("[a-f0-9]{64}", sys.argv[2]):
-    digest = sys.argv[2]
-elif len(sys.argv) != 1:
-    raise SystemExit("Use no arguments to quarantine, or --approve with the reviewed SHA-256")
-source = Path("prepared/platform.sqlite" if digest else "platform.sqlite")
-destination = "approved" if digest else "prepared"
-if os.path.lexists(destination) or source.parent.is_symlink() or source.is_symlink() or not source.is_file():
-    raise ValueError("Expected a regular source and an unused output path")
-if any(source.parent.glob("platform.sqlite-*")):
-    raise ValueError("Refusing a checkpoint with sidecars")
-subprocess.run([sys.executable, "-I", Path(__file__).with_name("host.py"), "verify"], check=True)
+def main():
+    private = os.stat(".")
+    if os.geteuid() == 0 or private.st_uid != os.geteuid() or private.st_mode & 0o077:
+        raise SystemExit("Use an unprivileged recovery user in its own private directory")
+    os.umask(0o077)
+    digest = None
+    if len(sys.argv) == 3 and sys.argv[1] == "--approve" and re.fullmatch("[a-f0-9]{64}", sys.argv[2]):
+        digest = sys.argv[2]
+    elif len(sys.argv) != 1:
+        raise SystemExit("Use no arguments to quarantine, or --approve with the reviewed SHA-256")
+    source = Path("prepared/platform.sqlite" if digest else "platform.sqlite")
+    destination = "approved" if digest else "prepared"
+    if os.path.lexists(destination) or source.parent.is_symlink() or source.is_symlink() or not source.is_file():
+        raise ValueError("Expected a regular source and an unused output path")
+    if any(source.parent.glob("platform.sqlite-*")) or any(Path(".").glob("platform.sqlite-*")):
+        raise ValueError("Refusing a checkpoint with sidecars")
+    subprocess.run([sys.executable, "-I", Path(__file__).with_name("host.py"), "verify"], check=True)
 
-with tempfile.TemporaryDirectory(prefix=".restore-", dir=".") as temp:
-    stage = Path(temp)
-    target = stage / source.name
-    shutil.copyfile(source, target)
-    if digest:
-        with target.open("rb") as staged:
-            if hashlib.file_digest(staged, "sha256").hexdigest() != digest:
-                raise ValueError("Review digest mismatch")
-    else:
-        validate_release(stage)
-    with closing(sqlite3.connect(target)) as db:
-        db.execute("PRAGMA trusted_schema=OFF")
-        db.execute("PRAGMA foreign_keys=ON")
-        db.execute("PRAGMA secure_delete=ON")
-        if db.execute("PRAGMA journal_mode=DELETE").fetchone() != ("delete",):
-            raise ValueError("Expected a self-contained database")
-        validate(db)
-        with db:
-            db.execute("BEGIN IMMEDIATE")
-            if digest:
-                approve(db, digest)
-            else:
-                quarantine(db)
+    with tempfile.TemporaryDirectory(prefix=".restore-", dir=".") as temp:
+        stage = Path(temp)
+        target = stage / source.name
+        shutil.copyfile(source, target)
+        if digest:
+            with target.open("rb") as staged:
+                if hashlib.file_digest(staged, "sha256").hexdigest() != digest:
+                    raise ValueError("Review digest mismatch")
+        else:
+            validate_release(stage)
+        with closing(sqlite3.connect(target)) as db:
+            db.execute("PRAGMA trusted_schema=OFF")
+            db.execute("PRAGMA foreign_keys=ON")
+            db.execute("PRAGMA secure_delete=ON")
+            if db.execute("PRAGMA journal_mode=DELETE").fetchone() != ("delete",):
+                raise ValueError("Expected a self-contained database")
             validate(db)
-    if digest:
-        validate_release(stage)
-    if list(stage.iterdir()) != [target]:
-        raise ValueError("Unexpected files in recovery output")
-    with target.open("rb") as staged:
-        os.fsync(staged.fileno())
-    stage.rename(destination)
-print("Reconciled copy approved. Retain maintenance hold." if digest else
-      "Quarantined copy prepared. Reconcile with independent records before releasing the recovery hold.")
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                if digest:
+                    approve(db, digest)
+                else:
+                    quarantine(db)
+                validate(db)
+        if digest:
+            validate_release(stage)
+        if list(stage.iterdir()) != [target]:
+            raise ValueError("Unexpected files in recovery output")
+        with target.open("rb") as staged:
+            os.fsync(staged.fileno())
+        stage.rename(destination)
+    print("Reconciled copy approved. Retain maintenance hold." if digest else
+          "Quarantined copy prepared. Reconcile with independent records before releasing the recovery hold.")
+
+
+if __name__ == "__main__":
+    main()

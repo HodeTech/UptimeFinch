@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import secrets
 import sys
+import tempfile
 import unicodedata
 
 shared = sys.argv[1:] == ["--shared"]
@@ -88,6 +89,8 @@ if sum("review" in person["roles"] for person in directory) < 2:
     raise ValueError("Two independent reviewers required")
 if "promotions" in assigned and "revokePromotions" not in assigned:
     raise ValueError("Campaign revocation duty required")
+if not shared and "admin" not in assigned:
+    raise ValueError("An explicit transfer administrator is required for new customer domains")
 if roles - {"admin", "terms", "custody", "revokePromotions", "finance", "promotions", "privacy", "suppression"} - assigned:
     raise ValueError("Missing mandatory duties")
 settings = {"secret": secrets.token_urlsafe(32), "from": "notifications@uptimefinch.com", "staff": directory}
@@ -102,6 +105,18 @@ payload = json.dumps(settings, ensure_ascii=False, indent=2).encode("utf-8")
 if len(payload) > 131072:
     raise ValueError("Production configuration exceeds 128 KiB")
 os.umask(0o077)
-with target.open("xb") as out:
-    out.write(payload)
+# Publish the complete file without replacing a concurrent enrollment.
+with tempfile.TemporaryDirectory(dir=target.parent) as work:
+    pending = Path(work) / target.name
+    with pending.open("xb") as out:
+        out.write(payload)
+        out.flush()
+        os.fsync(out.fileno())
+    os.link(pending, target)
+    pending.unlink()
+directory = os.open(target.parent, os.O_DIRECTORY)
+try:
+    os.fsync(directory)
+finally:
+    os.close(directory)
 print("Provisioned. Escrow the configuration and distribute individual factors privately.")

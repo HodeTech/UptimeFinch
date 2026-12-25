@@ -77,7 +77,7 @@ function bind(store: Store, item: Ready, user: Actor) {
   checkProbeHost(store, id, host);
   checkCapacity(store, domain);
   const live = poolUsage(store, item.pool, store.now);
-  const reserved = reservedUsage(store, item.organization);
+  const reserved = reservedUsage(store, item.organization, item.pool);
   const cap = PLANS[item.plan];
   check(live.checks + reserved.checks <= cap.checks && live.series + reserved.series <= cap.series, 409);
   check(!db.get('SELECT 1 FROM pages WHERE id=? OR host=?', [id, host]), 409);

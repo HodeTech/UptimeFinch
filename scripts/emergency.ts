@@ -6,7 +6,8 @@ function bytes(file: string) {
   const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const info = fstatSync(fd);
-    if (!info.isFile() || info.size > 8192 || info.nlink !== 1 || info.mode & 0o022) throw new Error('Invalid input');
+    if (!info.isFile() || info.size > 8192 || info.nlink !== 1 || info.mode & 0o077)
+      throw new Error('Invalid input');
     return readFileSync(fd);
   } finally {
     closeSync(fd);

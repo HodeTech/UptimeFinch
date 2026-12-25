@@ -381,7 +381,8 @@ function list(c: Context, store: Store, domains: string) {
   check(Number.isSafeInteger(before) && before > 0);
   const queue = c.req.query('queue') ?? 'all';
   check(['all', 'active', 'closed'].includes(queue));
-  const filter = queue === 'all' ? '' : queue === 'active' ? ' AND i.closed IS NULL' : ' AND i.closed IS NOT NULL';
+  const filter = { active: ' AND i.closed IS NULL', closed: ' AND i.closed IS NOT NULL' }[queue] ?? '';
+  const beforeQuery = c.req.query('before') ? '&before=' + before : '';
   const suffix = queue === 'all' ? '' : '&queue=' + queue;
   const rows = store.db.all<Detail>(
     caseQuery +
@@ -471,10 +472,7 @@ function list(c: Context, store: Store, domains: string) {
         (warnings.length > 10
           ? link(
               c,
-              '/cases?warningBefore=' +
-                warnings[9]!.id +
-                suffix +
-                (c.req.query('before') ? '&before=' + before : ''),
+              '/cases?warningBefore=' + warnings[9]!.id + suffix + beforeQuery,
               tr('Older warnings', 'Daha eski uyarılar')
             )
           : '')

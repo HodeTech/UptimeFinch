@@ -142,13 +142,13 @@ function tour(t, urls) {
         <div class="reading">${icon('web')}${t('Web app','Web uygulaması')} <b>${t('Operational','Çalışıyor')}</b></div>
         <div class="reading">${icon('cloud')}${t('File uploads','Dosya yükleme')} <b class="warn">${t('Degraded','Yavaşladı')}</b></div>
       </article>
-      <article class="note" hidden>
+      <article class="note">
         <div class="postmark">${icon('feather')}${t('Public update','Durum duyurusu')}<time>10:10 UTC</time></div>
         <h3>${t('We’re investigating.','Sorunu inceliyoruz.')}</h3>
         <p>${t('You can still view and share files. If an upload is in progress, leave the window open while it finishes.', 'Dosyalarınızı görüntüleyebilir ve paylaşabilirsiniz. Devam eden bir yüklemeniz varsa tamamlanana kadar pencereyi açık tutun.')}</p>
         <div class="note-foot">${t('Next update by 10:40 UTC', 'Sonraki duyuru en geç 10:40 UTC')}</div>
       </article>
-      <article class="note" hidden>
+      <article class="note">
         <div class="postmark">${icon('mail')}${urls.release ? t('Resolution','Çözüm') : t('Subscriber email','Abone e-postası')}<time>10:32 UTC</time></div>
         <h3>${t('Uploads are back to normal.','Yüklemeler normale döndü.')}</h3>
         <p>${t('We verified that files are uploading at normal speed again. No action is needed.', 'Dosyaların yeniden normal hızda yüklendiğini doğruladık. Herhangi bir işlem yapmanız gerekmiyor.')}</p>

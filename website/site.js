@@ -42,6 +42,7 @@ matchMedia('(max-width: 56rem)').addEventListener('change', closeMenu);
 const steps = document.querySelectorAll('.tour .steps details');
 const notes = document.querySelectorAll('.note');
 steps.forEach((step, index) => {
+  if (notes[index]) notes[index].hidden = !step.open;
   step.addEventListener('toggle', () => {
     if (!step.open) return;
     notes.forEach((note, i) => { note.hidden = i !== index; });

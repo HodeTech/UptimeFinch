@@ -3,13 +3,14 @@ import test from 'node:test';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { generateKeyPairSync, sign } from 'node:crypto';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { chmodSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { request } from 'node:http';
 import { setTimeout as wait } from 'node:timers/promises';
 import { build } from 'esbuild';
 
 test('standalone emergency bundle runs without accounts or network and exposes a read-only socket', async (t) => {
-  const root = mkdtempSync('/tmp/uf-bulletin-');
+  const root = mkdtempSync(tmpdir() + '/uf-b-');
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const cli = root + '/emergency.mjs',
     cfg = root + '/policy',
@@ -36,15 +37,20 @@ test('standalone emergency bundle runs without accounts or network and exposes a
   });
   function key(name: string) {
     const { privateKey, publicKey } = generateKeyPairSync('ed25519');
-    writeFileSync(root + '/' + name, sign(null, Buffer.from(body), privateKey));
+    writeFileSync(root + '/' + name, sign(null, Buffer.from(body), privateKey), { mode: 0o600 });
     return publicKey.export({ format: 'der', type: 'spki' }).toString('base64');
   }
-  writeFileSync(cfg, JSON.stringify({ ...scope, publisher: key('author'), reviewer: key('peer') }));
+  writeFileSync(cfg, JSON.stringify({ ...scope, publisher: key('author'), reviewer: key('peer') }), {
+    mode: 0o600,
+  });
   writeFileSync(root + '/payload', body);
   function command(action: string, ...args: string[]) {
     return spawnSync(process.execPath, [cli, action, cfg, ...args], { cwd: root, env: {}, timeout: 5000 }).status;
   }
   assert.equal(command('init', db), 0);
+  chmodSync(root + '/payload', 0o644);
+  assert.equal(command('inspect', 'payload'), 1);
+  chmodSync(root + '/payload', 0o600);
   assert.equal(command('inspect', 'payload'), 0);
   assert.equal(command('apply', db, 'payload', 'peer', 'peer'), 1);
   assert.equal(command('apply', db, 'payload', 'author', 'peer'), 0);

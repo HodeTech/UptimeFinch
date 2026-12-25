@@ -886,8 +886,13 @@ test('Scale staff SAML requires independent migration, MFA and a current custome
 });
 
 test('A complete multilingual report and attachment fit the encoded management request', async (t) => {
-  const { owner, proposal } = await setup(t);
+  const { owner, proposal, db, approve, grant, login, request } = await setup(t);
   const content = { ...proposal(), report: '語'.repeat(16000), attachment: 'ş'.repeat(16000) };
   assert.ok(new URLSearchParams(content).toString().length > 128 * 1024);
   assert.equal((await post(owner, 'propose', content)).status, 303);
+  const binding = await approve(db.get<Binding>("SELECT * FROM restricted_binding WHERE state='pending'")!);
+  await grant(binding);
+  const viewer = await login(binding);
+  assert.ok(viewer.html.includes(content.report));
+  assert.equal(await (await request('/attachment/' + binding.id, viewer.cookie)).text(), content.attachment);
 });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -16,13 +16,21 @@ import { validateAdmissions } from '../src/release/admissions/validate.ts';
 import { validateBrand } from '../src/release/branding/model.ts';
 import { publishOne, refreshOne } from '../src/release/publication.ts';
 
-test('The isolated signup build preserves the chosen plan and language for every pricing card and the finder', () => {
-  execFileSync(process.execPath, ['website/build.mjs', '--release', '--applications']);
+test('The isolated signup build preserves the chosen plan and language for every pricing card and the finder', (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'uf-signup-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  cpSync(new URL('../website/', import.meta.url), join(cwd, 'website'), {
+    recursive: true,
+    filter: (source) => !source.endsWith('/dist'),
+  });
+  cpSync(new URL('../src/domain/catalog.json', import.meta.url), join(cwd, 'src/domain/catalog.json'));
+  cpSync(new URL('../src/domain/catalog.mjs', import.meta.url), join(cwd, 'src/domain/catalog.mjs'));
+  execFileSync(process.execPath, ['website/build.mjs', '--release', '--applications'], { cwd });
   for (const [file, locale] of [
     ['pricing', 'en'],
     ['fiyatlar', 'tr'],
   ]) {
-    const html = readFileSync('artifacts/applications-site/' + file + '.html', 'utf8');
+    const html = readFileSync(join(cwd, 'artifacts/applications-site/' + file + '.html'), 'utf8');
     for (const plan of ['launch', 'team', 'scale']) {
       const href = origins.management + '/signup?plan=' + plan + '&amp;lang=' + locale;
       assert.equal(html.split(href).length, plan === 'launch' ? 3 : 2);

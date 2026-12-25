@@ -153,9 +153,13 @@ function applicationIssue(c: Context, key: string, fileKey: string) {
       'Use a subdomain of your product domain, such as status.example.com.',
       'Ürününüzün alan adına bağlı bir adres girin. Örneğin status.example.com.'
     ),
+    externalSource: tr(
+      'Use manual services and request monitoring in the form. External sources are verified after setup.',
+      'Hizmetleri elle ekleyip formda izleme talep edin. Dış kaynaklar kurulumdan sonra doğrulanır.'
+    ),
     candidate: tr(
-      'The complete application exceeds 90,000 bytes. Shorten service names or reduce translations.',
-      'Başvurunun tamamı 90.000 baytı aşıyor. Hizmet adlarını kısaltın veya çeviri sayısını azaltın.'
+      'The complete application exceeds 327,680 bytes. Shorten service names or reduce translations.',
+      'Başvurunun tamamı 327.680 baytı aşıyor. Hizmet adlarını kısaltın veya çeviri sayısını azaltın.'
     ),
     components: tr(
       'Check that at least one service remains and that the plan limit and dependencies are respected.',
@@ -181,7 +185,7 @@ async function applicant(c: Context, store: Store) {
   const actor = account(c, store, 'management');
   check(!staffDomain(store, actor.id), 403);
   const multi = c.req.header('content-type')?.startsWith('multipart/');
-  const f = multi ? await multipart(c) : await body(c, 320 * 1024);
+  const f = multi ? await multipart(c) : await body(c, 768 * 1024);
   const user = account(c, store, 'management', f);
   store.limit('application', user.id, 120, minute);
   const requested = field(f, 'action');
@@ -384,9 +388,9 @@ function prove(
 async function staff(c: Context, store: Store, pending: Map<string, Promise<boolean>>) {
   const f = await body(c, 4096),
     user = account(c, store, 'admin', f);
-  freshActor(store, user);
-  store.limit('application-review', user.id, 100, minute);
   const action = field(f, 'action');
+  if (action !== 'confirmTransfer') freshActor(store, user);
+  store.limit('application-review', user.id, 100, minute);
   if (action === 'invite') {
     exact(f, ['email', 'plan', 'locale']);
     check(user.roles.includes('sales'), 403);
@@ -402,11 +406,12 @@ async function staff(c: Context, store: Store, pending: Map<string, Promise<bool
     check(!store.onHold() && !store.continuity?.paused, 503);
     transferOrder(store, user, a);
     try {
+      freshActor(store, user);
       command(store, user, f).commit(() => confirmTransfer(store, user, a, f));
       sync(store);
       return c.redirect(url(c, path + '?transfer=' + id), 303);
     } catch (error) {
-      if (!(error instanceof AppError) || ![409, 422].includes(error.status)) throw error;
+      if (!(error instanceof AppError) || ![401, 409, 422].includes(error.status)) throw error;
       return c.html(transferPage(c, store, user, a, error.status), error.status as 422);
     }
   }

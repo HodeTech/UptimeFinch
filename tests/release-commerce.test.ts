@@ -4,7 +4,8 @@ import test, { type TestContext } from 'node:test';
 import { execFileSync } from 'node:child_process';
 import { sha256Hex } from '../src/lib/crypto.ts';
 import { Database } from '../src/db/database.ts';
-import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PLANS, catalogSnapshot, validateCatalog, estimate } from '../src/domain/plans.ts';
@@ -911,9 +912,12 @@ test('billing returns bounded form, role, continuity, session and retry response
   assert.equal((await owner.post(path, { action: 'issue', domain: a })).status, 403);
   assert.equal((await owner.post(path, { action: 'cost', domain: a })).status, 403);
   const continuity = store.continuity;
-  store.continuity = undefined;
-  assert.equal((await owner.post(path, payload)).status, 503);
-  store.continuity = continuity;
+  try {
+    store.continuity = undefined;
+    assert.equal((await owner.post(path, payload)).status, 503);
+  } finally {
+    store.continuity = continuity;
+  }
   for (let n = 0; n < 17; n++) assert.equal((await owner.post(path, payload)).status, 422);
   const denied = await owner.post(path, payload);
   assert.equal(denied.status, 429);
@@ -1076,14 +1080,17 @@ test('quarantine and approval close open offers, expire reviews and fence an ear
     independent = join(dir, 'customer.sqlite');
   store.db.run('VACUUM INTO ?', [snapshot]);
   store.db.run('VACUUM INTO ?', [original]);
-  const helper = readFileSync('infra/release/recover.py', 'utf8').split('private = os.stat(".")')[0]!;
+  const helper = fileURLToPath(new URL('../infra/release/recover.py', import.meta.url));
   execFileSync(
     'python3',
     [
       '-I',
       '-c',
-      helper +
-        `
+      `
+import runpy, sys, hashlib, sqlite3
+from pathlib import Path
+from contextlib import closing
+globals().update(runpy.run_path(sys.argv[2]))
 with closing(sqlite3.connect(sys.argv[1])) as db:
     db.execute("PRAGMA foreign_keys=ON")
     with db:
@@ -1095,6 +1102,7 @@ with closing(sqlite3.connect(sys.argv[1])) as db:
     validate(db)
 `,
       snapshot,
+      helper,
     ],
     { stdio: 'pipe' }
   );

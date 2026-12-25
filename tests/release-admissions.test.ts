@@ -654,7 +654,7 @@ test('A full Scale application survives editing and resubmitting all five langua
   for (const locale of ['en', 'tr', 'de', 'fr', 'es']) {
     if (locale !== fields.primary) services['show_' + locale] = 'on';
     for (let i = 0; i < 50; i++) {
-      services[locale + i] = (locale + i).padEnd(240, 'a');
+      services[locale + i] = (locale + i).padEnd(240, '界');
       services['kind' + i] = 'manual';
       for (const key of ['url', 'marker', 'series', 'region']) services[key + i] = '';
     }

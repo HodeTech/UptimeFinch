@@ -3,8 +3,30 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { AppConfig } from '../config.ts';
 import { envDatabasePath } from '../config.ts';
-import { Database, type SqlValue } from './database.ts';
+import { Database, type Migration, type SqlValue } from './database.ts';
 import { ENVIRONMENT_MIGRATIONS, REGISTRY_MIGRATIONS } from './migrations.ts';
+
+function localSchema(migrations: readonly Migration[]) {
+  const references = new Map<number, string>();
+  const schema = (db: Database) =>
+    JSON.stringify(
+      db.all("SELECT type,name,sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' ORDER BY type,name")
+    );
+  return (db: Database) => {
+    const applied = db.all('SELECT version FROM schema_migrations').length;
+    if (!references.has(applied)) {
+      const reference = new Database(':memory:', migrations.slice(0, applied), () => 0);
+      try {
+        references.set(applied, schema(reference));
+      } finally {
+        reference.close();
+      }
+    }
+    if (schema(db) !== references.get(applied)) throw new Error('unexpected SQLite schema');
+  };
+}
+const registrySchema = localSchema(REGISTRY_MIGRATIONS);
+const environmentSchema = localSchema(ENVIRONMENT_MIGRATIONS);
 
 export class MissingEnvironmentError extends Error {
   constructor(envId: string) {
@@ -33,7 +55,7 @@ export class StoreManager {
   constructor(config: AppConfig) {
     this.config = config;
     fs.mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
-    this.registry = new Database(config.registryDbPath, REGISTRY_MIGRATIONS, config.clock);
+    this.registry = new Database(config.registryDbPath, REGISTRY_MIGRATIONS, config.clock, registrySchema);
   }
 
   environment(envId: string): Database {
@@ -44,7 +66,7 @@ export class StoreManager {
     if (!fs.existsSync(filePath) && this.registry.get('SELECT 1 FROM local_provisioning WHERE env_id=? AND ready_at IS NOT NULL', [envId])) {
       throw new MissingEnvironmentError(envId);
     }
-    const db = new Database(filePath, ENVIRONMENT_MIGRATIONS, this.config.clock);
+    const db = new Database(filePath, ENVIRONMENT_MIGRATIONS, this.config.clock, environmentSchema);
     this.envStores.set(envId, db);
     return db;
   }

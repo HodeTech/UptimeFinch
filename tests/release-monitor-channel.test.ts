@@ -12,11 +12,11 @@ import { gateway, channel, credentials } from '../src/collector/channel.ts';
 import { healthCheck } from '../src/collector/http.ts';
 import { collect } from '../src/collector/collect.ts';
 import { observations } from '../src/release/monitoring/intake.ts';
-import { day } from '../src/release/core.ts';
+import { tmpdir } from 'node:os';
 import { intakeFixture, ready } from './release-intake-fixture.ts';
 
 test('Loopback only · HTTP, HTTPS hostname verification and certificate-bound delivery to the writer', async (t) => {
-  const dir = mkdtempSync('/tmp/uf-check-');
+  const dir = mkdtempSync(tmpdir() + '/uf-c-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const cert = dir + '/cert.pem',
     key = dir + '/key.pem',
@@ -58,7 +58,6 @@ subjectAltName = DNS:ingest.uptimefinch.com,DNS:gateway.example.com
   const { store, settings, west, count } = await intakeFixture(t);
   settings.mode = 'external';
   const p = settings.targets[0]!;
-  p.expires = Math.max(p.expires, Date.now() + day);
   const ca = readFileSync(cert);
   west.grant.certificate = new X509Certificate(ca).fingerprint256.replaceAll(':', '').toLowerCase();
   writeFileSync(bearer, west.bearer, { mode: 0o600 });
@@ -141,11 +140,13 @@ subjectAltName = DNS:ingest.uptimefinch.com,DNS:gateway.example.com
     assert.equal(opt.hostname, pin);
     return original.https({ ...opt, hostname: '127.0.0.1', port: secure, ca }, cb);
   });
+  assert.equal((await healthCheck(p, pin, () => p.expires)).result, 'runner');
   const send = () => collect(p, 'a', pin, channel(files, 'west'), healthCheck, store.clock);
   assert.equal(await send(), 'stored');
   assert.equal(count('observation'), 1);
   assert.equal(JSON.parse(store.db.get<{ body: string }>('SELECT body FROM observation')!.body).result, 'pass');
-  const check = (url: string) => healthCheck({ ...p, allowHttp: true, source: { ...ready, url } }, pin);
+  const check = (url: string) =>
+    healthCheck({ ...p, allowHttp: true, source: { ...ready, url } }, pin, store.clock);
   assert.equal((await check('http://gateway.example.com/health/ready')).result, 'pass');
   assert.equal((await check('https://gateway.example.com/redirect')).result, 'response');
   assert.equal((await check('https://wrong.example.com/health/ready')).result, 'tls');

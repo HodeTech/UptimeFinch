@@ -1,3 +1,4 @@
+import { totpCode } from '../src/lib/crypto.ts';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { release } from './support/release.ts';
@@ -180,6 +181,19 @@ test('Partial discount still needs transfer. Staff admin may confirm once, after
   env.advance(5 * minute);
   assert.match(await (await admin.get(path + '?transfer=' + app.id)).text(), /Verify your identity again/);
   assert.equal((await admin.post(path, receipt)).status, 401);
+  const verify = await admin.get('/account?transfer=' + app.id);
+  assert.ok((await verify.text()).includes('name="transfer" value="' + app.id + '"'));
+  const fresh = await admin.post('/account', {
+    action: 'verify',
+    transfer: app.id,
+    code: totpCode(admin.key, store.now),
+  });
+  assert.equal(fresh.status, 303);
+  assert.equal(
+    new URL(fresh.headers.get('location')!, 'https://example.test').searchParams.get('transfer'),
+    app.id
+  );
+  env.advance(31000);
   const current = await env.signIn('admin', env.staff[0]!.email);
   assert.equal((await current.post(path, { ...receipt, amount: '14,25' })).status, 303);
   assert.equal((await app.user.post(path, { ...app.data(), action: 'edit' })).status, 303);

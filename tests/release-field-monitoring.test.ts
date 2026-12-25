@@ -6,7 +6,7 @@ import { totpCode } from '../src/lib/crypto.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { collect, exportTraffic, TrafficMinute } from '../src/collector/collect.ts';
-import type { Channel } from '../src/collector/channel.ts';
+import { TransientDeliveryError, type Channel } from '../src/collector/channel.ts';
 import { approvedEndpoint } from '../src/collector/http.ts';
 import { classify } from '../src/collector/sample.ts';
 import { type Store, day, minute } from '../src/release/core.ts';
@@ -257,6 +257,10 @@ test('Service-day approval is scoped, expires at read time and never discloses r
   assert.equal(row.rates?.success, '95.238%');
   assert.ok(!JSON.stringify(s.data.days).includes('attempts'));
   assert.ok(screened(s));
+  assert.equal(row.rates?.unknown, 0);
+  row.rates!.coverage = '0.000%';
+  assert.equal(screened(s), false);
+  row.rates!.coverage = '100.000%';
   const dir = mkdtempSync(tmpdir() + '/uf-rates-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(dir + '/' + s.host + '.json', JSON.stringify({ ...s, page: 'p' + '3'.repeat(32) }));
@@ -302,6 +306,15 @@ test('Service-day approval is scoped, expires at read time and never discloses r
   assert.equal((await vote(alice, await stamp(alice))).status, 303);
   assert.ok(withdrawn);
   assert.ok(snapshot().data.days.every((d) => !d.rates));
+  const enabled = store.db.get<{ actor: string; entity: string }>(
+    "SELECT actor,entity FROM events WHERE action='daily_decision' ORDER BY seq LIMIT 1"
+  )!;
+  for (const event of ['daily_decision', 'restore-approved']) {
+    store.event(enabled.actor, 'daily_decision', enabled.entity);
+    assert.ok(snapshot().data.days.some((d) => d.rates));
+    store.event('operator', event, 'fixture');
+    assert.ok(snapshot().data.days.every((d) => !d.rates));
+  }
   row.rates!.success = '101.000%';
   assert.equal(screened(s), false);
   const totals = f.totals(r.key);
@@ -470,6 +483,17 @@ test('An early timer retries only the authorization at the minute boundary withi
   };
   assert.equal(await run(), 'missed');
   assert.deepEqual([requests, probes], [4, 1]);
+  const bodies: object[] = [];
+  channel.submit = async (path, body) => {
+    if (path === '/v1/checks') return { now: startAt, start: true, enabled: true };
+    bodies.push(body);
+    if (bodies.length === 1) throw new TransientDeliveryError(1);
+    return { state: 'duplicate', id: (body as { id: string }).id };
+  };
+  assert.equal(await run(), 'duplicate');
+  assert.equal(probes, 2);
+  assert.equal(bodies.length, 2);
+  assert.deepEqual(bodies[0], bodies[1]);
 });
 
 test('Restoring an HTTP registration requires its exact opt-in and excludes protected hosts', async (t) => {

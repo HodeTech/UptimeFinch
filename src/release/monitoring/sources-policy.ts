@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { isContractId } from '../../domain/contracts.ts';
 import { MINUTE_MS, isMinuteAligned, parseUtc } from '../../domain/time.ts';
 import { compareIdentifiers } from '../../domain/identifiers.ts';
-import { canonicalizeHostname } from '../../domain/domains.ts';
+import { reservedHost, canonicalizeHostname } from '../../domain/domains.ts';
 import { hmacSha256Hex } from '../../lib/crypto.ts';
 import { readSource, validateSourceMap } from '../../integrations/onboarding.ts';
 import { AppError } from '../../lib/errors.ts';
@@ -120,7 +120,10 @@ export function validateTargets(settings: MonitoringSettings, hosts: readonly st
     validatePolicy(policy);
     if (policy.source.kind === 'probe' && policy.source.url.startsWith('http:'))
       valid(policy.allowHttp === true, 'source.url');
-    valid(policy.source.kind !== 'probe' || !protectedHosts.has(new URL(policy.source.url).hostname), 'source.url');
+    valid(
+      policy.source.kind !== 'probe' || !reservedHost(new URL(policy.source.url).hostname, protectedHosts),
+      'source.url'
+    );
     const id = JSON.stringify([policy.page, policy.binding, policy.key, policy.source.targetRevision]);
     valid(!keys.has(id), 'targets');
     keys.add(id);
@@ -193,11 +196,19 @@ export function sourceScope(store: Store, page: string, user?: Actor, readback =
   return { r, contract, binding, lineage };
 }
 
+function protectedPage(db: DatabaseSync, page: string) {
+  // The pilot schema predates customer workspaces. Setup itself stores no fallback URL.
+  const hasWorkspace = db
+    .prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='admission_workspace'")
+    .get();
+  const fallback = hasWorkspace
+    ? "(SELECT json_extract(manifest,'$.page.fallbackUrl') FROM admission_workspace WHERE id=pages.id)"
+    : 'NULL';
+  return db.prepare(`SELECT host,${fallback} fallback FROM pages WHERE id=?`).get(page) as
+    { host: string; fallback: string | null } | undefined;
+}
 export function protectedHosts(store: Store, page: string) {
-  const record = store.db.get<{ host: string; fallback: string | null }>(
-    "SELECT host,json_extract(settings,'$.fallbackUrl') fallback FROM pages WHERE id=?",
-    [page]
-  );
+  const record = protectedPage(store.db.raw, page);
   const reserved = new Set([...(store.config.hosts ?? []), ...(store.config.monitoring?.bulletinHosts ?? [])]);
   if (record) reserved.add(record.host);
   if (record?.fallback) reserved.add(new URL(record.fallback).hostname);
@@ -210,14 +221,16 @@ export function targets(store: Store, page: string, binding: number, at = store.
       p.page === page &&
       p.binding === binding &&
       p.expires > at &&
-      (p.source.kind !== 'probe' || ((!p.source.url.startsWith('http:') || p.allowHttp === true) &&
-        !unsafe.has(new URL(p.source.url).hostname)))
+      (p.source.kind !== 'probe' ||
+        ((!p.source.url.startsWith('http:') || p.allowHttp === true) &&
+          !reservedHost(new URL(p.source.url).hostname, unsafe)))
   );
 }
 export function policyFor(store: Store, draft: Draft) {
   const { pageId, binding, serviceId, source, map, release } = draft;
   if (source.kind === 'manual') return;
-  if (source.kind === 'probe') valid(!protectedHosts(store, pageId).has(new URL(source.url).hostname), 'source.url');
+  if (source.kind === 'probe')
+    valid(!reservedHost(new URL(source.url).hostname, protectedHosts(store, pageId)), 'source.url');
   const rows = targets(store, pageId, binding).filter(
     (p) => p.key === serviceId && p.source.targetRevision === source.targetRevision
   );
@@ -406,17 +419,11 @@ function verifyRestoredProbe(db: DatabaseSync, row: Registration, policy: Restor
   const source = row.source;
   if (source.kind !== 'probe') return;
   const url = new URL(source.url);
-  const page = db
-    .prepare("SELECT host,json_extract(settings,'$.fallbackUrl') fallback FROM pages WHERE id=?")
-    .get(row.page);
-  valid(
-    page &&
-      page.host !== url.hostname &&
-      (!page.fallback || new URL(String(page.fallback)).hostname !== url.hostname) &&
-      !policy.hosts.includes(url.hostname) &&
-      !policy.monitoring.bulletinHosts?.includes(url.hostname),
-    'source.url'
-  );
+  const page = protectedPage(db, row.page);
+  const reserved = new Set([...policy.hosts, ...(policy.monitoring.bulletinHosts ?? [])]);
+  if (page) reserved.add(page.host);
+  if (page?.fallback) reserved.add(new URL(page.fallback).hostname);
+  valid(page && !reservedHost(url.hostname, reserved), 'source.url');
   if (url.protocol === 'http:')
     valid(
       policy.monitoring.targets.some(

@@ -8,6 +8,8 @@ export interface HistoryDay {
     until: number;
     uptime?: string;
     coverage?: string;
+    unknown?: number;
+    voteCoverage?: string;
     degraded?: number;
     success?: string;
     sparse: boolean;

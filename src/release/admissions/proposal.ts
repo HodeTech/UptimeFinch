@@ -5,9 +5,14 @@ import {
   type ConnectionRequest,
 } from '../monitoring/requests.ts';
 import { parse } from 'tldts';
-import { canonicalizeHostname } from '../../domain/domains.ts';
+import { reservedHost, canonicalizeHostname } from '../../domain/domains.ts';
 import { PLANS, type Plan } from '../../domain/plans.ts';
-import { parseOnboardingManifest, validateSourceMap, type OnboardingManifest } from '../../integrations/manifest.ts';
+import {
+  validateManifestValue,
+  MAX_MANIFEST_BYTES,
+  validateSourceMap,
+  type OnboardingManifest,
+} from '../../integrations/manifest.ts';
 import { AppError } from '../../lib/errors.ts';
 import { parseStrictJson } from '../../lib/strict-json.ts';
 import { check, field, plan, type Store } from '../core.ts';
@@ -85,13 +90,18 @@ function fixed(m: OnboardingManifest) {
   ]);
 }
 export function parseManifest(raw: string) {
+  return checkedManifest(() => parseStrictJson(raw, MAX_MANIFEST_BYTES, 16));
+}
+function checkedManifest(read: () => unknown) {
   try {
-    return parseOnboardingManifest(raw);
+    return validateManifestValue(read());
   } catch (error) {
     if (error instanceof AppError) throw error;
     const path =
       error instanceof Error
-        ? /^(?:components|page|owners|scope|map|release|version|manifest)[.\w[\]]{0,64}(?=:)/u.exec(error.message)?.[0]
+        ? /^(?:components|page|owners|scope|map|release|version|manifest)[.\w[\]]{0,64}(?=:)/u.exec(
+            error.message
+          )?.[0]
         : undefined;
     valid(false, path ?? 'manifest');
   }
@@ -147,7 +157,7 @@ export function normalize(id: string, data: Candidate): Candidate {
       ),
     'manifest'
   );
-  const manifest = parseManifest(JSON.stringify(data.manifest));
+  const manifest = checkedManifest(() => data.manifest);
   const audience = validatedAudience(data, manifest.components.length);
   const domain = host(data.domain, 'domain'),
     requested = host(data.host, 'host');
@@ -252,6 +262,11 @@ export function checkProbeHost(store: Store, page: string, host: string) {
 }
 export function validateProposal(store: Store, a: Application, data: Candidate, revision = offerRevision) {
   const d = normalize(a.id, data);
+  if (a.state === 'draft' && store.config.monitoring?.mode === 'external')
+    valid(
+      d.manifest.components.every((c) => c.source.kind === 'manual'),
+      'externalSource'
+    );
   const { productName, titles } = d.manifest.page;
   valid(text(productName, 'page.productName', 240) === productName, 'page.productName');
   for (const locale of ['en', 'tr'] as const) {
@@ -259,6 +274,16 @@ export function validateProposal(store: Store, a: Application, data: Candidate, 
     valid(text(titles[locale], path, 240) === titles[locale], path);
   }
   valid(!!parse(d.domain, { allowPrivateDomains: true }).domain, 'domain');
+  if (a.state === 'draft')
+    check(
+      !store.db.get(
+        `SELECT 1 FROM platforms WHERE domain=?
+      UNION ALL SELECT 1 FROM trial_history WHERE domain=?
+      UNION ALL SELECT 1 FROM admission_application WHERE domain=? AND id<>? AND state IN ('submitted','preparing','ready') LIMIT 1`,
+        [d.domain, d.domain, d.domain, a.id]
+      ),
+      409
+    );
   checkProbeHost(store, a.id, d.host);
   const reserved = new Set([...(store.config.hosts ?? []), ...(store.config.monitoring?.bulletinHosts ?? [])]);
   check(
@@ -274,6 +299,9 @@ export function validateProposal(store: Store, a: Application, data: Candidate, 
     checkDestination(store, preference, String(d.manifest.components.findIndex((c) => c.key === key)));
     if (preference.kind === 'probe') probes.push(new URL(preference.url).hostname);
   }
+  for (const name of [d.host, d.manifest.page.hostname, new URL(d.manifest.page.fallbackUrl).hostname])
+    reserved.add(name);
+  check(!probes.some((host) => reservedHost(host, reserved)), 409);
   const names = JSON.stringify([
     d.host,
     d.manifest.page.hostname,
@@ -296,7 +324,7 @@ export function validateProposal(store: Store, a: Application, data: Candidate, 
     valid(false, 'components');
   }
   const candidate = JSON.stringify(d);
-  valid(Buffer.byteLength(candidate) <= 90000, 'candidate');
+  valid(Buffer.byteLength(candidate) <= 320 * 1024, 'candidate');
   const digest = store.hash(
     'admission-candidate',
     JSON.stringify([a.id, a.owner, revision, termsRevision, a.locale, candidate])
@@ -446,5 +474,5 @@ export function exact(f: URLSearchParams, keys: string[]) {
   for (const key of f.keys()) check(allowed.has(key) && f.getAll(key).length === 1, 400);
 }
 export function readCandidate(raw: string) {
-  return parseStrictJson(raw, 90000, 20) as Candidate;
+  return parseStrictJson(raw, 320 * 1024, 20) as Candidate;
 }

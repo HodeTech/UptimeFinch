@@ -3,7 +3,15 @@ import { costHistory, resources } from './resources.ts';
 import { quoteView, rights } from './quotes.ts';
 import type { Context, Hono } from 'hono';
 import { freshActor } from '../accounts/sessions.ts';
-import { views, destinationRow, instant, localDeadline, remaining, termZone } from '../management-ui.ts';
+import {
+  preserveZone,
+  views,
+  destinationRow,
+  instant,
+  localDeadline,
+  remaining,
+  termZone,
+} from '../management-ui.ts';
 import { PLANS, type Plan } from '../../domain/plans.ts';
 import { randomToken } from '../../lib/crypto.ts';
 import { AppError } from '../../lib/errors.ts';
@@ -30,9 +38,7 @@ import {
 } from '../core.ts';
 import { access, active, authorityStamp, financeDomains, pending, sponsor, type Access } from './sponsor.ts';
 const path = '/billing';
-function preserveZone(c: Context, target: string) {
-  return c.req.query('zone') ? target + (target.includes('?') ? '&' : '?') + 'zone=' + termZone(c) : target;
-}
+
 const destination = (domain: string) => path + '?domain=' + encodeURIComponent(domain);
 const utc = (at: number) => new Date(at).toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
 function list(c: Context, store: Store, user: Actor) {
@@ -154,6 +160,8 @@ function controls(c: Context, store: Store, user: Actor, scope: Access, draft?: 
        LEFT JOIN admission_settlement s USING(application) WHERE p.domain=?`,
     [domain]
   );
+  const awaiting = first && first.total > 0 && first.confirmed === null;
+  const pendingLabel = tr('Awaiting transfer confirmation', 'Havale onayı bekleniyor');
   const termKind = first
     ? tr('First month covered', 'İlk ay karşılandı')
     : row.benefit
@@ -169,7 +177,7 @@ function controls(c: Context, store: Store, user: Actor, scope: Access, draft?: 
     ' · ' +
     PLANS[row.plan].name +
     '</h2><p>' +
-    (current ? tr('Sponsored', 'Sponsorlu') + ' · ' + money(c, 0) : termKind) +
+    (current ? tr('Sponsored', 'Sponsorlu') + ' · ' + money(c, 0) : awaiting ? pendingLabel : termKind) +
     ' · ' +
     (row.until <= store.now ? tr('Expired', 'Süresi doldu') : tr('Until', 'Bitiş')) +
     ' ' +
@@ -178,7 +186,7 @@ function controls(c: Context, store: Store, user: Actor, scope: Access, draft?: 
     tr('No payment scheduled. No automatic renewal.', 'Planlanmış ödeme yok. Otomatik yenileme yok.') +
     '</p>';
   if (first && (finance || (owner && user.id === first.owner)))
-    result += `<p>${first.confirmed ? tr('Transfer confirmed', 'Havale onaylandı') : tr('100% coupon', '%100 indirim')} · ${money(c, first.total)} · <code>${esc(first.reference)}</code></p>`;
+    result += `<p>${awaiting ? pendingLabel : first.total === 0 ? tr('100% coupon', '%100 indirim') : tr('Transfer confirmed', 'Havale onaylandı')} · ${money(c, first.total)} · <code>${esc(first.reference)}</code></p>`;
   if (!current)
     result +=
       '<p>' +
@@ -363,6 +371,7 @@ export function billingRoutes(management: Hono, admin: Hono, store: Store) {
       const detail = access(store, user, c.req.query('domain') ?? '');
       const doc = receipt(store, detail, c.req.query('id') ?? '');
       if (detail.finance) freshActor(store, user);
+      store.limit('statement', user.id, 20, 15 * minute);
       store.event(user.id, 'statement_download', doc.reference);
       c.header('Content-Disposition', 'attachment; filename="statement.json"');
       c.header('Cache-Control', 'private, no-store');
@@ -374,7 +383,7 @@ export function billingRoutes(management: Hono, admin: Hono, store: Store) {
         domain = c.req.query('domain');
       const content = domain
         ? controls(c, store, user, access(store, user, domain)) +
-          (portal === 'admin' ? link(c, path, tr('All platforms', 'Tüm platformlar')) : '')
+          (portal === 'admin' ? link(c, preserveZone(c, path), tr('All platforms', 'Tüm platformlar')) : '')
         : list(c, store, user);
       return c.html(page(c, portal, tr('Plans and billing', 'Paket ve faturalama'), content, user));
     });

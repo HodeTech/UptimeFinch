@@ -358,6 +358,7 @@ function withdraw(store: Store, domain: string, at: number) {
   db.run(`UPDATE source_draft SET state='held' WHERE state IN ('approved','passed','queued') AND page IN (${pages})`, [
     domain,
   ]);
+  db.run(`DELETE FROM monitor_request WHERE page IN (${pages})`, [domain]);
   db.run(`UPDATE source_registration SET suspended=1 WHERE page IN (${pages})`, [domain]);
   db.run(`UPDATE staff_signal SET held=1 WHERE delivered IS NULL AND page IN (${pages})`, [domain]);
   db.run(`UPDATE m1_cursor SET due=NULL WHERE page IN (${pages})`, [domain]);

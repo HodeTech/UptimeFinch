@@ -224,10 +224,12 @@ test('Launch bootstrap assigns overlapping duties with no implied publisher, and
   assert.equal(teamRole(store, other, 'owner', 'backup'), false);
   assert.equal((await http('neighbor', '/team?domain=' + domain)).status, 403);
   const removal = await accepted('owner', proposal('deputy', ['custodian'], 'remove'));
+  assert.equal((await post('deputy', change(removal, 'cancel'))).status, 403);
   await accepted('one', change(removal, 'approve'));
   assert.equal((await post('two', change(removal, 'approve'))).status, 409);
   assert.ok(teamRole(store, domain, 'deputy', 'custodian'));
   const replacement = await accepted('owner', { ...proposal('spare', ['custodian'], 'custody'), replaces: 'deputy' });
+  assert.equal((await post('deputy', change(replacement, 'cancel'))).status, 403);
   await approve(replacement);
   await accepted('spare', change(replacement, 'accept'));
   assert.ok(teamRole(store, domain, 'spare', 'custodian'));

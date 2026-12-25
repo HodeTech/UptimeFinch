@@ -244,19 +244,19 @@ export function inbox(app: Hono, store: Store) {
       );
       const choices = ticketActions(r, user.email, available(r), tr);
       const labels: Record<string, string> = {
-        queued: 'Kuyrukta',
-        held: 'Bekletildi',
-        expired: 'Süresi doldu',
-        accepted: 'Sağlayıcı kabul etti',
-        canceled: 'İptal',
-        claim: 'Üstlendi',
-        working: 'İşlemde',
-        release: 'Atama kaldırıldı',
-        closed: 'Kapandı',
-        contact: 'Başvuru',
-        waiting: 'Yanıt bekleniyor',
+        queued: tr('Queued', 'Kuyrukta'),
+        held: tr('On hold', 'Bekletildi'),
+        expired: tr('Expired', 'Süresi doldu'),
+        accepted: tr('Accepted by provider', 'Sağlayıcı kabul etti'),
+        canceled: tr('Cancelled', 'İptal'),
+        claim: tr('Claimed', 'Üstlendi'),
+        working: tr('In progress', 'İşlemde'),
+        release: tr('Assignment released', 'Atama kaldırıldı'),
+        closed: tr('Closed', 'Kapandı'),
+        contact: tr('Contact request', 'Başvuru'),
+        waiting: tr('Awaiting reply', 'Yanıt bekleniyor'),
       };
-      const describe = (s: string) => esc(index ? (labels[s] ?? s) : s);
+      const describe = (s: string) => esc(labels[s] ?? s);
       const activity = log
         .map(
           (e) =>

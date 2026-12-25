@@ -224,7 +224,7 @@ export function observations(store: Store): Hono {
       });
       if (state === 'stored' && event.kind === 'probe' && event.result === 'pass') {
         const until = Number(c.req.header('x-uf-certificate-until'));
-        if (Number.isSafeInteger(until) && until > event.observedAt && until < event.observedAt + 10 * 366 * 86400000) {
+        if (Number.isSafeInteger(until) && until > event.observedAt && until < event.observedAt + 399 * 86400000) {
           const row = registrations(store, principal.page, principal.binding, event.startAt).find(
             (r) => r.source.series === event.series
           );

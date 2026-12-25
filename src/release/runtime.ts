@@ -1,4 +1,5 @@
-import { readFileSync, readdirSync, chmodSync, rmSync } from 'node:fs';
+import { connect, createServer } from 'node:net';
+import { readFileSync, readdirSync, chmodSync, rmSync, lstatSync, realpathSync } from 'node:fs';
 import { once } from 'node:events';
 import { createAdaptorServer } from '@hono/node-server';
 import { Hono } from 'hono';
@@ -13,7 +14,7 @@ function required(name: string) {
 }
 export const runDir = required('RUNTIME_DIRECTORY'),
   configDir = required('CREDENTIALS_DIRECTORY');
-export const shared = required('UF_PUBLIC');
+export const publicDirectory = () => required('UF_PUBLIC');
 export function held() {
   try {
     return readdirSync(required('UF_CONTROL')).some((flag) => ['hold', 'deploying', 'reprove'].includes(flag));
@@ -43,14 +44,43 @@ if (
   new Set(hosts).size !== hosts.length ||
   !hosts.every(
     (h) =>
-      h === canonicalizeHostname(h) && h.length <= 238 && h !== 'uptimefinch.com' && !h.endsWith('.uptimefinch.com')
+      h === canonicalizeHostname(h) &&
+      h.length <= 238 &&
+      h !== 'uptimefinch.com' &&
+      !h.endsWith('.uptimefinch.com')
   )
 )
   throw new Error('Invalid approved hosts');
+// Linux abstract sockets disappear with the process. Claim the service directory
+// before opening any database, including after an unclean exit.
+if (process.platform === 'linux') {
+  const lease = createServer((socket) => socket.destroy());
+  lease.listen('\0uptimefinch:' + realpathSync(runDir));
+  await once(lease, 'listening');
+  lease.unref();
+}
+
+async function clearStaleSocket(path: string) {
+  const before = lstatSync(path, { throwIfNoEntry: false });
+  if (!before) return;
+  if (!before.isSocket() || before.uid !== process.getuid?.()) throw new Error('Unexpected socket owner or type');
+  const peer = connect(path);
+  try {
+    await once(peer, 'connect');
+    throw new Error('Service already listening');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ECONNREFUSED') throw error;
+  } finally {
+    peer.destroy();
+  }
+  const current = lstatSync(path);
+  if (before.ino !== current.ino || before.dev !== current.dev) throw new Error('Service socket changed');
+  rmSync(path);
+}
 const servers: ReturnType<typeof createAdaptorServer>[] = [];
 export async function bind(name: string, fetch: (req: Request) => Response | Promise<Response>) {
   const socket = runDir + '/' + name + '.sock';
-  rmSync(socket, { force: true });
+  await clearStaleSocket(socket);
   const server = createAdaptorServer({
     fetch: async (req) => {
       const response = await fetch(req);

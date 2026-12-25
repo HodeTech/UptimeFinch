@@ -71,9 +71,19 @@ admin.uptimefinch.com {
 management.uptimefinch.com {
 	import uf_common
 	header X-Robots-Tag "noindex, nofollow"
+	@applications {
+		method POST
+		path /applications
+	}
+	handle @applications {
+		request_body {
+			max_size 786432
+		}
+		import uf_portal
+	}
 	@labels {
 		method POST
-		path /languages /opening/renew /applications /restricted
+		path /languages /opening/renew /restricted /sources
 	}
 	handle @labels {
 		request_body {

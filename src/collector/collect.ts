@@ -11,8 +11,8 @@ import { TransientDeliveryError, type Channel } from './channel.ts';
 async function deliver(channel: Channel, body: { id: string }, until?: number) {
   const submit = () => channel.submit('/v1/observations', body, until);
   const receipt = await submit().catch(async (error) => {
-    if (!(error instanceof TransientDeliveryError)) throw error;
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    if (!(error instanceof TransientDeliveryError) || error.retryMs > 5000) throw error;
+    await new Promise((resolve) => setTimeout(resolve, error.retryMs));
     return submit();
   });
   if (receipt.id !== body.id || !['stored', 'duplicate'].includes(String(receipt.state)))
@@ -83,7 +83,7 @@ export async function collect(
   )
     return 'missed';
   if (auth.start !== true) return 'idle';
-  const sample = await check(target, address);
+  const sample = await check(target, address, clock);
   const diagnostic =
     typeof auth.job === 'string'
       ? {

@@ -32,7 +32,18 @@ import {
   lstatSync,
   readdirSync,
 } from 'node:fs';
-import { runDir, bind, hosts, metrics, monitor, shared, shutdown, config, held, recovering } from './runtime.ts';
+import {
+  runDir,
+  bind,
+  hosts,
+  metrics,
+  monitor,
+  publicDirectory,
+  shutdown,
+  config,
+  held,
+  recovering,
+} from './runtime.ts';
 import { check, productionSettings, Store, type Settings, type Surface, origins } from './core.ts';
 import { portals, subscriptions } from './app.ts';
 import { invalidate } from './reader-data/blocks-writer.ts';
@@ -40,6 +51,7 @@ import { publishOne, refreshOne } from './publication.ts';
 import { deliver, resend } from './mail.ts';
 import { gauges } from './diagnostics.ts';
 
+const shared = publicDirectory();
 const state = process.env.STATE_DIRECTORY;
 check(state?.startsWith('/'));
 const settings = config('production.json') as Settings & { mailKey?: string };

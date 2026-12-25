@@ -59,10 +59,10 @@ for account in "$manager" "$workforce"; do
 done
 install -d -m 0755 "$app_root" "$app_root/releases"
 if [[ -e "$release" ]]; then
-  for file in ./*.mjs ./*.json revision; do cmp -- "$file" "$release/$file"; done
+  for file in ./*.mjs ./*.json ./*.sh ./*.service ./*.caddy SHA256SUMS revision; do cmp -- "$file" "$release/$file"; done
 else
   stage=$(mktemp -d "$app_root/releases/.stage-XXXXXXXX")
-  install -m 0644 ./*.mjs ./*.json revision "$stage/"
+  install -m 0644 ./*.mjs ./*.json ./*.sh ./*.service ./*.caddy SHA256SUMS revision "$stage/"
   chmod 0755 "$stage"
   mv -T "$stage" "$release"
 fi
@@ -116,8 +116,11 @@ rollback() {
       else check_service 18791 "$workforce_host" 'Workforce sign-in' || exit 1; fi
     done
   fi
+  if (( saved )); then
+    caddy validate --config /etc/caddy/Caddyfile || { echo 'Caddy rollback validation failed. Maintenance remains active.' >&2; exit 2; }
+    systemctl reload caddy || { echo 'Caddy rollback reload failed. Maintenance remains active.' >&2; exit 2; }
+  fi
   rm -f "$maintenance"
-  if (( saved )); then caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy; fi
   printf 'Activation failed. Check services and recovery point %s\n' "$backup" >&2
   exit "$status"
 }

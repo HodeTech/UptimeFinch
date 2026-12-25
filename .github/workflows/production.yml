@@ -63,7 +63,10 @@ jobs:
           npm run build:monitor
           npm run build:capacity
           node artifacts/monitor/capacity.mjs --shared-cx33 sample . > "$RUNNER_TEMP/capacity.json"
-          if node artifacts/monitor/capacity.mjs --shared-cx33 baseline "$RUNNER_TEMP/capacity.json"; then exit 1; fi
+          code=0
+          node artifacts/monitor/capacity.mjs --shared-cx33 baseline "$RUNNER_TEMP/capacity.json" > "$RUNNER_TEMP/baseline.json" || code=$?
+          [[ $code == 2 ]]
+          jq -e '.approval == "held" and (.baseline.holds | type == "array" and length > 0)' "$RUNNER_TEMP/baseline.json"
           npm run build:emergency
           npm run bench:continuity
           mkdir "$RUNNER_TEMP/journey"
@@ -97,7 +100,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/lint.tgz" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint"
           mkdir -p "$RUNNER_TEMP/units"
-          for unit in infra/release/*.slice infra/release/*.service infra/release/*.timer infra/monitor/*.service infra/monitor/*.timer infra/hetzner/uptimefinch-journey*.service; do
+          for unit in infra/release/*.slice infra/release/*.service infra/release/*.timer infra/monitor/*.service infra/monitor/*.timer infra/hetzner/*.service; do
             sed -e "s|^ExecStart=/opt/uptimefinch/node |ExecStart=$(command -v node) |" \
                 -e "s|^ExecStart=/usr/bin/node |ExecStart=$(command -v node) |" \
                 -e "s|^ExecStart=/opt/relavium-previews/[^ ]* |ExecStart=$(command -v node) |" \
@@ -200,7 +203,7 @@ jobs:
           printf '%s\n' "$KNOWN_HOSTS" > "$dir/known_hosts"
           ssh -F /dev/null -T -p "$DEPLOY_PORT" -i "$dir/key" \
             -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
-            -o UserKnownHostsFile="$dir/known_hosts" -o ConnectTimeout=15 \
+            -o UserKnownHostsFile="$dir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o UpdateHostKeys=no -o ConnectTimeout=15 \
             -- "uf-deploy@$DEPLOY_HOST" "publish $GITHUB_SHA $DIGEST" < "$RUNNER_TEMP/release/production.tar"
           for path in subscribe.uptimefinch.com/subscriber.css uptimefinch.com/ management.uptimefinch.com/signin; do
             status=$(curl -qfsS --max-time 15 --retry 2 "https://$path" -D "$dir/headers" -o "$dir/page" -w '%{http_code}')

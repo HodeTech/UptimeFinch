@@ -372,6 +372,12 @@ export function wizard(
     const ui = view(c, s.csrf);
     const { page, t, form, link, time } = ui;
     const list = apps.db.all<Application>('SELECT * FROM applications WHERE owner=? ORDER BY rowid DESC', [s.subject]);
+    const intended = apps.accounts.intent(s);
+    const activeDraft = list.find((a) => a.state === 'draft');
+    const notice =
+      activeDraft && intended && intended !== activeDraft.plan
+        ? `<p role="status">${t('You selected', 'Seçtiğiniz paket')} ${PLANS[intended].name}. ${t('Your existing draft will continue on its original plan', 'Mevcut taslağınız ilk seçtiğiniz paketle devam edecek')} · ${PLANS[activeDraft.plan].name}.</p>`
+        : '';
     const workspaces = pages
       ? apps.db.all<{ id: string; domain: string }>(
           `SELECT DISTINCT a.id,a.domain FROM memberships m
@@ -419,6 +425,7 @@ export function wizard(
                 `<section><h2>${esc(i.domain)}</h2>${roleNames(ui)[i.role]} · ${time(i.expires)}<p>${t('Sign in again after accepting.', 'Kabul ettikten sonra yeniden giriş yapın.')}</p>${form('/workspace', hidden('request', i.request) + (s.issued + 5 * minute <= apps.now ? input('fresh', t('New authenticator code', 'Yeni doğrulama kodu')) : '') + submit(t('Accept invitation', 'Daveti kabul et'), 'join'))}</section>`
             )
             .join('') +
+          notice +
           list
             .filter((a) => !pages || a.state !== 'ready')
             .map(

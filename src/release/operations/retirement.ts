@@ -92,8 +92,7 @@ function screen(c: Context, store: Store, user: Actor, domain: string) {
     check(/^[a-z0-9.-]{0,238}$/u.test(after));
     const queue = c.req.query('queue') ?? 'all';
     check(['all', 'pending', 'retained'].includes(queue));
-    const filter =
-      queue === 'all' ? '' : queue === 'pending' ? ' AND e.reviewAt IS NULL' : ' AND e.reviewAt IS NOT NULL';
+    const filter = { pending: ' AND e.reviewAt IS NULL', retained: ' AND e.reviewAt IS NOT NULL' }[queue] ?? '';
     const rows = store.db.all<{ domain: string; reviewAt: number | null }>(
       `SELECT x.domain,e.reviewAt FROM platform_term x LEFT JOIN exit_receipt e USING(domain)
        WHERE x.domain IN (SELECT value FROM json_each(?)) AND x.domain>? AND (e.reviewAt IS NOT NULL OR
@@ -107,11 +106,11 @@ function screen(c: Context, store: Store, user: Actor, domain: string) {
         const request = x.reviewAt === null ? active(store, x.domain) : undefined;
         if (!request && x.reviewAt === null) return '';
         const deadline = x.reviewAt ?? request!.at + 5 * minute;
-        const status = request
-          ? tr('Confirm before', 'Son onay zamanı')
-          : deadline <= store.now
+        const retention =
+          deadline <= store.now
             ? tr('Retention review due', 'Saklama incelemesi gerekli')
             : tr('Retention review', 'Saklama incelemesi');
+        const status = request ? tr('Confirm before', 'Son onay zamanı') : retention;
         return destinationRow(
           c,
           path + '?domain=' + x.domain,

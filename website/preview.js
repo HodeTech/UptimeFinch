@@ -90,4 +90,5 @@ const demo = document.querySelector('.demo');
 if (demo) {
   enableScenarios(demo);
   enablePreview(demo);
+  document.documentElement.classList.add('preview-ready');
 }

@@ -155,11 +155,20 @@ function signal(tr: Tr, r: Registration | undefined, allowed: Set<string>, event
   if (last.kind === 'traffic' && !last.complete) return display('partial');
   if (last.kind === 'probe') {
     const usable = ['a', 'b'].filter((region) => {
-      const e = recent.find((item) => item.region === region);
+      const e = recent.find((item) => item.region === region && item.startAt === last.startAt);
       return e?.kind === 'probe' && e.result !== 'runner';
     });
     if (!usable.length) return display('failed');
-    if (usable.length === 1) return display('missing');
+    if (usable.length === 1) {
+      const result = display('missing');
+      if (
+        recent.some(
+          (e) => e.startAt === last.startAt && e.kind === 'probe' && !['runner', 'pass'].includes(e.result)
+        )
+      )
+        result.status = tr('One region failed, one missing', 'Bir bölge başarısız, diğerinden ölçüm eksik');
+      return result;
+    }
   }
   return display('receiving');
 }

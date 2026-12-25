@@ -174,7 +174,6 @@ export function paymentStatus(c: Context, store: Store, o: Order, declined: bool
 }
 
 export function transfers(c: Context, store: Store, user: Actor) {
-  const tr = t(c);
   const scope = transferScope(store, user);
   if (!scope.admin && !scope.domains.length) return '';
   const history = c.req.query('transfers') === 'confirmed';
@@ -182,6 +181,21 @@ export function transfers(c: Context, store: Store, user: Actor) {
   const after = c.req.query('pendingAfter') ?? '';
   const q = c.req.query('transferSearch')?.trim() ?? '';
   check(q.length <= 238 && (!after || /^\d{13}\.a[0-9a-f]{32}$/u.test(after)));
+  return transferList(c, store, scope, history, list, after, q);
+}
+function transferList(
+  c: Context,
+  store: Store,
+  scope: ReturnType<typeof transferScope>,
+  history: boolean,
+  list: string,
+  after: string,
+  q: string
+) {
+  const tr = t(c);
+  const empty = history
+    ? tr('No confirmed transfers in this view.', 'Bu görünümde onaylanan havale yok.')
+    : tr('No pending transfers in this view.', 'Bu görünümde bekleyen havale yok.');
   const rows = store.db.all<Order>(
     `SELECT o.*,s.confirmed FROM admission_order o JOIN admission_application a ON a.id=o.application
      LEFT JOIN admission_settlement s USING(application)
@@ -222,10 +236,10 @@ export function transfers(c: Context, store: Store, user: Actor) {
       content || q || after
         ? `<form class="coupon-entry" method="get">${hidden('lang', tr('en', 'tr'))}${history ? hidden('transfers', 'confirmed') : ''}
       ${input('transferSearch', tr('Transfer reference or domain', 'Havale referansı veya alan adı'), q, 'maxlength="238"')}
-      ${button(tr('Find transfer', 'Havale ara'), 'searchTransfer', true)}</form>`
+      <button type="submit" class="secondary">${tr('Find transfer', 'Havale ara')}</button></form>`
         : ''
     }
-    ${content ? `<ul class="work-list">${content}</ul>` : `<p class="work-notice">${history ? tr('No confirmed transfers in this view.', 'Bu görünümde onaylanan havale yok.') : tr('No pending transfers in this view.', 'Bu görünümde bekleyen havale yok.')}</p>`}
+    ${content ? `<ul class="work-list">${content}</ul>` : `<p class="work-notice">${empty}</p>`}
     ${last && rows.length > 25 ? link(c, list + (history ? '&' : '?') + 'pendingAfter=' + last.created + '.' + last.application + '&transferSearch=' + encodeURIComponent(q), tr('Next transfers', 'Sonraki havaleler')) : ''}
     ${q || after ? link(c, list, tr('Reset transfer list', 'Havale listesini sıfırla')) : ''}</section>`;
 }
@@ -246,7 +260,7 @@ export function transferPage(c: Context, store: Store, user: Actor, a: Applicati
     ? `<p class="work-notice">${tr(
         'Verify your identity again and return here within five minutes to confirm the transfer.',
         'Havaleyi onaylamak için kimliğinizi yeniden doğrulayın ve beş dakika içinde bu sayfaya dönün.'
-      )} ${link(c, '/account', tr('Verify again', 'Yeniden doğrula'))}</p>`
+      )} ${link(c, '/account?transfer=' + a.id, tr('Verify again', 'Yeniden doğrula'))}</p>`
     : `<p>${tr(
         'Only confirm after the bank credits this exact amount in USD. Check the transfer reference. Never enter account details.',
         'Yalnızca belirtilen USD tutarı hesaba geçtiğinde onaylayın. Havale açıklamasını karşılaştırın. Hesap bilgisi girmeyin.'
@@ -272,7 +286,7 @@ export function transferPage(c: Context, store: Store, user: Actor, a: Applicati
     tr('Transfer approval', 'Havale onayı'),
     link(c, o.confirmed ? path + '?transfers=confirmed' : path, tr('← Applications', '← Başvurular')) +
       `<section class="work-panel checkout"><h2>${esc(o.domain)}</h2><code>${esc(o.reference)}</code>
-    ${totals(c, o, tr('Expected transfer', 'Beklenen havale'))}${error ? alert(message) : ''}
+    ${totals(c, o, tr('Expected transfer', 'Beklenen havale'))}${error && error !== 401 ? alert(message) : ''}
     ${
       o.confirmed
         ? `<p role="status">${tr('Transfer confirmed', 'Havale onaylandı')} · ${date(o.confirmed)}</p>`

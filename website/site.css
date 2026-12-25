@@ -76,6 +76,8 @@ summary { display: flex; align-items: center; list-style: none }
 summary::-webkit-details-marker { display: none }
 ::selection { background: var(--mist); color: var(--ink) }
 :focus-visible { outline: 3px solid var(--pine); outline-offset: 4px }
+.note:not([hidden]) + .note { margin-top: 1rem }
+html:not(.pages-ready) .page-tool, html:not(.preview-ready) .preview-tool,
 [hidden], .narrow, .short, html:not(.ready) .js { display: none !important }
 .skip, .sr { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden }
 .skip:focus { clip-path: none; width: auto; height: auto; top: 1rem; left: 1rem; padding: .75rem; background: white; z-index: 10 }

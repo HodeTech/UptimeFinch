@@ -675,6 +675,8 @@ test('a callback from a displaced attempt cannot finish another handoff or relea
   let id = '';
   f.delivery.dispatch(envId, (message) => {
     id = message.id;
+    assert.ok(f.db.get("SELECT 1 FROM delivery_intents WHERE id=? AND attempts=1 AND state='dispatching'", [id]));
+    assert.ok(f.stores.registry.get('SELECT 1 FROM mail_reservations WHERE message_id=?', [id]));
     f.db.run('UPDATE delivery_intents SET attempts=attempts+1 WHERE id=?', [id]);
     return { state: 'rejected' };
   });

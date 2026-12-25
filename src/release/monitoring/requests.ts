@@ -1,3 +1,4 @@
+import { reservedHost } from '../../domain/domains.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { isContractId } from '../../domain/contracts.ts';
 import { PLANS, type Plan } from '../../domain/plans.ts';
@@ -117,12 +118,15 @@ export function checkDestination(store: Store, p: Preference, index: string) {
   if (p.kind !== 'probe') return;
   const name = new URL(p.url).hostname;
   if (
-    store.config.hosts?.includes(name) ||
-    store.config.monitoring?.bulletinHosts?.includes(name) ||
+    reservedHost(
+      name,
+      new Set([...(store.config.hosts ?? []), ...(store.config.monitoring?.bulletinHosts ?? [])])
+    ) ||
     store.db.get(
-      `SELECT 1 FROM host_claim WHERE host=? UNION ALL SELECT 1 FROM pages WHERE host=?
- UNION ALL SELECT 1 FROM admission_application WHERE host=? AND state IN ('submitted','preparing','ready') LIMIT 1`,
-      [name, name, name]
+      `WITH RECURSIVE names(h) AS (SELECT ? UNION ALL SELECT substr(h,instr(h,'.')+1) FROM names WHERE instr(h,'.')>0)
+      SELECT 1 FROM host_claim WHERE host IN names UNION ALL SELECT 1 FROM pages WHERE host IN names
+      UNION ALL SELECT 1 FROM admission_application WHERE host IN names AND state IN ('submitted','preparing','ready') LIMIT 1`,
+      [name]
     )
   )
     invalid('url' + index);

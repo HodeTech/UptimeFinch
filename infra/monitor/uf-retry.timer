@@ -1,0 +1,11 @@
+[Unit]
+Description=Retry due UptimeFinch observations
+
+[Timer]
+OnBootSec=5s
+OnUnitInactiveSec=2s
+AccuracySec=250ms
+Unit=uf-retry.service
+
+[Install]
+WantedBy=timers.target

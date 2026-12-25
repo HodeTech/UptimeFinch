@@ -45,9 +45,9 @@ function ledger(store: Store) {
   }
   if (log.seq !== head) {
     const changes = store.db.raw.prepare(`SELECT seq,at,actor,action,entity FROM events
-      WHERE seq>? AND action IN ('daily_request','daily_decision') ORDER BY seq`);
+      WHERE seq>? AND action IN ('daily_request','daily_decision','restore-approved') ORDER BY seq`);
     for (const row of changes.iterate(log.seq)) {
-      const vote = readVote(String(row.entity));
+      const vote = row.action === 'restore-approved' ? undefined : readVote(String(row.entity));
       if (!vote) {
         // An unreadable withdrawal can affect any scope. Fail closed.
         log.rows.clear();

@@ -23,7 +23,7 @@ export function why(t, urls, benefits) {
     [ 'globe', t('Reach people during a sign-in failure', 'Giriş sorunu yaşayanlara ulaşın'),
       t('A public status page runs separately from your app. A customer locked out of their account can still read your last published update.', 'Durum sayfası uygulamanızdan bağımsız çalışır. Hesabına giriş yapamayan bir müşteri de son duyurunuzu okuyabilir.') ],
     [ 'pulse', t('Separate an outage from a gap in data', 'Ölçüm eksikliği ile kesintiyi ayırın'),
-      t('Automatic monitoring keeps unknown time separate from downtime. A missing measurement stays visible in history when checks resume.', 'Otomatik izleme, ölçülemeyen süreleri kesintiden ayrı gösterir. Kontroller yeniden başladığında da eksik dönem geçmişte görünür.') ],
+      urls.shared ? t('Automatic monitoring is paused. No live checks are running.', 'Otomatik izleme beklemede. Şu anda canlı kontrol yapılmıyor.') : t('Automatic monitoring keeps unknown time separate from downtime. A missing measurement stays visible in history when checks resume.', 'Otomatik izleme, ölçülemeyen süreleri kesintiden ayrı gösterir. Kontroller yeniden başladığında da eksik dönem geçmişte görünür.') ],
     [ 'feather', t('Give support and engineering the same answer', 'Destek ve mühendislik aynı bilgiyi paylaşsın'),
       t('Your team can review a draft before publishing. Put customer impact, a workaround and the next check-in time together in English and Turkish.', 'Ekibiniz duyuruyu yayımlamadan önce inceleyebilir. Sorunun etkisini, geçici çözümü ve bir sonraki duyurunun saatini Türkçe ve İngilizce paylaşın.') ],
     [ 'history', t('Explore service history', 'Geçmişi ayrıntılarıyla inceleyin'),
@@ -47,7 +47,7 @@ export function why(t, urls, benefits) {
       <div class="story-choices">
         <p class="overline">${t('Sample incidents','Örnek olaylar')}</p>
         <h2>${t('What customers <em>ask.</em>','Müşterinin <em>sorusu.</em>')}</h2>
-        <div class="js pills" role="group" aria-label="${t('Example by industry','Sektöre göre örnek')}">
+        <div class="js pills page-tool" role="group" aria-label="${t('Example by industry','Sektöre göre örnek')}">
           ${stories.map(([name], i) => `<button type="button" aria-pressed="${!i}">${name}</button>`).join('')}
         </div>
       </div>

@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { BlockList, isIPv4 } from 'node:net';
 import { parseStrictJson } from '../src/lib/strict-json.ts';
 import { channel, gateway, type Identity } from '../src/collector/channel.ts';
+import { fingerprint } from '../src/collector/target.ts';
+import { ProbeOutbox } from '../src/collector/outbox.ts';
 import { collect, exportTraffic } from '../src/collector/collect.ts';
 import type { TargetPolicy } from '../src/release/monitoring/types.ts';
 
@@ -48,7 +50,12 @@ async function main() {
     if (result !== 'stored' && result !== 'duplicate') process.exitCode = 2;
     return;
   }
-  if (command !== 'check' || !Array.isArray(settings) || !settings.length || settings.length > 20)
+  if (
+    (command !== 'check' && command !== 'retry') ||
+    !Array.isArray(settings) ||
+    !settings.length ||
+    settings.length > 20
+  )
     throw new Error('Invalid job list');
   const jobs = settings as Job[];
   if (new Set(jobs.map((j) => j.region)).size !== 1) throw new Error('Mixed regions');
@@ -61,20 +68,48 @@ async function main() {
     if (count > 12) throw new Error('Producer burst budget exceeded');
     jobsPerProducer.set(producer, count);
   }
-  const results = await Promise.allSettled(
-    jobs.map(async (j) => {
+  const scope = (j: Job) => fingerprint(j.target) + '/' + j.region;
+  const peers = new Map(
+    jobs.map((j) => {
       const s = j.target.source;
       if (s.kind !== 'probe' || !['a', 'b'].includes(j.region)) throw new Error('Invalid probe');
-      return collect(j.target, j.region, j.address, channel(j, s.producers[j.region]));
+      return [scope(j), channel(j, s.producers[j.region])] as const;
     })
   );
-  const failed = results.filter(
-    (r) => r.status === 'rejected' || (r.value !== 'stored' && r.value !== 'duplicate')
-  ).length;
-  const diagnostic = results.filter((r) => r.status === 'fulfilled' && r.value === 'diagnostic').length;
-  const idle = results.filter((r) => r.status === 'fulfilled' && r.value === 'idle').length;
-  console.log(JSON.stringify({ jobs: jobs.length, failed, diagnostic, idle }));
-  if (failed) process.exitCode = 1;
+  if (peers.size !== jobs.length) throw new Error('Duplicate job');
+  process.umask(0o077);
+  const queue = new ProbeOutbox(process.env.STATE_DIRECTORY ?? '/var/lib/uf-check');
+  try {
+    if (command === 'retry') {
+      const failed = await queue.drain(peers);
+      if (failed || queue.lost) {
+        console.error(JSON.stringify({ failed, lost: queue.lost }));
+        process.exitCode = 1;
+      }
+      return;
+    }
+    const results = await Promise.allSettled(
+      jobs.map(async (j) => {
+        const s = j.target.source;
+        if (s.kind !== 'probe' || !['a', 'b'].includes(j.region)) throw new Error('Invalid probe');
+        return collect(
+          j.target,
+          j.region,
+          j.address,
+          queue.wrap(scope(j), peers.get(scope(j))!, j.target.expires)
+        );
+      })
+    );
+    const failed = results.filter(
+      (r) => r.status === 'rejected' || (r.value !== 'stored' && r.value !== 'duplicate')
+    ).length;
+    const diagnostic = results.filter((r) => r.status === 'fulfilled' && r.value === 'diagnostic').length;
+    const idle = results.filter((r) => r.status === 'fulfilled' && r.value === 'idle').length;
+    console.log(JSON.stringify({ jobs: jobs.length, failed, diagnostic, idle }));
+    if (failed || queue.lost) process.exitCode = 1;
+  } finally {
+    queue.close();
+  }
 }
 function fail() {
   console.error('Monitoring task failed. Check scope, time, private channel and credentials.');

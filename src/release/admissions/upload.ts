@@ -3,7 +3,7 @@ import { MAX_MANIFEST_BYTES } from '../../integrations/manifest.ts';
 import { AppError } from '../../lib/errors.ts';
 import { check } from '../core.ts';
 
-const limit = 320 * 1024;
+const limit = 768 * 1024;
 const headerLimit = 2048 - 2; // The opening CRLF was consumed with the preceding delimiter.
 
 // Only a complete boundary line terminates a part. A closing line can also end at EOF.

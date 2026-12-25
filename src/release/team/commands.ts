@@ -59,6 +59,10 @@ function needsWitness(store: Store, r: Pick<Request, 'purpose' | 'domain' | 'tar
   return Number(![...admins].some((id) => id !== r.issuer && id !== r.target));
 }
 
+export function canCancel(r: Request, actor: string) {
+  return r.issuer === actor || (r.target !== actor && r.replaces !== actor);
+}
+
 function eligible(store: Store, r: Request) {
   const p = platform(store, r.domain);
   manager(store, r.domain, r.issuer);
@@ -212,9 +216,9 @@ function revoke(store: Store, domain: string, target: string, page: string, duti
   db.run('DELETE FROM sessions WHERE principal=?', [target]);
   db.run(
     `UPDATE team_request SET state='cancelled' WHERE domain=? AND state IN('review','pending')
-    AND (target=? OR issuer=? OR EXISTS(SELECT 1 FROM team_vote v WHERE v.request=team_request.id
+    AND (target=? OR issuer=? OR replaces=? OR EXISTS(SELECT 1 FROM team_vote v WHERE v.request=team_request.id
      AND v.generation=team_request.generation AND v.actor=?))`,
-    [domain, target, target, target]
+    [domain, target, target, target, target]
   );
 }
 
@@ -299,6 +303,14 @@ function apply(store: Store, r: Request) {
         ]).changes,
         409
       );
+    // An overlapping invitation can no longer be accepted atomically.
+    db.run(
+      `UPDATE team_request SET state='cancelled',version=version+1
+      WHERE domain=? AND page=? AND target=? AND state IN('review','pending')
+      AND purpose IN ('invite','custody') AND EXISTS(
+        SELECT 1 FROM json_each(roles) WHERE value IN (SELECT value FROM json_each(?)))`,
+      [r.domain, r.page, r.target, r.roles]
+    );
     if (r.replaces) revoke(store, r.domain, r.replaces, '', ['custodian']);
   }
   const after = roster(store, r.domain);
@@ -394,7 +406,10 @@ export function teamAction(store: Store, user: Actor, c: Command) {
       check(r, 403);
       voteIdentity(store, r, user.id);
     } else if (c.action === 'accept' || c.action === 'decline') check(user.id === r?.target, 403);
-    else manager(store, c.domain, user.id);
+    else {
+      manager(store, c.domain, user.id);
+      if (c.action === 'cancel') check(r && canCancel(r, user.id), 403);
+    }
     const digest = store.hash(
       'team-command',
       JSON.stringify([

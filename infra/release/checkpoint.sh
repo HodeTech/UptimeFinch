@@ -18,10 +18,29 @@ trap 'rm -rf "$scratch"' EXIT
 chmod 0640 "$scratch"/*.sqlite
 exec 8<.
 flock -x 8
-# An interrupted exchange cannot be mistaken for a complete set.
-if [[ -e platform.sqlite ]]; then mv -T platform.sqlite "$scratch/previous"; fi
+# platform.sqlite is the commit marker for readers holding the shared lock.
+# Keep a complete older set across an interrupted switch, outside EXIT cleanup.
+previous=.previous
+if [[ -e platform.sqlite ]]; then
+  mkdir "$scratch/prior"
+  for file in platform.sqlite continuity.sqlite restricted.sqlite; do
+    if [[ -e $file ]]; then ln "$file" "$scratch/prior/$file"; fi
+  done
+  rm -rf "$previous"
+  mv -T "$scratch/prior" "$previous"
+  rm platform.sqlite
+fi
+restore_previous() {
+  if [[ ! -e platform.sqlite && -f $previous/platform.sqlite ]]; then
+    for file in continuity.sqlite restricted.sqlite platform.sqlite; do
+      rm -f "$file"
+      if [[ -e $previous/$file ]]; then ln "$previous/$file" "$file" || return 1; fi
+    done
+  fi
+}
+trap 'restore_previous; rm -rf "$scratch"' EXIT
 for file in continuity.sqlite restricted.sqlite; do
-  if [[ -e $file ]]; then mv -T "$file" "$scratch/previous-$file"; fi
-  if [[ -e $scratch/$file ]]; then mv -T "$scratch/$file" "$file"; fi
+  if [[ -e $scratch/$file ]]; then mv -Tf "$scratch/$file" "$file"; else rm -f "$file"; fi
 done
 mv -T "$scratch/platform.sqlite" platform.sqlite
+rm -rf "$previous"

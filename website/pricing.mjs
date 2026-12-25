@@ -56,7 +56,7 @@ function estimator(t, urls, fields) {
 
   const input = ([key, label, min, value]) => `<label>${label}
     <input required type="number" name="${key}" inputmode="numeric" value="${value}" min="${min}" step="1" data-label="${label}" data-caps="${plans.map(plan=>plan[key]).join(',')}"></label>`;
-  return `<section id="finder" class="finder js">
+  return `<section id="finder" class="finder js page-tool">
     <div>
       <p class="overline">${t('Plan finder', 'Paket seçimi')}</p>
       <h2>${t('What <em>fits?</em>', 'Hangi <em>paket?</em>')}</h2>
@@ -117,7 +117,7 @@ export function pricing(t, urls) {
   return `<main id="main">
     ${intro(t('Plans &amp; <em>pricing.</em>', 'Paketler ve <em>fiyatlar.</em>'),
       t('Proposed monthly prices per platform domain in USD, before tax. Live checks and subscriber email are paused in this preview.', 'Önerilen aylık fiyatlar platform alan adı başına ABD doları cinsindendir. Vergiler hariçtir. Bu önizlemede canlı kontrol ve abone e-postaları kapalıdır.'),
-      `<div class="quick-links"><a href="#compare">${t('Compare features','Özellikleri karşılaştır')}</a><a class="js" href="#finder">${t('Find my plan','Paketimi bul')}</a></div>`)}
+      `<div class="quick-links"><a href="#compare">${t('Compare features','Özellikleri karşılaştır')}</a><a class="js page-tool" href="#finder">${t('Find my plan','Paketimi bul')}</a></div>`)}
     <div class="wrap inset">
       <div class="trial-strip">
         <strong>${t(`${trialDays} days free on every plan`, `Her pakette ${trialDays} gün ücretsiz deneme`)}</strong>

@@ -91,7 +91,7 @@ export function usage(store: Store, scope: Scope, at: number, editing?: string) 
   )!;
   const totals = poolUsage(store, pool, at, editing ? { page: id, key: editing } : undefined);
   if (organization) {
-    const reserved = reservedUsage(store, organization);
+    const reserved = reservedUsage(store, organization, pool);
     totals.checks += reserved.checks;
     totals.series += reserved.series;
   }

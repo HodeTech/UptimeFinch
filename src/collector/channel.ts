@@ -15,7 +15,11 @@ export function credentials(files: Identity) {
   return { ca: readFileSync(files.ca), key: readFileSync(files.key), cert: readFileSync(files.cert) };
 }
 
-export class TransientDeliveryError extends Error {}
+export class TransientDeliveryError extends Error {
+  constructor(readonly retryMs = 500) {
+    super('Temporary intake failure');
+  }
+}
 export interface Channel {
   producer: string;
   submit(path: '/v1/checks' | '/v1/observations', body: object, until?: number): Promise<Record<string, unknown>>;
@@ -62,6 +66,13 @@ export function channel(files: Identity & { bearer: string }, producer: string):
             res.once('end', () => {
               try {
                 if (!res.complete || (res.statusCode ?? 503) >= 500) throw new TransientDeliveryError();
+                if (res.statusCode === 429) {
+                  const seconds = res.headers['retry-after'];
+                  if (seconds && /^\d+$/u.test(seconds)) {
+                    throw new TransientDeliveryError(Math.min(900000, Number(seconds) * 1000));
+                  }
+                  throw new TransientDeliveryError();
+                }
                 if (![200, 202].includes(res.statusCode ?? 0)) throw new Error('Intake unavailable');
                 resolve(parseStrictJson(Buffer.concat(chunks).toString('utf8'), 2048, 4) as Record<string, unknown>);
               } catch (e) {

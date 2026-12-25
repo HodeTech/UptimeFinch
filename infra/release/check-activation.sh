@@ -16,7 +16,7 @@ target = staff.with_name("production.json")
 staff.write_text(json.dumps([{
     "identity": "operator", "certificate": "a"*64,
     "email": "operator@example.test", "name": "Operator",
-    "roles": ["review", "support", "integrations", "sales", "operations", "terms", "custody"],
+    "roles": ["admin", "review", "support", "integrations", "sales", "operations", "terms", "custody"],
     "monitorDomains": ["example.org"], "supportDomains": ["example.org"], "reviewDomains": ["example.org"]
 }, {"identity": "peer", "certificate": "b"*64, "email": "reviewer@example.test", "name": "Reviewer", "roles": ["review"]}]))
 staff.chmod(0o644)
@@ -143,7 +143,7 @@ if [[ ${1:-} == shared ]]; then
   if send; then exit 1; fi
   [[ ! -e /tmp/services && -f /var/lib/uf-public/unrelated ]]
   rm /var/lib/uf-public/unrelated
-  mkdir /var/lib/uf-writer
+  install -d -m 0700 -o 1201 -g 1301 /var/lib/uf-writer
   touch /tmp/fail
   if send; then exit 1; fi
   [[ -f $control/hold && -e /tmp/services && ! -L /opt/uptimefinch/current ]]
@@ -223,9 +223,11 @@ touch /var/lib/uf-writer/platform.sqlite
 mkdir -m 0700 /tmp/invalid
 if (cd /tmp/invalid && python3 -I /fixture/snapshot.py) 2>/dev/null; then exit 1; fi
 [[ ! -e /tmp/invalid/platform.sqlite && ! -e /tmp/invalid/.partial.sqlite ]]
-cp /recovery/quarantined /var/lib/uf-writer/platform.sqlite
+install -m 0600 /recovery/quarantined /var/lib/uf-writer/platform.sqlite
 if (cd /tmp/invalid && python3 -I /fixture/snapshot.py) 2>/dev/null; then exit 1; fi
-cp /recovery/database /var/lib/uf-writer/platform.sqlite
+install -m 0644 /recovery/database /var/lib/uf-writer/platform.sqlite
+if (cd /tmp/invalid && python3 -I /fixture/snapshot.py) 2>/dev/null; then exit 1; fi
+chmod 0600 /var/lib/uf-writer/platform.sqlite
 rm "$control/hold"
 confirm
 [[ -f $control/hold ]]

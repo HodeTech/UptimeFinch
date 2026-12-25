@@ -1,3 +1,4 @@
+import { poolUsage } from './monitoring/capacity.ts';
 import {
   carryRequests,
   saveRequest,
@@ -898,7 +899,18 @@ export function setup(management: Hono, admin: Hono, store: Store) {
           store.now,
           id,
         ]);
-        carryRequests(store, id, r.owner, stagedRequests(store, id, r.owner));
+        const pending = stagedRequests(store, id, r.owner);
+        if (pending.length) {
+          const { pool } = db.get<{ pool: string }>('SELECT pool FROM platform_term WHERE domain=?', [r.domain])!;
+          const live = poolUsage(store, pool, store.now);
+          const cap = PLANS[settings.plan];
+          check(
+            live.checks + pending.filter((x) => x.preference.kind === 'probe').length <= cap.checks &&
+              live.series + pending.filter((x) => x.preference.kind === 'traffic').length <= cap.series,
+            409
+          );
+        }
+        carryRequests(store, id, r.owner, pending);
       }
       store.event(user.id, action, id);
       db.run('UPDATE pages SET decision=version WHERE id=?', [id]);

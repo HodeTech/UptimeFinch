@@ -41,7 +41,9 @@ test('SQLite private file modes, synchronous transaction rollback and closed sto
     return Promise.resolve(1);
   }), /synchronous/u);
   assert.equal(db.get('SELECT 1 FROM organizations'), undefined);
+  db.exec('CREATE TABLE unexpected(value TEXT)');
   stores.close();
+  assert.throws(() => new StoreManager(config), /unexpected SQLite schema/u);
   stores.close();
   writeFileSync(config.registryDbPath, '');
   assert.throws(() => new StoreManager(config), /invalid existing SQLite/u);
@@ -72,6 +74,18 @@ test('reader enforces per-client burst, 304 policy, restore fence and bounded ve
   const throttled = await app.request(url, { headers: { 'x-real-ip': '192.0.2.23' } });
   assert.equal(throttled.status, 429);
   assert.ok(Number(throttled.headers.get('retry-after')) > 0);
+  const proxied = createPublicApp({ ...config, trustedProxy: true }, bindings);
+  const fromProxy = (ip: string, path = '') =>
+    proxied.request(
+      url + path,
+      { headers: { 'x-real-ip': ip } },
+      { incoming: { socket: { remoteAddress: '127.0.0.1' } } }
+    );
+  for (let i = 0; i < 30; i++) assert.equal((await fromProxy('192.0.2.5')).status, 200);
+  assert.equal((await fromProxy('192.0.2.5')).status, 429);
+  const invalid = await fromProxy('198.51.100.4', 'history?lang=tr&page=0');
+  assert.equal(invalid.status, 404);
+  assert.match(await invalid.text(), /Durum geçmişini gör/u);
   const get = () => app.request(url, {}, { incoming: { socket: { remoteAddress: '192.0.2.24' } } });
   assert.equal((await get()).status, 200);
   writeFileSync(path.join(directory, 'restore-hold'), 'hold');

@@ -14,7 +14,11 @@ for file in uptimefinch-test uptimefinch-management-test uptimefinch-admin-test;
   touch "/etc/caddy/private/$file.users"
 done
 export PATH=/mock:$PATH
-ln -s /bin/true /mock/ss
+cat >/mock/ss <<'MOCK'
+#!/bin/bash
+if [[ -e /busy-port ]]; then echo 'LISTEN 0 128 127.0.0.1:18790'; fi
+MOCK
+chmod +x /mock/ss
 cat > /mock/systemd-analyze <<'MOCK'
 #!/bin/bash
 if [[ -f /reject-unit ]]; then unlink /reject-unit; exit 1; fi
@@ -65,6 +69,10 @@ case "$op" in
 esac
 MOCK
 chmod +x /mock/{curl,caddy,systemctl,systemd-tmpfiles,systemd-analyze}
+touch /busy-port
+if bash install-commercial-test.sh; then exit 1; fi
+[[ ! -e /etc/uptimefinch-helsinki ]]
+rm /busy-port
 touch /reject-unit
 if bash install-commercial-test.sh; then exit 1; fi
 [[ ! -e /etc/uptimefinch-helsinki && ! -e /var/lib/uptimefinch-helsinki && ! -e /run/uptimefinch-commercial-maintenance ]]

@@ -166,4 +166,5 @@
     contact.addEventListener('change', preserveChoices);
     preserveChoices();
   }
+  document.documentElement.classList.add('pages-ready');
 })();

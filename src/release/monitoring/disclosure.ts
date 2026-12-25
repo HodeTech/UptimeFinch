@@ -91,6 +91,8 @@ export function dailyRates(row: Daily, window?: { start: number; until: number }
     until: window.until,
     uptime: m.K >= 20 ? m.observedAvailabilityDisplay : undefined,
     coverage: m.E >= 20 ? m.coverageDisplay : undefined,
+    unknown: m.E >= 20 ? row.U : undefined,
+    voteCoverage: row.probes >= 20 ? formatPercentOf(row.votes, 2 * row.probes) : undefined,
     degraded: m.E >= 20 ? m.G : undefined,
     success: row.attempts >= 20 ? formatPercentOf(row.ok, row.attempts) : undefined,
     sparse: row.probes < m.E && row.attempts < 20,

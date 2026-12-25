@@ -12,6 +12,7 @@ User=uf-backup
 Group=uf-backup
 EnvironmentFile=/etc/uptimefinch/backup.env
 LoadCredential=production.json:/etc/uptimefinch/production.json
+LoadCredential=staff-ca.pem:/etc/uptimefinch/staff-ca.pem
 LoadCredential=hosts.json:/etc/uptimefinch/hosts.json
 LoadCredential=backup.env:/etc/uptimefinch/backup.env
 LoadCredential=backup.password:/etc/uptimefinch/backup.password

@@ -27,7 +27,17 @@ function validRates(row: HistoryDay, generated: number) {
     timestamp(r.until) &&
     r.until > generated &&
     Object.keys(r).every((k) =>
-      ['until', 'uptime', 'coverage', 'degraded', 'success', 'incomplete', 'sparse'].includes(k)
+      [
+        'until',
+        'uptime',
+        'coverage',
+        'unknown',
+        'voteCoverage',
+        'degraded',
+        'success',
+        'incomplete',
+        'sparse',
+      ].includes(k)
     ) &&
     r.until <= generated + 180000 &&
     typeof r.sparse === 'boolean' &&
@@ -36,6 +46,14 @@ function validRates(row: HistoryDay, generated: number) {
     percent(r.uptime) &&
     percent(r.coverage) &&
     percent(r.success) &&
+    percent(r.voteCoverage) &&
+    (r.uptime === undefined || r.coverage !== '0.000%') &&
+    (r.unknown === undefined ||
+      (timestamp(r.unknown) &&
+        r.unknown <= 1440 &&
+        r.coverage !== undefined &&
+        (r.unknown === 0) === (r.coverage === '100.000%'))) &&
+    (r.voteCoverage === undefined || r.coverage !== undefined) &&
     (r.degraded === undefined || (timestamp(r.degraded) && r.degraded <= 1440)) &&
     (r.uptime === undefined || r.coverage !== undefined)
   );

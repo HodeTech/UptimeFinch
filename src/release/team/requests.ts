@@ -2,7 +2,7 @@ import type { Context } from 'hono';
 import { escapeHtml as esc } from '../../web/html.ts';
 import { check, input, hidden, link, t, day, minute, type Actor, type Store } from '../core.ts';
 import { command, labels, roleHelp, teamPath } from './controls.ts';
-import { reviewAvailable, type Request, type Action } from './commands.ts';
+import { canCancel, reviewAvailable, type Request, type Action } from './commands.ts';
 import type { Directory } from './directory.ts';
 import type { Role } from './schema.ts';
 
@@ -37,7 +37,7 @@ function requestCard(c: Context, store: Store, user: Actor, r: Row, team?: Direc
   else {
     if (!blocked && !r.witness && !pending && !mine && r.target !== user.id) actions.push('approve');
     if (mine && !team.expired) actions.push('resend');
-    actions.push('cancel');
+    if (canCancel(r, user.id)) actions.push('cancel');
   }
   const title = {
     invite: tr('Role invitation', 'Rol daveti'),

@@ -66,14 +66,20 @@ function samples(store: Store, r: Registration, events: ValidatedObservationV1[]
   };
   const secure = r.source.url.startsWith('https:');
   const regions = ['a', 'b'].map((region) => {
-    const event = recent.find((e) => e.kind === 'probe' && e.region === region);
+    const event = recent.find(
+      (e) => e.kind === 'probe' && e.region === region && e.startAt === recent[0]?.startAt
+    );
     const name = tr('Region', 'Bölge') + ' ' + region.toUpperCase();
     if (event?.kind !== 'probe') return `<li>${name} · ${labels.runner}</li>`;
     const when = event.result === 'runner' ? '' : ' · ' + event.durationMs + ' ms';
     const until = secure && event.result === 'pass' && certificate(store, r.revision, region, event.startAt);
+    const reminder =
+      until && until <= store.now + 14 * day
+        ? '<strong>' + tr('Review renewal', 'Yenilemeyi kontrol edin') + '</strong>'
+        : '';
     const expiration = until
-      ? `<small>${tr('TLS certificate expires', 'TLS sertifikası bitişi')} · ${instant(until)}
-      ${until <= store.now + 14 * day ? '<strong>' + tr('Review renewal', 'Yenilemeyi kontrol edin') + '</strong>' : ''}</small>`
+      ? `<small>${tr('TLS certificate expires · reported by collector', 'TLS sertifikası bitişi · ölçüm noktasının bildirimi')} · ${instant(until)}
+      ${reminder}</small>`
       : '';
     return `<li>${name} · ${labels[event.result]}${when} · ${instant(event.observedAt)}${expiration}</li>`;
   });
