@@ -1,5 +1,7 @@
 # Phase 06 · Shared production preparation
 
+**Follow-up · 25 December 2026, Istanbul.** [PR 8 remediation and validation](pr-8-remediation.md) supersede earlier test counts for this review. The results below remain scoped to the original revisions.
+
 **23 December 2026 UTC · 24 December in Istanbul.** [Owner scope](../reviews/owner.md#shared-cx33-preparation) · [ADR-20](../decisions/20-shared-cx33-preparation.md) · [Phase 06](../roadmap/phase06-continuity-and-production-acceptance.md). Local work on `development` from `fdedd86`. No hosted change, purchase, customer data, route, payment, live monitoring or email. No PR or Master qualification yet.
 
 ## Scope and reviews

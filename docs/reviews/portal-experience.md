@@ -4,6 +4,8 @@
 
 Reviewed the website, customer portal and workforce portal from `81a9c78` through `2010ec3`. The separate [Helsinki release record](helsinki-uat-2026-12-20.md) describes the deployed experience.
 
+**Evidence scope · 25 December 2026.** The wide crawls, individual screenshots and manual browser rehearsals below are point-in-time local observations. The committed [release](../../scripts/check-release.ts), [customer](../../scripts/check-customer.ts) and [UI](../../scripts/check-ui.ts) suites exercise defined journeys. Their totals are reported separately in the [PR 8 record](../evidence/pr-8-remediation.md). Do not infer a rerun of the full 292-route crawl from those checks.
+
 ## Platform management · 25 December 2026
 
 **Local change record · development after `c7ebc60`.** [Platform management](../product/portal-workspaces.md#managing-a-platform-in-the-local-package) connects Portfolio, Plans and billing, Monitoring, Applications, Support, Private pages and Data transfer. Customers can now identify a platform, see their next action and return to the list. The overview keeps term history and closure separate from routine page actions. Monitoring distinguishes a registered source from evidence of health. A local file chooser fills the existing history field. The publisher still submits the preview explicitly. No new permissions, payment, delivery or publication behavior was introduced.

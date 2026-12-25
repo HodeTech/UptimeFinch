@@ -1,10 +1,12 @@
 # UptimeFinch · Current work
 
-**24 December 2026, Istanbul · Master `f2869b2`.** [PR 7](../evidence/phase05-commerce.md#merge-and-verification) completed the fifth engineering phase. The package adds private Scale coupons and commercial operations without payment collection to [customer and support operations](../evidence/phase04-operations.md#merge-and-verification), [branding and publishing](../evidence/phase03-publishing.md#merge-and-verification), [monitoring, history and the API](../evidence/pr-4-remediation.md#merge-and-verification) and [subscriptions](../evidence/pr-3-remediation.md#merge-and-verification).
+**25 December 2026, Istanbul · Master `f2869b2`.** [PR 7](../evidence/phase05-commerce.md#merge-and-verification) completed the fifth engineering phase. The package adds private Scale coupons and commercial operations without payment collection to [customer and support operations](../evidence/phase04-operations.md#merge-and-verification), [branding and publishing](../evidence/phase03-publishing.md#merge-and-verification), [monitoring, history and the API](../evidence/pr-4-remediation.md#merge-and-verification) and [subscriptions](../evidence/pr-3-remediation.md#merge-and-verification).
 
 [End-to-end phase review](../evidence/phase-model-review.md) · [Completed work](completed-works.md) · [Deferred findings](deferred-tasks.md) · [Feature inventory in Turkish](../reviews/product-capabilities-tr.md) · [Verification cases](../evidence/verification.md) · [Release procedure](../runbooks/release.md)
 
 **Phase 02 · Complete and merged.** The [monitoring and history package](../evidence/phase02-monitoring.md#scope-and-reviews) still needs live observation, named consumer acceptance and separate approval for public uptime percentages.
+
+[PR 8 remediation and checks](../evidence/pr-8-remediation.md) cover the development branch. All hosted acceptance gates remain open.
 
 **Service monitoring follow-up · 25 December 2026, Istanbul · local development.** [Regional collectors and the per-service dashboard](../evidence/service-monitoring.md) extend Phase 02. The [portal follow-up](../evidence/service-monitoring.md#portal-follow-up) connects private setup requests with owner edits, operator review and data arrival status on schema v19. The [site and portal review](../reviews/portal-experience.md#monitoring-and-access--25-december-2026) covers discovery, plan limits and connection guidance. No live targets, sibling emitters, real customer data or public disclosure were activated. [Shared CX33](../decisions/20-shared-cx33-preparation.md) remains held. Independent networks, verified product instrumentation and operator acceptance remain open.
 

@@ -77,6 +77,12 @@ Read back all four application origins including `subscribe.uptimefinch.com/subs
 * For a failure pause via `sudo touch /etc/uptimefinch/control/hold` and stop the writer before changing state. The reader continues until the earlier of service expiry and proof expiry. Check versions, backup integrity and schema compatibility. If compatible, atomically replace the `current` symlink with the previous audited release and restart the reader, withdrawal service and writer. Check all three private readiness SHAs, external reads, queue state and DNS before reopening. For incompatible schemas keep the hold and deploy a reviewed forward repair.
 * Independently verify recovery within one hour of capture. Daily, run the full isolated restore through preparation below, including the host inventory comparison. Record the selected snapshot ID, last independent event receipt, RPO, RTO and any gaps. The retained event sequence can detect internal gaps. Check the end of the sequence against independent evidence for missing later events. Keep the drill offline and destroy the isolated credentials and copies under the retention policy.
 
+### Independent checkpoint receipt
+
+Both profiles require independent evidence. Retrieve the encrypted snapshot, verify its identity and digest against private custody, decrypt and validate the isolated copy and reconcile its authority and companions. Use the UTC modification time of the archived `capture-time` file in epoch seconds. Verify it against the private capture record. For older archives without that file require independent evidence of the original capture. Never substitute the upload or drill time.
+
+Only the independent custodian may atomically replace `/etc/uptimefinch/control/verified-checkpoint` from a root-owned mode 0600 regular file in that private directory. Require one link, the installed 40-character lowercase revision, a single ASCII space, the decimal epoch and exactly one newline. The [exporter](../../infra/release/metrics.sh) rejects symlinks, future values, captures later than `/var/lib/uf-backup/last-success` and mismatched revisions. Verify `uptimefinch_verified_checkpoint_seconds` locally. Missing or rejected evidence reports zero. Evidence older than 3,600 seconds triggers RecoveryUnverified. Keep the alert active through commissioning until independently verified. The backup timer and upload alone cannot satisfy this check.
+
 ### Recovery sequence
 
 1. For host loss, fence the failed host, pause writes and stop affected services, the checkpoint job and backup scheduling. Preserve independently trusted withdrawal and reader routes where available. Withdraw unsafe routes and verify externally. Isolate the failed database, all sidecars and public snapshots together. Never overlay a database or reuse sidecars. For a drill, leave live services untouched.
@@ -127,6 +133,7 @@ These [pinned migration lists](../../tests/release-contract-docs.test.ts) are SH
 | Platform | 16 | `96b68151cd68d597a104c411244ca3b0aeb66bf16703b52f61dbbe2e3acfd3df` |
 | Platform | 17 | `0bc79ebcbcb42c23471804d0811a030d2887b3cdcd53fee576d24985faff0a57` |
 | Platform | 18 | `4bcda2e32a8a04c74587b6955af43a7c03bcafa3859b02f82051b2877b831c14` |
+| Platform | 19 | `338467f1029b5f226da6d44d289c51e2351f8f468b454ca0a9d45be702a50fbc` |
 | Independent journal | 2 | `8e22fa54aa342c793f5281172ec8f7dbab724167c6c909b5a59815d8ebe20f9a` |
 | Independent journal | 3 | `8c9bfde5593b165d960e7973ebf7264d15f9f35f221884dddf0bb00db951775a` |
 | Independent journal | 4 | `49e182a79014a1c8e6276b6996925e52e4e79de641b260b45d2e12e052e0b033` |

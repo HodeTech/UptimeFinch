@@ -105,3 +105,7 @@ The [journey](../product/customer-journey.md), [decision proposal](../decisions/
 ## Shared CX33 preparation
 
 **24 December 2026, Istanbul · Cemil ILIK.** Prepare the website, all portals and continuity tooling on development for the existing shared CX33 at zero incremental spend. Exclude demo and test data from production. [ADR-20](../decisions/20-shared-cx33-preparation.md) records the delegated engineering choices. Preserve the existing pilot, email hold and no-payment scope. This request prepares a candidate. Host access, provisioning, public activation, live observations, real data and commercial acceptance require separate authority.
+
+## Service monitoring and portal experience
+
+**25 December 2026, Istanbul · Cemil ILIK.** Extend service-level HTTP and HTTPS monitoring, certificate and response timing, incident detection and recovery, traffic statistics and uptime history. Support configuration and connection feedback during application and management. Review the website, support, status, team and platform journeys for clear, accessible use. [ADR-21](../decisions/21-service-monitoring.md) and [PR 8 verification](../evidence/pr-8-remediation.md) record the implementation. The shared placement remains empty and held. No authorization for additional spend, real delivery, customer data, live probes, deployment or opening follows from this request.

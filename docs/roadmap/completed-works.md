@@ -2,7 +2,11 @@
 
 [Current plan](current.md) · [Open acceptance](current.md#acceptance-register) · [Feature inventory](../reviews/product-capabilities-tr.md)
 
-**Through 24 December 2026, Istanbul.** This is the completion record. Each section identifies the environment and evidence. Local implementation, a private deployment and an accepted commercial release are separate outcomes. For future entries add the date, phase task ID, result, revision, two reviews, verification scope and link to the evidence. Record the implementation once even if several acceptance decisions use it.
+**Through 25 December 2026, Istanbul.** This is the completion record. Each section identifies the environment and evidence. Local implementation, a private deployment and an accepted commercial release are separate outcomes. For future entries add the date, phase task ID, result, revision, two reviews, verification scope and link to the evidence. Record the implementation once even if several acceptance decisions use it.
+
+## Service monitoring and portals · 25 December 2026, Istanbul
+
+[Local monitoring](../evidence/service-monitoring.md), the [website, applications, team and platform workspaces](../reviews/portal-experience.md) and [review corrections](../evidence/pr-8-remediation.md) are on development. This changes neither the merged task count nor the external acceptance register.
 
 ## Phase 06 · 24 December 2026, Istanbul
 

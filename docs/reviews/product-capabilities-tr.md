@@ -1,6 +1,8 @@
 # UptimeFinch hangi özellikleri sunuyor?
 
-**24 Aralık 2026 · İstanbul · Master `f2869b2` · [PR #7 ve doğrulama sonuçları](../evidence/phase05-commerce.md#merge-and-verification).** İlk beş faz tamamlandı. 40 geliştirme işinin 29’u Master dalına alındı (%72,5). [Faz 06’da](../roadmap/current.md#delivery-phases) yerel hazırlık ve dört inceleme turu tamamlandı. 11 kabul maddesi açık. Özel CX33 kurulumunun son kayıtlı sürümü `87787ee`.
+**25 Aralık 2026 · İstanbul · Master `f2869b2` · [PR #7 ve doğrulama sonuçları](../evidence/phase05-commerce.md#merge-and-verification).** İlk beş faz tamamlandı. 40 geliştirme işinin 29’u Master dalına alındı (%72,5). [Faz 06’da](../roadmap/current.md#delivery-phases) yerel hazırlık ve dört inceleme turu tamamlandı. 11 kabul maddesi açık. Özel CX33 kurulumunun son kayıtlı sürümü `87787ee`.
+
+[PR 8 incelemesi](../evidence/pr-8-remediation.md) otomatik izleme, başvuru, ekip ve portföy ekranlarında yerel olarak doğrulanan değişiklikleri kapsıyor. Paylaşımlı kurulumda müşteri erişimi, canlı izleme ve e-posta gönderimi kapalı.
 
 ## Platform yönetimi · 25 Aralık 2026 · development
 

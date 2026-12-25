@@ -91,6 +91,10 @@ The [packaged controls](../../src/release/subscribers/operations.ts) require a c
 
 For backup erasure, both staff also need `privacy` and the exact platform domain in their `privacyDomains` array. Both confirm the named backup-erasure purpose and the same restricted evidence SHA-256. Recheck the first grant at approval. Persist receipt, page, original domain, purpose, digest, reviewer, time and the two audit events. A single reviewer can only record continued protection of a due withdrawal in their own scope. The separate `suppression` duty with operations permits review of global suppression without access to destinations. No review removes a suppression. Escalate unmapped historic records to Privacy and keep the protection in place.
 
+## Portfolio visibility
+
+A workforce user with `terms` manages service terms across the portfolio. An operations user without that duty needs the review role and a matching `reviewDomains` entry for each visible platform. Apply the same restriction to the list before pagination and to direct links. Owners and delegated billing members retain their platform access.
+
 ## Commercial access
 
 **23 December 2026 UTC · [ADR-19](../decisions/19-zero-charge-agreements.md).** The [commercial routes](../../src/release/commerce/routes.ts) run in the isolated customer operations environment. Changes at `/billing` require a current session less than five minutes old and matching CSRF. Finance statement downloads also require a login less than five minutes old. Each scoped statement read through the download route is audited. This single synthetic record has no reusable export grant. Recheck the account, platform, role and transaction state at commit. [Procedure](../runbooks/cx33-production.md#commercial-rehearsal).

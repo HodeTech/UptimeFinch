@@ -6,6 +6,8 @@
 
 **Shared CX33 preparation.** [ADR-20](decisions/20-shared-cx33-preparation.md) · [Two deliveries, four reviews and local evidence](evidence/phase06-preparation.md) · [Clean held placement and recovery](runbooks/shared-cx33.md) · [Independent bulletin and readback](runbooks/independent-bulletin.md)
 
+**Development review.** [PR 8 findings and validation](evidence/pr-8-remediation.md) · [Portal experience](reviews/portal-experience.md)
+
 **Service monitoring.** [Readiness and traffic collection](runbooks/service-monitoring.md) · [ADR-21](decisions/21-service-monitoring.md) · [Local verification and limits](evidence/service-monitoring.md)
 
 **Packaged pilot.** [Feature inventory in Turkish](reviews/product-capabilities-tr.md) · [Delivery and review history](evidence/master-release.md) · [CX33 deployment, recovery and Relavium walkthrough](runbooks/cx33-production.md) · [Capacity and budget](research/cx33-production.md)

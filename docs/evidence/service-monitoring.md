@@ -1,5 +1,7 @@
 # Service monitoring review
 
+**Follow-up · 25 December 2026, Istanbul.** [PR 8 remediation and validation](pr-8-remediation.md) supersede earlier test counts for this review. The results below remain scoped to the original revisions.
+
 **25 December 2026, Istanbul · 24 December 2026 UTC · Local development from `c8174ec`.** [Scope and choices](../decisions/21-service-monitoring.md) · [Operations](../runbooks/service-monitoring.md) · [Phase 02](../roadmap/phase02-monitoring-history-and-api.md) · [Acceptance register](../roadmap/current.md#acceptance-register)
 
 ## Scope and compatibility

@@ -20,7 +20,7 @@ Use UTC clocks. For percentiles apply M1 nearest rank. At small counts show indi
 
 | Surface | Budget | Measurement |
 | --- | --- | --- |
-| Public reader | Time to first byte p95 < 200 ms | External HTTPS request start to first response byte for a correct, current representation. Separate regions, warm and cold connections and CDN hits and misses. |
+| Public reader | Time to first byte p95 < 200 ms | The 200 ms internal histogram alarm is an early operational signal. Measure external latency separately. External HTTPS request start to first response byte for a correct, current representation. Separate regions, warm and cold connections and CDN hits and misses. |
 | Portal reads | p95 < 250 ms | Ingress to complete response for ordinary list and detail calls, by endpoint, with representative authorized data and bounded pages. Measure customer and workforce paths separately. |
 | Portal writes | p95 < 500 ms | Ingress to durable receipt for ordinary commands. Show queue completion, provider latency, exports and end-to-end publication separately. |
 | Website and portals | Mobile and desktop p75 LCP ≤ 2.5 s, INP ≤ 200 ms and CLS ≤ 0.1 | Follow the [experience measures](../product/commercial-experience.md#quality-measures-and-release-evidence) for eligible samples. Include the public reader where applicable. Keep lab results separate from field samples. Report missing interactions as unmeasured. |
