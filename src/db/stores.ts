@@ -6,23 +6,41 @@ import { envDatabasePath } from '../config.ts';
 import { Database, type Migration, type SqlValue } from './database.ts';
 import { ENVIRONMENT_MIGRATIONS, REGISTRY_MIGRATIONS } from './migrations.ts';
 
+import { localExtensions } from './local-extensions.ts';
+
+function installedExtensions(db: Database) {
+  const tables = new Set(
+    db.all<{ name: string }>("SELECT name FROM sqlite_schema WHERE type='table'").map((row) => row.name)
+  );
+  const scripts = Object.entries(localExtensions)
+    .filter(([name]) => tables.has(name))
+    .map(([, sql]) => sql);
+  if (tables.has('applications') && db.get("SELECT 1 FROM pragma_table_info('applications') WHERE name='touched'"))
+    scripts.push('ALTER TABLE applications ADD COLUMN touched INTEGER');
+  if (tables.has('inbox') && db.get("SELECT 1 FROM pragma_table_info('inbox') WHERE name='claimed'"))
+    scripts.push('ALTER TABLE inbox ADD COLUMN claimed INTEGER');
+  return scripts;
+}
 function localSchema(migrations: readonly Migration[]) {
-  const references = new Map<number, string>();
+  const references = new Map<string, string>();
   const schema = (db: Database) =>
     JSON.stringify(
       db.all("SELECT type,name,sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' ORDER BY type,name")
     );
   return (db: Database) => {
     const applied = db.all('SELECT version FROM schema_migrations').length;
-    if (!references.has(applied)) {
+    const extensions = migrations === REGISTRY_MIGRATIONS ? installedExtensions(db) : [];
+    const key = JSON.stringify([applied, ...extensions]);
+    if (!references.has(key)) {
       const reference = new Database(':memory:', migrations.slice(0, applied), () => 0);
       try {
-        references.set(applied, schema(reference));
+        for (const sql of extensions) reference.exec(sql);
+        references.set(key, schema(reference));
       } finally {
         reference.close();
       }
     }
-    if (schema(db) !== references.get(applied)) throw new Error('unexpected SQLite schema');
+    if (schema(db) !== references.get(key)) throw new Error('unexpected SQLite schema');
   };
 }
 const registrySchema = localSchema(REGISTRY_MIGRATIONS);

@@ -109,7 +109,8 @@ def verify_schema(dest):
 
 
 def snapshot_custody(file):
-    if file.is_symlink() or not file.is_file() or file.stat().st_mode & 0o077:
+    if (file.is_symlink() or not file.is_file() or file.stat().st_mode & 0o077
+            or file.stat().st_uid != source.stat().st_uid or file.stat().st_nlink != 1):
         raise ValueError("Missing or unsafe independent store")
     pathlib.Path(file.name).touch(mode=0o600, exist_ok=False)
     with closing(sqlite3.connect(file.as_uri() + "?mode=rw", uri=True)) as db, \

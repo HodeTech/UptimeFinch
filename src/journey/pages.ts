@@ -1,3 +1,4 @@
+import { localExtensions } from '../db/local-extensions.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { atomicFile } from '../lib/atomic-file.ts';
@@ -162,15 +163,7 @@ export class Pages {
   ) {
     const { stores, audit, mail, suppression } = runtime;
     this.directory = new PublishedBindings(stores.config.publicBindingsDir, stores.config.clock);
-    this.db
-      .exec(`CREATE TABLE IF NOT EXISTS page_proposals(request TEXT PRIMARY KEY,id TEXT,author TEXT,kind TEXT,payload TEXT,
-      version INTEGER,expires INTEGER,applied INTEGER);
-      CREATE INDEX IF NOT EXISTS page_pending ON page_proposals(id,applied,expires);
-      CREATE TABLE IF NOT EXISTS compositions(draft TEXT PRIMARY KEY,id TEXT,author TEXT,template INTEGER,created INTEGER,content TEXT);
-      CREATE INDEX IF NOT EXISTS composition_owner ON compositions(id,author,template,created);
-      CREATE TABLE IF NOT EXISTS export_reviews(request TEXT PRIMARY KEY,approver TEXT);
-      CREATE TABLE IF NOT EXISTS local_imports(id TEXT,digest TEXT,request TEXT,applied INTEGER,reversed INTEGER,PRIMARY KEY(id,digest));
-      CREATE TABLE IF NOT EXISTS receipt_checks(id TEXT PRIMARY KEY,at INTEGER,stored INTEGER,duplicates INTEGER);`);
+    this.db.exec(localExtensions.page_proposals);
     ops.onRevocation = (id, target) => {
       this.reconcileEffects(id);
       this.db.run('DELETE FROM compositions WHERE id=? AND author=?', [id, target]);

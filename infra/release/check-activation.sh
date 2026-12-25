@@ -156,6 +156,15 @@ if [[ ${1:-} == shared ]]; then
   ln -s /tmp/retry "$control/reconciled-init"
   install -o 1201 -g 1301 -m 0600 /recovery/restricted.sqlite /var/lib/uf-writer/
   install -o 1201 -g 1301 -m 0600 /recovery/continuity.sqlite /var/lib/uf-customer-ledger/
+  # Use the real anchored snapshot path under the writer UID. Neither
+  # companion may be omitted, even on an otherwise empty shared installation.
+  install -d -m 0700 -o 1201 -g 1301 /tmp/anchored /tmp/incomplete
+  (cd /tmp/anchored && setpriv --reuid=1201 --regid=1301 --clear-groups python3 -I /fixture/snapshot.py)
+  for db in platform continuity restricted; do [[ -s /tmp/anchored/$db.sqlite ]]; done
+  mv /var/lib/uf-writer/restricted.sqlite /tmp/isolated
+  if (cd /tmp/incomplete && setpriv --reuid=1201 --regid=1301 --clear-groups python3 -I /fixture/snapshot.py) 2>/dev/null; then exit 1; fi
+  [[ ! -e /tmp/incomplete/platform.sqlite ]]
+  mv /tmp/isolated /var/lib/uf-writer/restricted.sqlite
   echo state >/var/lib/uf-journal/revocations.sqlite
   if send; then exit 1; fi
   mv -Tf /tmp/retry "$control/reconciled-init"

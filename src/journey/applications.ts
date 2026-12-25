@@ -1,3 +1,4 @@
+import { localExtensions } from '../db/local-extensions.ts';
 import { AppError } from '../lib/errors.ts';
 import type { Database } from '../db/database.ts';
 import { canonicalizeHostname } from '../domain/domains.ts';
@@ -188,7 +189,7 @@ export function setupLedger(db: Database, ledger: Database) {
   ledger.exec(`CREATE TABLE IF NOT EXISTS anchors(domain TEXT PRIMARY KEY, lineage TEXT);
     CREATE TABLE IF NOT EXISTS consumed(lineage TEXT PRIMARY KEY, id TEXT UNIQUE, party TEXT, digest TEXT, started INTEGER);
     CREATE TABLE IF NOT EXISTS custody(id TEXT PRIMARY KEY);`);
-  db.exec('CREATE TABLE IF NOT EXISTS custody(id TEXT PRIMARY KEY)');
+  db.exec(localExtensions.custody);
   db.run('ATTACH DATABASE ? AS custody_store', [ledger.path]);
   db.transaction(() => {
     const stamps = db.all<{ id: string }>('SELECT id FROM main.custody');
@@ -220,24 +221,7 @@ export class Applications {
   ) {
     this.db = accounts.db;
     setupLedger(this.db, history);
-    this.db.exec(`CREATE TABLE IF NOT EXISTS applications(
-      id TEXT PRIMARY KEY,owner TEXT REFERENCES applicants(id),version INTEGER DEFAULT 1,state TEXT DEFAULT 'draft',
-      plan TEXT,domain TEXT DEFAULT '',host TEXT DEFAULT '',locale TEXT DEFAULT 'en',nominee TEXT DEFAULT '',
-      manifest TEXT,digest TEXT DEFAULT '',submitted INTEGER,reason TEXT DEFAULT '',page TEXT,step INTEGER DEFAULT 1);
-      CREATE INDEX IF NOT EXISTS application_owner ON applications(owner);
-      CREATE INDEX IF NOT EXISTS awaiting_placement ON applications(submitted,id) WHERE state IN ('submitted','placing');
-      CREATE UNIQUE INDEX IF NOT EXISTS reserved_status ON applications(host) WHERE state IN ('submitted','placing','ready');
-      CREATE TABLE IF NOT EXISTS application_versions(id TEXT,version INTEGER,domain TEXT,host TEXT,locale TEXT,nomination TEXT,plan TEXT,catalog TEXT,PRIMARY KEY(id,version));
-      CREATE TABLE IF NOT EXISTS submissions(id TEXT,version INTEGER,digest TEXT,manifest TEXT,at INTEGER,ack INTEGER,
-        PRIMARY KEY(id,version));
-      CREATE TABLE IF NOT EXISTS proofs(id TEXT PRIMARY KEY,version INTEGER,party TEXT,lineage TEXT,expires INTEGER,observer TEXT,checked INTEGER);
-      CREATE TABLE IF NOT EXISTS approvals(id TEXT PRIMARY KEY, proof TEXT);
-      CREATE TABLE IF NOT EXISTS reservations(id TEXT PRIMARY KEY,party TEXT,lineage TEXT UNIQUE,version INTEGER,digest TEXT,
-        reviewer TEXT,approver TEXT,at INTEGER);
-      CREATE TABLE IF NOT EXISTS terms(id TEXT PRIMARY KEY,party TEXT,lineage TEXT UNIQUE,start INTEGER,deadline INTEGER,
-        hard_end INTEGER,version INTEGER, CHECK(hard_end=start+1296000000 AND deadline>start AND deadline<=hard_end));
-      CREATE TABLE IF NOT EXISTS domain_history(domain TEXT PRIMARY KEY, lineage TEXT);
-      CREATE TABLE IF NOT EXISTS memberships(id TEXT,subject TEXT,role TEXT,PRIMARY KEY(id,subject,role));`);
+    this.db.exec(localExtensions.applications);
     if (!this.db.get("SELECT 1 FROM pragma_table_info('applications') WHERE name='touched'"))
       this.db.exec('ALTER TABLE applications ADD COLUMN touched INTEGER');
     this.db.run('UPDATE applications SET touched=? WHERE touched IS NULL', [this.now]);

@@ -85,11 +85,11 @@ unit=/fixture/uf-withdrawal.service
 grep -qxF 'ConditionPathExists=/opt/uptimefinch/current/withdrawal.mjs' "$unit"
 grep -qxF 'ProtectProc=invisible' "$unit"
 grep -qxF 'RestrictAddressFamilies=AF_UNIX' "$unit"
-grep -qxF 'ReadWritePaths=/var/lib/uf-journal' "$unit"
+grep -qxF 'TemporaryFileSystem=/var/lib:ro /run:ro' "$unit"
+grep -qxF 'BindPaths=/var/lib/uf-journal /run/uf-withdrawal' "$unit"
+grep -qxF 'BindReadOnlyPaths=%d' "$unit"
 [[ $(grep '^LoadCredential=' "$unit") == LoadCredential=hosts.json:/etc/uptimefinch/hosts.json ]]
-for path in /var/lib/uf-{writer,public,checkpoint,backup,customer-ledger} /run/uf-{writer,subscriber} /var/backups/uptimefinch; do
-  grep -Eq "^InaccessiblePaths=.*-$path( |$)" "$unit"
-done
+grep -qxF 'InaccessiblePaths=/var/backups/uptimefinch' "$unit"
 sandbox=(setpriv --reuid=1201 --regid=1301 --clear-groups --no-new-privs node --permission
   --allow-fs-read="$PWD" --allow-fs-read=/tmp/hosts.json --allow-fs-read="$UF_JOURNAL" --allow-fs-write="$UF_JOURNAL"
   --allow-fs-read=/run/uf-withdrawal --allow-fs-write=/run/uf-withdrawal)
@@ -145,6 +145,7 @@ with open("/tmp/edge.json") as config:
     edge = json.load(config)
 assert json.dumps(edge).count('"max_size": 180000') == 5
 assert json.dumps(edge).count('"max_size": 1081344') == 1
+assert json.dumps(edge).count('"max_size": 786432') == 1
 servers = edge["apps"]["http"]["servers"].values()
 management, = (route for server in servers for route in server["routes"]
                if route.get("match") == [{"host": ["management.uptimefinch.com"]}])

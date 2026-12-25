@@ -33,6 +33,10 @@ verifier=$PWD/infra/release/archive.py
 # The runner can have a different UID than the unprivileged reader.
 # Keep the parent private and expose only the validated, read-only bundle.
 chmod 0755 "$tmp/bundle"
+# Disposable root filesystem for account creation and the complete bootstrap.
+docker run --rm --network none --tmpfs /var/lib --tmpfs /opt --tmpfs /var/backups \
+  -v "$PWD/infra/release:/fixture:ro" \
+  node:22.23.1-bookworm@sha256:5647be709086c696ff32edaaf1c70cd26d1da6ab2b39c32f3c7b4c4a31957e37 bash /fixture/check-bootstrap.sh
 if [[ $package == shared ]]; then
   # The disposable non-root writer exports only its three validated synthetic databases.
   chmod 0733 "$tmp/recovery"

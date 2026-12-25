@@ -1,3 +1,4 @@
+import { localExtensions } from '../db/local-extensions.ts';
 import { DAY_MS } from '../domain/time.ts';
 import { PLAN_CATALOG, PLANS, type Plan } from '../services/commercial.ts';
 import { sha256Hex } from '../lib/crypto.ts';
@@ -127,32 +128,7 @@ export class Billing {
       const current = [1, 3, 7].find((days) => remaining(this.apps.term(reference), this.now) <= days * DAY_MS);
       return kind === 'trial-' + current;
     };
-    this.db.exec(`CREATE TABLE IF NOT EXISTS term_changes(request TEXT PRIMARY KEY,id TEXT,version INTEGER,before_ms INTEGER,
-      after_ms INTEGER,actor TEXT,reason TEXT,expires INTEGER,applied INTEGER,approver TEXT);
-      CREATE TABLE IF NOT EXISTS contracts(id TEXT PRIMARY KEY,state TEXT,until INTEGER,grace INTEGER,plan TEXT,source TEXT);
-      CREATE TABLE IF NOT EXISTS orders(invoice TEXT PRIMARY KEY,id TEXT,catalog TEXT,plan TEXT,amount INTEGER,currency TEXT,
-        issued INTEGER,expires INTEGER,accepted INTEGER,status TEXT,period_start INTEGER,period_end INTEGER,version INTEGER,
-        refunded INTEGER,settlement TEXT UNIQUE);
-      CREATE INDEX IF NOT EXISTS customer_orders ON orders(id,issued);
-      CREATE UNIQUE INDEX IF NOT EXISTS open_checkout ON orders(id) WHERE status IN ('pending','failed');
-      CREATE TABLE IF NOT EXISTS provider_events(event TEXT PRIMARY KEY,invoice TEXT,digest TEXT,at INTEGER,result TEXT);
-      CREATE TABLE IF NOT EXISTS journal(seq INTEGER PRIMARY KEY,invoice TEXT,id TEXT,at INTEGER,kind TEXT,
-        transaction_id TEXT UNIQUE,amount INTEGER,currency TEXT,version INTEGER);
-      CREATE INDEX IF NOT EXISTS journal_invoice ON journal(invoice,seq);
-      CREATE INDEX IF NOT EXISTS journal_customer ON journal(id,seq);
-      CREATE TABLE IF NOT EXISTS checkout_scope(invoice TEXT PRIMARY KEY,accounts TEXT,actor TEXT);
-      CREATE TABLE IF NOT EXISTS invoice_accounts(id TEXT,invoice TEXT,PRIMARY KEY(id,invoice));
-      CREATE INDEX IF NOT EXISTS invoice_members ON invoice_accounts(invoice,id);
-      CREATE TRIGGER IF NOT EXISTS invoice_origin AFTER INSERT ON orders BEGIN
-        INSERT INTO invoice_accounts VALUES(NEW.id,NEW.invoice);
-      END;
-      INSERT OR IGNORE INTO invoice_accounts SELECT id,invoice FROM orders;
-      INSERT OR IGNORE INTO invoice_accounts SELECT account.value,s.invoice
-        FROM checkout_scope s,json_each(s.accounts) account;
-      CREATE TABLE IF NOT EXISTS sponsorships(id TEXT PRIMARY KEY,reference TEXT UNIQUE,owner TEXT,reviewer TEXT,starts INTEGER,until INTEGER);
-      CREATE TABLE IF NOT EXISTS discrepancies(digest TEXT PRIMARY KEY,at INTEGER,reason TEXT);
-      CREATE INDEX IF NOT EXISTS discrepancy_time ON discrepancies(at DESC,digest);
-      CREATE INDEX IF NOT EXISTS provider_digest ON provider_events(digest,result);`);
+    this.db.exec(localExtensions.term_changes);
   }
   get now() {
     return this.apps.now;
