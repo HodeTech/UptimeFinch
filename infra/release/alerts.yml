@@ -36,8 +36,16 @@ groups:
         for: 1m
         labels: {severity: warning}
       - alert: UptimeFinchMeasurementGap
-        expr: uptimefinch_writer_evaluation_delay_seconds > 60 or uptimefinch_writer_open_coverage_cases > 0
-        for: 1m
+        expr: uptimefinch_writer_evaluation_delay_seconds >= 60 or uptimefinch_writer_missing_probe_series > 0
+        labels: {severity: warning}
+      - alert: UptimeFinchHostCountersMissing
+        expr: |
+          (up{job="uptimefinch"} == 1) unless on(instance,job)
+            (node_cpu_seconds_total{job="uptimefinch",mode="idle"}
+             and on(instance,job) (node_memory_MemAvailable_bytes and node_memory_MemTotal_bytes)
+             and on(instance,job) (node_memory_SwapFree_bytes and node_memory_SwapTotal_bytes)
+             and on(instance,job) (node_filesystem_avail_bytes{mountpoint=~"/|/var|/var/lib|/var/lib/uf-.*"} and node_filesystem_size_bytes))
+        for: 2m
         labels: {severity: warning}
       - alert: UptimeFinchCpuPressure
         expr: avg by (job,instance) (rate(node_cpu_seconds_total{job="uptimefinch",mode="idle"}[5m])) < 0.30
@@ -70,7 +78,7 @@ groups:
         for: 10m
         labels: {severity: critical}
       - alert: UptimeFinchStalePublication
-        expr: (uptimefinch_writer_publication_backlog > 0 or uptimefinch_writer_dns_stale > 0) and on(instance,job) uptimefinch_writer_writes_paused == 0
+        expr: uptimefinch_writer_publication_backlog > 0 or uptimefinch_writer_dns_stale > 0
         for: 2m
         labels: {severity: critical}
       - alert: UptimeFinchApplicationErrors

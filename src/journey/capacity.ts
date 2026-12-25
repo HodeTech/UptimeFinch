@@ -65,7 +65,7 @@ function windowSummary(input: string, now: number, baseline: boolean, production
   const rows = input.trim().split('\n');
   if (!input.trim() || rows.length > 2000 || !Number.isSafeInteger(now)) throw new Error('invalid sample set');
   let prev: Sample | undefined;
-  let first: number | undefined;
+  let first: Sample | undefined;
   let available = Infinity,
     free = Infinity,
     peakWait = 0,
@@ -78,7 +78,9 @@ function windowSummary(input: string, now: number, baseline: boolean, production
   for (const line of rows) {
     const s = parseSample(line, now, production);
     if (production && s.swap > 0) holds.add('swap');
-    first ??= s.at;
+    first ??= s;
+    if (production && Math.abs(s.at - first.at - (s.uptime - first.uptime)) > 5000)
+      throw new Error('discontinuous clock');
     if (prev) {
       const rates = sampleRates(prev, s, holds);
       peakWait = Math.max(peakWait, rates.wait);
@@ -102,13 +104,14 @@ function windowSummary(input: string, now: number, baseline: boolean, production
     prev = s;
   }
   if (!prev || first === undefined) throw new Error('missing counters');
-  if (prev.at - first < duration) holds.add('short-window');
+  const elapsed = production ? Math.min(prev.at - first.at, prev.uptime - first.uptime) : prev.at - first.at;
+  if (elapsed < duration) holds.add('short-window');
   if (production && checkFreshness && now - prev.at > interval + 60_000) holds.add('stale-window');
   return {
     ...(production ? { peakBusy, cores: prev.cores } : {}),
     samples: rows.length,
-    remainingMs: Math.max(0, duration - (prev.at - first)),
-    first,
+    remainingMs: Math.max(0, duration - elapsed),
+    first: first.at,
     last: prev.at,
     total: prev.total,
     volume: prev.volume,

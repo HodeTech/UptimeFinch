@@ -35,13 +35,34 @@ test('diagnostics isolate delayed evaluation from missing measurements and parke
   assert.equal(gauges(store).open_coverage_cases, 1);
   store.db.run('UPDATE m1_cursor SET due=?', [store.now - 61000]);
   assert.equal(gauges(store).evaluation_delay_seconds, 61);
+  store.db.run('UPDATE m1_cursor SET due=?,nextSlot=nextSlot-180000,watermark=NULL', [store.now + 5000]);
+  assert.equal(gauges(store).evaluation_delay_seconds, 120);
   store.db.run('UPDATE m1_cursor SET due=NULL');
   assert.equal(gauges(store).evaluation_delay_seconds, 0);
   assert.equal(gauges(store).open_coverage_cases, 1);
-  assert.match(
-    JSON.stringify(store.db.all('EXPLAIN QUERY PLAN SELECT min(due) FROM m1_cursor WHERE due IS NOT NULL')),
-    /m1_schedule/
-  );
+});
+
+test('regional gaps follow the latest active minute independently of the coverage review queue', async (t) => {
+  const { store, register, start, run } = await arrangement(t);
+  const entry = register(gateway);
+  load(store, [vote(entry, start, 'a')]);
+  run(start + 120001);
+  assert.equal(gauges(store).missing_probe_series, 1);
+  assert.equal(gauges(store).open_coverage_cases, 0);
+  load(store, [vote(entry, start + minute, 'a'), vote(entry, start + minute, 'b')]);
+  run(start + 180001);
+  assert.equal(gauges(store).missing_probe_series, 0);
+});
+
+test('complete low traffic warrants review without implying a missing regional check', async (t) => {
+  const { store, register, start, run } = await arrangement(t);
+  const entry = register(traffic('checkout'));
+  for (const slot of [start, start + minute]) {
+    load(store, [bucket(entry, slot, 19)]);
+    run(slot + 120001);
+  }
+  assert.equal(gauges(store).open_coverage_cases, 1);
+  assert.equal(gauges(store).missing_probe_series, 0);
 });
 
 test('one investigation per symptom, escalation is private and clean checks only permit review', async (t) => {

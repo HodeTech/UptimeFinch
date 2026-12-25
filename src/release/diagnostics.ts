@@ -1,3 +1,4 @@
+import { observedCutoff } from '../domain/m1/slot.ts';
 import { controls, decisions } from './subscribers/operations.ts';
 import type { Hono } from 'hono';
 import { escapeHtml as esc } from '../web/html.ts';
@@ -20,7 +21,9 @@ export function gauges(store: Store) {
    MAX(0,coalesce((?-(SELECT min(started) FROM delivery_intent WHERE state='uncertain'))/1000,0)) subscriber_reconcile_seconds,
    MAX(0,coalesce((?-(SELECT min(received) FROM observation))/1000,0)) observation_retention_lag_seconds,
    MAX(0,coalesce((?-(SELECT min(slot) FROM m1_slot))/1000,0)) slot_retention_lag_seconds,
-   MAX(0,coalesce((?-(SELECT min(due) FROM m1_cursor WHERE due IS NOT NULL))/1000,0)) evaluation_delay_seconds,
+   MAX(0,coalesce((?-(SELECT min(min(due,nextSlot+?)) FROM m1_cursor WHERE due IS NOT NULL))/1000,0)) evaluation_delay_seconds,
+   (SELECT count(*) FROM m1_cursor c JOIN symptom s USING(page,binding)
+    WHERE c.due IS NOT NULL AND s.slot=c.nextSlot-60000 AND s.missing<>'' AND s.slot>=?) missing_probe_series,
    (SELECT count(*) FROM investigation WHERE closed IS NULL AND symptom='coverage') open_coverage_cases,
    (SELECT count(*) FROM letters WHERE state='queued') AS mail_queued,
    (SELECT count(*) FROM letters WHERE state='queued' AND attempts>0) AS mail_retrying,
@@ -38,6 +41,8 @@ export function gauges(store: Store) {
       now - 7 * 86400000,
       now - 7 * 86400000,
       now,
+      observedCutoff(0) + 1,
+      now - 4 * 60000,
       JSON.stringify(store.config.hosts ?? []),
       now,
       now - 86400000,
@@ -70,18 +75,25 @@ function priorities(values: Record<string, number>, tr: ReturnType<typeof t>) {
         'Yazma işlemleri duraklatıldı. Etkin sürümü ve kurtarma kaydını kontrol edin.'
       )
     );
-  if ((values.evaluation_delay_seconds ?? 0) > 60)
+  if ((values.evaluation_delay_seconds ?? 0) >= 60)
     items.push(
       tr(
         'Monitoring is behind schedule. Check the evaluation worker and the latest completed minute.',
         'İzleme gecikti. Değerlendirme sürecini ve son tamamlanan dakikayı kontrol edin.'
       )
     );
+  if (values.missing_probe_series)
+    items.push(
+      tr(
+        'A regional check is missing. Inspect both observers and their delivery queues.',
+        'Bölgesel kontrol eksik. İki gözlemcinin durumunu ve iletim kuyruklarını kontrol edin.'
+      )
+    );
   if (values.open_coverage_cases)
     items.push(
       tr(
-        'Missing observations need review. Check both regions and the traffic source before declaring an outage.',
-        'Eksik ölçümleri inceleyin. Kesinti bildirmeden önce iki bölgeyi ve trafik kaynağını kontrol edin.'
+        'Review open coverage cases. Check for low traffic and recent recovery before reporting an outage.',
+        'Açık ölçüm kayıtlarını inceleyin. Kesinti bildirmeden önce düşük trafik ve son iyileşme durumunu kontrol edin.'
       )
     );
   if (values.publication_retrying || values.dns_stale)
@@ -112,7 +124,8 @@ export function diagnostics(admin: Hono, store: Store, m: Telemetry) {
     const { rows, recent, gauges, revision } = m.dashboard();
     const labels: Record<string, string> = {
       evaluation_delay_seconds: tr('Overdue evaluation (s)', 'Geciken değerlendirme (sn)'),
-      open_coverage_cases: tr('Open measurement gaps', 'Açık ölçüm eksikliği incelemeleri'),
+      missing_probe_series: tr('Checks with missing regions', 'Bölge verisi eksik kontroller'),
+      open_coverage_cases: tr('Open coverage reviews', 'Açık ölçüm incelemeleri'),
       worker_failures_total: tr('Worker failures since restart', 'Son başlatmadan beri görev hataları'),
       writes_paused: tr('Writes paused', 'Yazma duraklatıldı'),
       continuity_paused: tr('Continuity hold', 'Süreklilik kilidi'),

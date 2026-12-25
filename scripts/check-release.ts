@@ -644,6 +644,14 @@ try {
         await page.locator('main select[name=option]').waitFor({state:'attached'});
         await layout();await accessibility();await enlarged();
       }
+      monitor.sample({ ...gauges(store), evaluation_delay_seconds: 61, missing_probe_series: 1, open_coverage_cases: 1 });
+      for (const locale of ['en', 'tr']) {
+        await page.goto(origins.admin + '/diagnostics?lang=' + locale);
+        assert.match(await page.innerText('main'), locale === 'en' ? /A regional check is missing/ : /Bölgesel kontrol eksik/);
+        await layout();
+        await accessibility();
+        await enlarged();
+      }
       monitor.sample(gauges(store));
       for (const route of ['/customers', '/promotions', '/diagnostics']) {
         await page.goto(origins.admin + route + '?lang=tr');

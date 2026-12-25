@@ -176,6 +176,7 @@ try {
     }
     assert.equal((await get(portal, host, '/ui/portal.css')).status, 200);
   }
+  assert.equal((await get(portal, 'admin.uptimefinch.com', '/diagnostics')).status, 503);
   assert.equal((await get(portal, 'uptimefinch.com', '/contact', true)).status, 503);
   const unavailable = await get(portal, 'management.uptimefinch.com', '/v1/pages/unknown');
   assert.equal(unavailable.status, 503);

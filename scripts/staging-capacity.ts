@@ -42,11 +42,16 @@ async function collect(path: string) {
   const first = sample(path);
   console.log(JSON.stringify(first));
   let previous = first;
-  while (previous.at - first.at < duration) {
+  while (Math.min(previous.at - first.at, previous.uptime - first.uptime) < duration) {
     await sleep(interval);
     const next = sample(path);
     const gap = next.at - previous.at;
-    if (gap < interval - 60_000 || gap > interval + 60_000 || Math.abs(next.uptime - previous.uptime - gap) > 5000)
+    if (
+      gap < interval - 60_000 ||
+      gap > interval + 60_000 ||
+      Math.abs(next.uptime - previous.uptime - gap) > 5000 ||
+      Math.abs(next.at - first.at - (next.uptime - first.uptime)) > 5000
+    )
       throw new Error('Sampling interrupted');
     console.log(JSON.stringify(next));
     previous = next;

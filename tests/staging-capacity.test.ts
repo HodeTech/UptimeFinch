@@ -60,6 +60,17 @@ test('Shared production reserves two cores and 2/20 GiB in addition to a quarter
       .join('\n');
   const before = data(6 + 1 / 288);
   const during = data(3, 400, { available: 2 * GiB, free: 20 * GiB });
+  const skew = (perSample: number) =>
+    during
+      .split('\n')
+      .map((line, i) => {
+        const row = JSON.parse(line);
+        return JSON.stringify({ ...row, uptime: row.uptime - perSample * i });
+      })
+      .join('\n');
+  assert.throws(() => summarizeWindow(skew(100), now, false, true), /clock/);
+  assert.equal(summarizeWindow(skew(1), now, false, true).remainingMs, 864);
+  assert.deepEqual(summarizeWindow(skew(1), now, false, true).holds, ['short-window']);
   const partial = summarizeWindow(before.split('\n')[0]!, now, true, true);
   assert.equal(partial.remainingMs, 72 * 3600000);
   assert.deepEqual(partial.holds, ['short-window', 'stale-window']);

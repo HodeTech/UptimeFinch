@@ -1,8 +1,8 @@
 rule_files: [alerts.yml]
 evaluation_interval: 1m
 tests:
-  - name: An active host cannot mask missing services or receipts on a neighbour
-    interval: 1m
+  # An active host cannot mask missing services or receipts on a neighbour.
+  - interval: 1m
     input_series:
       - series: 'up{job="uptimefinch",instance="east"}'
         values: '1+0x10'
@@ -44,16 +44,32 @@ tests:
       - eval_time: 5m
         alertname: UptimeFinchBackupLate
         exp_alerts: *missing
-  - name: Maintenance does not silence lost evidence or host pressure
-    interval: 1m
+  # Maintenance does not silence lost evidence or host pressure.
+  - interval: 1m
     input_series:
       - series: 'uptimefinch_writer_shared_hold{job="uptimefinch",instance="east"}'
         values: '1+0x25'
       - series: 'uptimefinch_writer_writes_paused{job="uptimefinch",instance="east"}'
         values: '1+0x25'
       - series: 'uptimefinch_writer_evaluation_delay_seconds{job="uptimefinch",instance="east"}'
-        values: '61+0x25'
-      - series: 'uptimefinch_writer_open_coverage_cases{job="uptimefinch",instance="west"}'
+        values: '60+0x25'
+      - series: 'up{job="uptimefinch",instance="east"}'
+        values: '1+0x25'
+      - series: 'up{job="uptimefinch",instance="west"}'
+        values: '1+0x25'
+      - series: 'node_memory_SwapFree_bytes{job="uptimefinch",instance="east"}'
+        values: '0+0x25'
+      - series: 'node_memory_SwapTotal_bytes{job="uptimefinch",instance="east"}'
+        values: '0+0x25'
+      - series: 'uptimefinch_writer_writes_paused{job="uptimefinch",instance="west"}'
+        values: '1+0x25'
+      - series: 'uptimefinch_writer_continuity_paused{job="uptimefinch",instance="east"}'
+        values: '1+0x25'
+      - series: 'uptimefinch_writer_publication_backlog{job="uptimefinch",instance="east"}'
+        values: '1+0x25'
+      - series: 'uptimefinch_writer_open_coverage_cases{job="uptimefinch",instance="context"}'
+        values: '1+0x25'
+      - series: 'uptimefinch_writer_missing_probe_series{job="uptimefinch",instance="west"}'
         values: '1+0x25'
       - series: 'node_cpu_seconds_total{job="uptimefinch",instance="east",mode="idle",cpu="0"}'
         values: '0+17x25'
@@ -68,7 +84,20 @@ tests:
     alert_rule_test:
       - eval_time: 20m
         alertname: UptimeFinchWritesPaused
-        exp_alerts: []
+        exp_alerts:
+          - exp_labels: {job: uptimefinch, instance: west, severity: critical}
+      - eval_time: 20m
+        alertname: UptimeFinchContinuityPaused
+        exp_alerts:
+          - exp_labels: {job: uptimefinch, instance: east, severity: critical}
+      - eval_time: 20m
+        alertname: UptimeFinchStalePublication
+        exp_alerts:
+          - exp_labels: {job: uptimefinch, instance: east, severity: critical}
+      - eval_time: 20m
+        alertname: UptimeFinchHostCountersMissing
+        exp_alerts:
+          - exp_labels: {job: uptimefinch, instance: west, severity: warning}
       - eval_time: 20m
         alertname: UptimeFinchMeasurementGap
         exp_alerts:
