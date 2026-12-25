@@ -24,8 +24,8 @@ import { date, dns, select } from '../setup.ts';
 import { currentSession } from '../accounts/sessions.ts';
 import { accepting, application, termsRevision, type Application } from './entry.ts';
 import { mayReview, sync, task, reviewExpired, witnessedPlacement, type Task } from './review.ts';
-import { visitorLanguages, visitorName, type Candidate } from './proposal.ts';
-import { languages } from '../public.ts';
+import { maxRows, visitorLanguages, visitorName, type Candidate } from './proposal.ts';
+import { languages, locales } from '../public.ts';
 import { choices, editor, planLimits, progress } from './editor.ts';
 
 export const path = '/applications';
@@ -272,6 +272,47 @@ export function paymentPage(c: Context, store: Store, user: Actor, a: Applicatio
   return checkoutPage(c, store, user, a, preview(c, JSON.parse(a.candidate)), error);
 }
 
+// Only return editable values to the owner. Never include form tokens, approval or payment data.
+function unsavedCopy(c: Context, d: Candidate, fields?: URLSearchParams) {
+  const tr = t(c);
+  const read = (key: string, previous = '') => fields?.get(key) ?? previous;
+  const lines = [
+    [tr('Organization', 'Kuruluş'), read('company', d.company)],
+    [tr('Page title', 'Sayfa başlığı'), read('title', d.title)],
+    [tr('Domain', 'Alan adı'), read('domain', d.domain)],
+    [tr('Page address', 'Sayfa adresi'), read('host', d.host)],
+    [tr('Plan', 'Paket'), read('plan', d.plan)],
+    [tr('Default language', 'Ana dil'), read('primary', d.primary)],
+    [tr('Color', 'Renk'), read('color', d.color)],
+  ];
+  const rows = Math.max(d.manifest.components.length, Math.min(maxRows, Number(read('rows')) || 0));
+  for (let i = 0; i < rows; i++) {
+    const item = d.manifest.components[i];
+    const request = d.requests?.find((q) => q.key === item?.key)?.preference;
+    const source = request ?? item?.source;
+    const removed = fields?.get('remove' + i) === 'on' ? tr(' (removed)', ' (kaldırıldı)') : '';
+    lines.push(['', ''], [tr('Service', 'Hizmet'), String(i + 1) + removed]);
+    for (const l of locales) {
+      const value = read(l + i, item && d.title && visitorLanguages(d).includes(l) ? visitorName(d, i, l) : '');
+      if (value) lines.push([languages[l], value]);
+    }
+    const kind = read('kind' + i, source?.kind);
+    lines.push([tr('Monitoring', 'İzleme'), kind]);
+    for (const key of ['url', 'marker', 'series', 'region']) {
+      const value = read(key + i, source && Object.hasOwn(source, key) ? String(Reflect.get(source, key)) : '');
+      if (value) lines.push([key, value]);
+    }
+  }
+  const text = lines.map(([key, value]) => (key ? key + ' · ' + value : '')).join('\n');
+  return (
+    '<label>' +
+    tr('Unsaved changes', 'Kaydedilmemiş değişiklikler') +
+    '<textarea id="unsaved-copy" readonly rows="12">' +
+    esc(text) +
+    '</textarea></label>'
+  );
+}
+
 export function customer(
   c: Context,
   store: Store,
@@ -365,7 +406,7 @@ export function customer(
         '<p role="alert">' + tr(
           'Your changes were not saved. Copy your details before leaving. No payment is due.',
           'Değişiklikleriniz kaydedilmedi. Sayfadan ayrılmadan önce bilgilerinizi kopyalayın. Ödeme yapmanız gerekmiyor.'
-        ) + '</p><fieldset disabled>' + editor(c, store, a, '', fields, '', reviewed) + '</fieldset>' +
+        ) + '</p>' + unsavedCopy(c, reviewed ?? d, fields) +
         link(c, path, tr('Back to applications', 'Başvurulara dön')));
     }
     if (a.digest && !fields && !reviewed && !error && c.req.query('edit') !== '1')

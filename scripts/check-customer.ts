@@ -75,6 +75,7 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
       reducedMotion: 'reduce',
     });
     let customer = app.user;
+    let expectRecovery = false;
     await context.route('**/*', async (route) => {
       const req = route.request(),
         u = new URL(req.url());
@@ -100,7 +101,7 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
           },
         });
       }
-      if (res.status !== 200 && !(['/billing', '/promotions'].includes(u.pathname) && res.status === 201))
+      if (res.status !== 200 && !(expectRecovery && u.pathname === '/applications' && res.status === 422) && !(['/billing', '/promotions'].includes(u.pathname) && res.status === 201))
         errors.push(u.pathname + ' ' + res.status);
       if (res.status === 303) return route.abort();
       return route.fulfill({
@@ -315,9 +316,27 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
       await page.locator('button[value=translateReview]').click();
       await page.waitForSelector('html[lang=' + locale + ']');
     }
-    await page.locator('button[value=revise]').press('Enter');
-    await page.waitForLoadState('load');
-    assert.equal(await endpoint.inputValue(), address);
+    if (scripts && locale === 'en') {
+      expectRecovery = true;
+      env.store.config.applicationHolds = ['launch','team','scale'];
+      await page.locator('button[value=revise]').press('Enter');
+      const copy = page.locator('#unsaved-copy');
+      await copy.waitFor();
+      await check('');
+      await copy.focus();
+      await copy.press('ControlOrMeta+a');
+      assert.ok(await copy.evaluate(
+        'area => document.activeElement === area && area.readOnly && area.selectionEnd === area.value.length && !area.selectionStart'
+      ));
+      const details = await copy.inputValue();
+      assert.ok(details.includes('Recherche') && details.includes(address));
+      env.store.config.applicationHolds = [];
+      expectRecovery = false;
+    } else {
+      await page.locator('button[value=revise]').press('Enter');
+      await page.waitForLoadState('load');
+      assert.equal(await endpoint.inputValue(), address);
+    }
     if (!scripts) {
       const buyer = await fixture(env, 'coupon@example.test', 'scale', 'coupon.example.com');
       customer = buyer.user;

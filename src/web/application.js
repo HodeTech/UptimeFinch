@@ -81,6 +81,11 @@
       removeControl(row, entries.length === 1);
     }
     const limit = caps[fields.plan.value];
+    if (!Number.isInteger(limit)) {
+      add.disabled = true;
+      count.textContent = t('Choose a plan first.', 'Önce bir paket seçin.');
+      return;
+    }
     add.disabled = n >= limit || entries.length >= 50;
     count.textContent = n + ' / ' + limit + t(' services', ' hizmet');
     if (n === 0) count.textContent = t('Keep at least one service.', 'En az bir hizmet bırakın.');

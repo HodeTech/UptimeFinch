@@ -7,33 +7,36 @@ import { ensure } from './identity.ts';
 
 const cases = (prefix: string, n: number) =>
   Array.from({ length: n }, (_, i) => prefix + String(i + 1).padStart(2, '0'));
+// Assign each observation once for the roadmap view. Independent reviews can still
+// require the same underlying receipts (for example provider migration).
+const preparation = [
+  ['runtime-comparison', 'region-cost'],
+  ['staging-impact', 'deployment-reversal', 'isolation-restore'],
+  ['custom-host', 'observers', 'transport', 'R01', 'R10'],
+  ['independent-bulletin', 'duty-coverage'],
+  ['operational-support', 'R03', 'R04', 'R06'],
+];
+const prerequisites = [[], [0], [], [], [1, 2, 3]];
+const hostedDependencies = Object.fromEntries(
+  preparation.flatMap((gates, i) => gates.map((gate) => [gate, prerequisites[i]!.flatMap((p) => preparation[p]!)]))
+);
 const stages = [
   [
     'hosted',
     [
+      ...preparation.flat(),
       ...cases('J', 14),
-      ...cases('R', 11),
+      ...cases('R', 11).filter((id) => !Object.hasOwn(hostedDependencies, id)),
       'owner-uat',
       'quality-import',
       'maintenance-triage',
-      'runtime-comparison',
       'ownership-transfer',
-      'transport',
       'remediation',
-      'custom-host',
       'workspace-usability',
       'incident-delivery',
-      'operational-support',
       'migration-exit',
-      'staging-impact',
-      'deployment-reversal',
-      'independent-bulletin',
       'assurance-review',
-      'duty-coverage',
-      'region-cost',
-      'isolation-restore',
       'identity-recovery',
-      'observers',
       'account-sender',
       'subscriber-sender',
       'privacy',
@@ -155,15 +158,6 @@ export function register(revision: string): Evidence[] {
     }))
   );
 }
-// Assign each observation once for the roadmap view. Independent reviews can still
-// require the same underlying receipts (for example provider migration).
-const preparation = [
-  ['runtime-comparison', 'region-cost'],
-  ['staging-impact', 'deployment-reversal', 'isolation-restore'],
-  ['custom-host', 'observers', 'transport', 'R01', 'R10'],
-  ['independent-bulletin', 'duty-coverage'],
-  ['operational-support', 'R03', 'R04', 'R06'],
-];
 const steps = [
   ...preparation,
   stages[0][1].filter((gate) => !preparation.some((list) => list.includes(gate))),
@@ -174,7 +168,6 @@ type Exception = { gate: string; reason: string; blockedByGate?: string };
 function roadmap(reports: { stage: Stage; exceptions: Exception[] }[]) {
   // Public read and bulletin checks can run independently of the deployment rehearsal.
   // F06-05 needs all three. F06-06 and later stages then follow in sequence.
-  const prerequisites = [[], [0], [], [], [1, 2, 3]];
   const holds: (string | undefined)[] = [];
   return steps.map((gates: readonly string[], index) => {
     const report = reports[Math.max(0, index - preparation.length)]!;
@@ -197,8 +190,8 @@ function roadmap(reports: { stage: Stage; exceptions: Exception[] }[]) {
 
 // Offline review aide. References must still be opened and attested by the release owners.
 // This report is deliberately not an authority input to any hosted process.
-export function assess(revision: string, now: number, input: string, additionalHolds: readonly Plan[] = []) {
-  const offered = new Set<string>(applicationPlans(additionalHolds).map((id) => 'offer-' + id));
+export function assess(revision: string, now: number, input: string, rehearsalHolds?: readonly Plan[]) {
+  const offered = new Set<string>(applicationPlans(rehearsalHolds).map((id) => 'offer-' + id));
   ensure(/^[a-f0-9]{40}$/u.test(revision) && Number.isSafeInteger(now));
   const required = register(revision);
   const raw = parseStrictJson(input, 128 * 1024);
@@ -235,6 +228,7 @@ export function assess(revision: string, now: number, input: string, additionalH
   let prior = 0;
   const reports = stages.map(([stage, gates]) => {
     const dependsOn: Record<string, string[]> = {
+      ...hostedDependencies,
       R12: stages[0][1].filter((gate) => gate !== 'R12'),
       'relavium-opening': [...JOINT_CASES, 'paired-revisions', 'scale-relavium'],
       'first-period': ['relavium-opening'],

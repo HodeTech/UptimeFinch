@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { cpSync, readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, readFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -24,7 +24,7 @@ test('The isolated signup build preserves the chosen plan and language for every
     recursive: true,
     filter: (source) => !source.endsWith('/dist'),
   });
-  for (const name of ['catalog.json', 'catalog.mjs', 'application-intake.mjs'])
+  for (const name of ['catalog.json', 'catalog.mjs', 'application-intake.mjs', 'application-holds.json'])
     cpSync(new URL('../src/domain/' + name, import.meta.url), join(cwd, 'src/domain/' + name));
   const offered = applicationPlans();
   execFileSync(process.execPath, ['website/build.mjs', '--release', '--applications'], { cwd });
@@ -40,6 +40,19 @@ test('The isolated signup build preserves the chosen plan and language for every
     }
     assert.equal(html.includes('data-journey'), !!offered.length);
     assert.equal(html.split('/signup?plan=').length - 1, offered.length ? offered.length + 1 : 0);
+  }
+  // Rebuild in place so previously available contact destinations must also disappear.
+  const destination = join(cwd, 'artifacts/applications-site');
+  for (const holds of [['scale'], ['launch', 'team', 'scale']]) {
+    writeFileSync(join(cwd, 'src/domain/application-holds.json'), JSON.stringify(holds));
+    execFileSync(process.execPath, ['website/build.mjs', '--release', '--applications'], { cwd });
+    for (const file of ['index', 'tr', 'pricing', 'fiyatlar', 'contact', 'iletisim', 'faq', 'sss']) {
+      const page = readFileSync(join(destination, file + '.html'), 'utf8');
+      assert.doesNotMatch(page, /\bScale\b|plan=scale|value="scale"/);
+      if (holds.length === 3) assert.doesNotMatch(page, /SWIFT|\/signup\?|#compare/);
+    }
+    for (const name of ['contact', 'iletisim'])
+      assert.throws(() => readFileSync(join(destination, name+'-scale.html')), {code:'ENOENT'});
   }
 });
 

@@ -306,15 +306,30 @@ test('a paused application preserves unsaved preview edits without claiming a su
   const title = 'Unsaved service title';
   const html = await (await app.raw({ ...app.data(), ...app.wizard, title, action: 'preview' })).text();
   const fields = { candidate: hidden(html, 'candidate'), digest: hidden(html, 'digest'), terms: termsRevision };
+  env.store.config.applicationHolds = ['team'];
+  const changed = await app.raw({
+    ...app.data(),
+    ...app.fields,
+    rows: '1',
+    panel: 'services',
+    kind0: 'manual',
+    en0: 'API',
+    action: 'translate',
+  });
+  assert.equal(changed.status, 200);
+  assert.match(await changed.text(), /name="panel" value="page"/);
   for (const all of [false, true]) {
     env.store.config.applicationHolds = all ? ['team', 'launch', 'scale'] : ['team'];
     for (const action of ['save', 'revise', 'translateReview']) {
       const response = await app.raw({ ...app.data(), ...fields, action });
       assert.equal(response.status, 422);
       const body = await response.text();
-      assert.ok(body.includes('value="' + title + '"'));
+      assert.ok(body.includes(all ? title : 'value="' + title + '"'));
       assert.doesNotMatch(body, /Your draft is saved/);
-      if (all) assert.match(body, /changes were not saved/);
+      if (all) {
+        assert.match(body, /changes were not saved/);
+        assert.match(body, /<textarea id="unsaved-copy" readonly/);
+      }
       assert.ok(!app.get().candidate.includes(title));
     }
   }

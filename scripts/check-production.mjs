@@ -1,4 +1,5 @@
 import { encryptText, generateTotpSecret } from '../src/lib/crypto.ts';
+import { applicationPlans } from '../src/domain/application-intake.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { spawn, spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
@@ -262,12 +263,19 @@ try {
     }
   }
   assert.doesNotMatch(logs, /example\.test|private@|message=|[?](?:email|domain)=|Set-Cookie|UF-S-/i);
-  const admission = await get(portal, management, '/access', 'email=applicant%40example.test&plan=launch');
-  assert.equal(admission.status, 200);
+  const offered = applicationPlans();
+  const apply = (plan, who) => get(portal, management, '/access', 'email=' + who + '%40example.test&plan=' + plan);
+  for (const plan of ['launch', 'team', 'scale']) {
+    if (!offered.includes(plan)) assert.equal((await apply(plan,'paused')).status,409);
+  }
+  if (offered.length) assert.equal((await apply(offered[0],'applicant')).status, 200);
   const fixture = new DatabaseSync(dir + '/writer/qualification.sqlite', { readOnly: true });
   const access = fixture.prepare('SELECT code FROM inbox WHERE recipient=? AND expires>?');
-  for (let n = 0; n < 100 && !access.get('applicant@example.test', Date.now()); n++) await wait(30);
-  assert.ok(/^\d{8}$/u.test(access.get('applicant@example.test', Date.now())?.code));
+  if (offered.length) {
+    for (let n = 0; n < 100 && !access.get('applicant@example.test', Date.now()); n++) await wait(30);
+    assert.ok(/^\d{8}$/u.test(access.get('applicant@example.test', Date.now())?.code));
+  }
+  assert.equal(access.get('paused@example.test', Date.now()), undefined);
   fixture.close();
   assert.ok(!existsSync(dir + '/state/sending'));
   await stop(children.at(-1));

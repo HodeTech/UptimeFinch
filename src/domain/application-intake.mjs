@@ -1,19 +1,18 @@
 // @ts-check
-import { catalogSnapshot } from './catalog.mjs';
+import reviewedHolds from './application-holds.json' with { type: 'json' };
 
-/** @typedef {keyof typeof catalogSnapshot.plans} Plan */
-// A reviewed build can pause new applications without revising existing agreements.
-// The shared maintenance profile always blocks access before this policy is reached.
-/** @type {readonly Plan[]} */
-const reviewedHolds = Object.freeze([]);
+/** @typedef {keyof typeof import('./catalog.mjs').catalogSnapshot.plans} Plan */
 
-/** @param {readonly Plan[]} [additionalHolds] */
-export function applicationPlans(additionalHolds = []) {
+/**
+ * Only an isolated rehearsal supplies its own set. The website, writer and evidence
+ * command use the same reviewed list. The shared maintenance profile denies intake first.
+ * @param {readonly Plan[]} [rehearsal]
+ */
+export function applicationPlans(rehearsal) {
   /** @type {Plan[]} */
   const ids = ['launch', 'team', 'scale'];
-  for (const holds of [reviewedHolds, additionalHolds]) {
-    if (!Array.isArray(holds) || holds.length > ids.length || holds.some((id) => !ids.includes(id)))
-      throw new Error('Unknown application hold');
-  }
-  return ids.filter((id) => !reviewedHolds.includes(id) && !additionalHolds.includes(id));
+  const holds = rehearsal === undefined ? reviewedHolds : rehearsal;
+  if (!Array.isArray(holds) || new Set(holds).size !== holds.length || holds.some((id) => !ids.includes(id)))
+    throw new Error('Invalid application holds');
+  return ids.filter((id) => !holds.includes(id));
 }

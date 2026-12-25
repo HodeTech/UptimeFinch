@@ -69,11 +69,11 @@ export function editor(
     : items.length;
   const adding = fields?.get('action') === 'add';
   const count = Math.max(items.length, Math.min(maxRows, rows + Number(adding)));
-  const second = invalid
+  const second = !paused && (invalid
     ? !['company', 'title', 'host', 'domain', 'plan', 'primary', 'color'].includes(invalid) && !!fields
     : fields
       ? adding || fields.get('panel') === 'services'
-      : !!reviewed;
+      : !!reviewed);
   const limits = JSON.stringify(Object.fromEntries(Object.entries(PLANS).map(([id, p]) => [id, p.components])));
   const title = (name: string, label: string, v: string, hint: string, placeholder: string, max = 64) =>
     `<div><label for="app-${name}">${label}</label>

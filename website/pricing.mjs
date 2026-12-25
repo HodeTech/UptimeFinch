@@ -107,7 +107,7 @@ function comparisonTable(t, rows, summary, terms, plans) {
     <table>
       <caption class="sr">${t('Plan comparison', 'Paket karşılaştırması')}</caption>
       <thead><tr><th scope="col">${t('Features and limits','Özellikler ve sınırlar')}</th>${plans.map(p=>`<th scope="col">${p.name}</th>`).join('')}</tr></thead>
-      <tbody>${rows.map(([title,...cells])=>`<tr><th scope="row">${title}</th>${cells.map((cell,i)=>`<td><span aria-hidden="true">${plans[i].name}</span>${cell}</td>`).join('')}</tr>`).join('')}</tbody>
+      <tbody>${rows.map(([title,...cells])=>`<tr><th scope="row">${title}</th>${cells.map((cell,i)=>`<td${plans[i].id==='team'?' class="team-limit"':''}><span aria-hidden="true">${plans[i].name}</span>${cell}</td>`).join('')}</tr>`).join('')}</tbody>
     </table>
     ${terms}
   </section>`;

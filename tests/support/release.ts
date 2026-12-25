@@ -20,6 +20,7 @@ export function release(t: TestContext, operations = false, file = ':memory:') {
     {
       staff,
       operations: operations || undefined,
+      applicationHolds: [], // Rehearse every offer regardless of the current release decision.
       customers: ['owner', 'other', 'customer'].flatMap((name) =>
         Object.entries({
           'example.com': 'owner',

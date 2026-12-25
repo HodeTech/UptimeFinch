@@ -94,6 +94,10 @@ footer nav { justify-content: center }
 
 /* Prices, capacity and comparison */
 .tiers { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: clamp(.8rem,1.6vw,1.5rem) }
+@media (min-width: 54.01rem) {
+  .tiers:has(> :only-child) { grid-template-columns: minmax(0,30rem); justify-content: center }
+  .tiers:has(> :nth-child(2):last-child) { grid-template-columns: repeat(2,minmax(0,28rem)); justify-content: center }
+}
 .tier { display: flex; flex-direction: column; padding: clamp(1.35rem,2.4vw,2.3rem) }
 .tier h2 { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem; font: 670 1.6rem/1.25 "DM Sans",sans-serif; letter-spacing: -.04em }
 .tier h2 small { color: var(--pine); font-size: .82rem; font-weight: 620; letter-spacing: 0; border-radius: 2rem; padding: .4rem .75rem; background: var(--mist) }
@@ -126,7 +130,7 @@ footer nav { justify-content: center }
 .comparison th:first-child { width: 32%; font-weight: 610 }
 .comparison thead th:first-child { border-radius: .75rem 0 0 .75rem }
 .comparison thead th:last-child { border-radius: 0 .75rem .75rem 0 }
-.comparison td:nth-child(3) { background: #ecf2ea }
+.comparison td.team-limit { background: #ecf2ea }
 .comparison td span { display: none }
 .terms { display: grid; gap: 6%; grid-template-columns: repeat(2,1fr) }
 .terms p { font-size: 1rem; margin-top: .65rem }
@@ -285,7 +289,7 @@ footer nav { justify-content: center }
   .comparison th:first-child { width: 100%; grid-column: 1/-1; font-size: 1rem; background: #e9efe7; border-radius: .5rem }
   .comparison td { padding: .75rem .3rem; font-size: .94rem }
   .comparison td span { display: block; font-size: .875rem; font-weight: 600; color: var(--pine); margin-bottom: .2rem }
-  .comparison td:nth-child(3) { background: transparent }
+  .comparison td.team-limit { background: transparent }
   .story-list article { padding: 1.15rem }
   .inset h2 { font-size: 2.25rem }
   .tier h2 { font-size: 1.45rem }

@@ -13,7 +13,7 @@ test('J15 J16 evidence is revision specific, independent and ordered. A comparis
     expires: 2000,
     outcome: 'pass',
   }));
-  const review = (rows: unknown[]) => assess(rev, 1500, JSON.stringify(rows));
+  const review = (rows: unknown[]) => assess(rev, 1500, JSON.stringify(rows), []);
   const first = records[0]!;
   for (const patch of [
     { source: 'local' },
@@ -143,7 +143,7 @@ test('roadmap view accounts for all receipts in execution order and never expose
     expires: 200,
     outcome: 'pass',
   }));
-  const run = (input: unknown) => assess(rev, 150, JSON.stringify(input)).roadmap;
+  const run = (input: unknown) => assess(rev, 150, JSON.stringify(input), []).roadmap;
   const missing = run([]);
   assert.equal(missing.length, 11);
   assert.equal(
@@ -153,6 +153,15 @@ test('roadmap view accounts for all receipts in execution order and never expose
   assert.equal(missing[0]?.next?.gate, 'runtime-comparison');
   assert.equal(missing.at(-1)?.blockedBy, 'F06-01');
   assert.ok(run(rows).every((r) => r.state === 'awaiting independent verification'));
+  for (const gate of ['deployment-reversal', 'operational-support', 'R03', 'isolation-restore']) {
+    const early = run(rows.map((row) => (row.gate === gate ? { ...row, observed: 1 } : row)));
+    assert.equal(early.find((r) => r.next)?.next?.reason, 'out-of-order');
+  }
+  // Public readback and independent publishing may be exercised before runtime selection.
+  const parallel = run(
+    rows.map((row) => (['custom-host', 'independent-bulletin'].includes(row.gate) ? { ...row, observed: 1 } : row))
+  );
+  assert.ok(parallel.every((r) => r.state === 'awaiting independent verification'));
   for (const row of rows) {
     const report = run(rows.filter((r) => r !== row));
     const step = report.find((r) => r.state === 'held')!;

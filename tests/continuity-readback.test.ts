@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checkReadback, worksheet } from '../src/journey/readback.ts';
+import { applicationPlans } from '../src/domain/application-intake.mjs';
 import { register, assess } from '../src/journey/qualification.ts';
 
 const revision = '3'.repeat(40);
@@ -66,7 +67,10 @@ test('pre-opening R12 is last in hosted evidence and each offer remains separate
     outcome: 'pass',
   }));
   const ordered = assess(revision, 199, JSON.stringify(rows.map((r, i) => ({ ...r, observed: 100 + i }))));
-  assert.ok(ordered.reports.every((r) => r.exceptions.length === 0));
+  assert.ok(ordered.reports.slice(0,-1).every((r) => r.exceptions.length === 0));
+  const available: readonly string[] = applicationPlans();
+  assert.deepEqual(ordered.offers.filter(o=>o.evidence !== 'held').map(o=>o.plan),available);
+  assert.equal(ordered.roadmap.at(-1)?.state==='held', available.length!==3);
   const result = assess(
     revision,
     150,
