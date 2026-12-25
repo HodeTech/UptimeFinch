@@ -29,7 +29,7 @@ export function basisStamp(store: Store, a: Application, candidate: string) {
 }
 
 export function choices(store: Store, purchased?: Plan): Record<string,string> {
-  const ids = purchased ? [purchased] : applicationPlans(store.config.applicationHolds);
+  const ids = purchased ? [purchased] : applicationPlans(store.rehearsalHolds);
   return Object.fromEntries(ids.map(id => [id, PLANS[id].name]));
 }
 

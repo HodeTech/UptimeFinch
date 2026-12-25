@@ -20,7 +20,6 @@ export function release(t: TestContext, operations = false, file = ':memory:') {
     {
       staff,
       operations: operations || undefined,
-      applicationHolds: [], // Rehearse every offer regardless of the current release decision.
       customers: ['owner', 'other', 'customer'].flatMap((name) =>
         Object.entries({
           'example.com': 'owner',
@@ -40,6 +39,7 @@ export function release(t: TestContext, operations = false, file = ':memory:') {
     },
     () => now
   );
+  store.rehearsalHolds = []; // Rehearse every offer independently of the reviewed build policy.
   t.after(() => store.db.close());
   const apps = portals(store);
   function request(

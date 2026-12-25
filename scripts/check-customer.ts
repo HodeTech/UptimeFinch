@@ -318,19 +318,27 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
     }
     if (scripts && locale === 'en') {
       expectRecovery = true;
-      env.store.config.applicationHolds = ['launch','team','scale'];
+      env.store.rehearsalHolds = ['launch','team','scale'];
       await page.locator('button[value=revise]').press('Enter');
       const copy = page.locator('#unsaved-copy');
       await copy.waitFor();
       await check('');
       await copy.focus();
       await copy.press('ControlOrMeta+a');
-      assert.ok(await copy.evaluate(
-        'area => document.activeElement === area && area.readOnly && area.selectionEnd === area.value.length && !area.selectionStart'
-      ));
+      const selected = await copy.evaluate((element) => {
+        const area = element as unknown as {
+          ownerDocument: { activeElement: unknown };
+          readOnly: boolean;
+          value: string;
+          selectionStart: number;
+          selectionEnd: number;
+        };
+        return [area.ownerDocument.activeElement === area, area.readOnly, area.selectionStart, area.selectionEnd];
+      });
+      assert.deepEqual(selected, [true, true, 0, (await copy.inputValue()).length]);
       const details = await copy.inputValue();
       assert.ok(details.includes('Recherche') && details.includes(address));
-      env.store.config.applicationHolds = [];
+      env.store.rehearsalHolds = [];
       expectRecovery = false;
     } else {
       await page.locator('button[value=revise]').press('Enter');

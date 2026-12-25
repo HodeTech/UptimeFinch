@@ -219,7 +219,7 @@ test('a paused plan blocks stale checkout and stale sign-up without blocking an 
   const { store, env, app, campaign, coupon } = await prepare(t);
   const fields = await app.payment();
   const full = campaign(100);
-  store.config.applicationHolds = ['team'];
+  store.rehearsalHolds = ['team'];
   for (const language of ['en', 'tr']) {
     const paused = await env.request('management', '/signup?plan=team&lang=' + language);
     assert.equal(paused.status, 409);
@@ -238,11 +238,11 @@ test('a paused plan blocks stale checkout and stale sign-up without blocking an 
   assert.equal(order(store, app.id), undefined);
   assert.equal(store.db.get('SELECT 1 FROM admission_discount'), undefined);
   assert.equal(store.db.get('SELECT 1 FROM admission_submission'), undefined);
-  store.config.applicationHolds = ['launch', 'team', 'scale'];
+  store.rehearsalHolds = ['launch', 'team', 'scale'];
   const frozen = await (await app.user.get(path + '?id=' + app.id + '&edit=1&lang=en')).text();
   assert.match(frozen, /No payment is due/);
   assert.doesNotMatch(frozen, /id="app-plan"|name="checkout"/);
-  store.config.applicationHolds = [];
+  store.rehearsalHolds = [];
   assert.equal((await coupon(full)).status, 303);
   assert.equal((await app.user.post(path, await app.payment())).status, 303);
   assert.equal(order(store, app.id)?.total, 0);
@@ -252,7 +252,7 @@ test('an intake hold preserves submitted amounts and scoped transfer review', as
   const { store, env, app, submit, validate } = await prepare(t);
   const fields = await submit();
   const before = order(store, app.id)!;
-  store.config.applicationHolds = ['launch', 'team', 'scale'];
+  store.rehearsalHolds = ['launch', 'team', 'scale'];
   const finance = env.staff[0]!;
   finance.roles.push('finance');
   finance.financeDomains = [app.fields.domain];
@@ -276,7 +276,7 @@ test('pausing a plan during verification does not create a new account', async (
   const challenge = await request('management', '/verify', { code }, bound);
   const factor = (await challenge.text()).match(/<code>([A-Z2-7]+)<\/code>/u)![1]!;
   const verified = challenge.headers.get('set-cookie')?.split(';')[0] || bound;
-  store.config.applicationHolds = ['team'];
+  store.rehearsalHolds = ['team'];
   const response = await request('management', '/verify', { code: totpCode(factor, store.now) }, verified);
   assert.equal(response.status, 409);
   assert.equal(store.db.get('SELECT 1 FROM principals WHERE email=?', [email]), undefined);
@@ -291,7 +291,7 @@ test('only an invitation for a paused plan can be replaced while pending', async
     staff.post(path, { action: 'invite', locale: 'en', email, plan, operation: nonce() });
   assert.equal((await invite('team')).status, 303);
   assert.equal((await invite('launch')).status, 409);
-  env.store.config.applicationHolds = ['team'];
+  env.store.rehearsalHolds = ['team'];
   assert.equal(pendingOwner(env.store, email), false);
   assert.equal((await invite('launch')).status, 303);
   assert.equal(pendingOwner(env.store, email), true);
@@ -306,7 +306,7 @@ test('a paused application preserves unsaved preview edits without claiming a su
   const title = 'Unsaved service title';
   const html = await (await app.raw({ ...app.data(), ...app.wizard, title, action: 'preview' })).text();
   const fields = { candidate: hidden(html, 'candidate'), digest: hidden(html, 'digest'), terms: termsRevision };
-  env.store.config.applicationHolds = ['team'];
+  env.store.rehearsalHolds = ['team'];
   const changed = await app.raw({
     ...app.data(),
     ...app.fields,
@@ -319,7 +319,7 @@ test('a paused application preserves unsaved preview edits without claiming a su
   assert.equal(changed.status, 200);
   assert.match(await changed.text(), /name="panel" value="page"/);
   for (const all of [false, true]) {
-    env.store.config.applicationHolds = all ? ['team', 'launch', 'scale'] : ['team'];
+    env.store.rehearsalHolds = all ? ['team', 'launch', 'scale'] : ['team'];
     for (const action of ['save', 'revise', 'translateReview']) {
       const response = await app.raw({ ...app.data(), ...fields, action });
       assert.equal(response.status, 422);

@@ -46,7 +46,8 @@ test('production settings reject invalid subscriber boundaries before opening an
   assert.throws(() => productionSettings(valid));
   process.env.UF_DISPOSABLE = '1';
   productionSettings(valid);
-  assert.throws(() => productionSettings({ ...valid, applicationHolds: ['scale'] }));
+  const override = { ...valid, applicationHolds: ['scale'] };
+  assert.throws(() => productionSettings(override));
   for (const [name, values] of Object.entries({
     mode: ['production', null],
     from: ['test@example.invalid', 'user@uptimefinch.com', 'X@alerts.uptimefinch.com'],

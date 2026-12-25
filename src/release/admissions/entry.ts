@@ -57,7 +57,7 @@ export function notify(store: Store, reference: string, to: string, kind: string
   store.db.run('INSERT INTO admission_notice VALUES (?,?,?,?)', [reference, to, kind, store.now]);
 }
 export function accepting(store: Store, plan: Plan) {
-  return store.config.profile !== 'shared-cx33' && applicationPlans(store.config.applicationHolds).includes(plan);
+  return store.config.profile !== 'shared-cx33' && applicationPlans(store.rehearsalHolds).includes(plan);
 }
 export function inviteOwner(store: Store, actor: Actor, address: string, plan: Plan, locale: string) {
   check(store.config.operations && actor.portal === 'admin' && actor.roles.includes('sales'), 403);

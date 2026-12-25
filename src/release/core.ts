@@ -179,8 +179,6 @@ export function device(c: Context, person: Staff) {
   return !person.certificate || safeEqualText(person.certificate, c.req.header('x-uf-client') ?? '');
 }
 export interface Settings {
-  /** In-memory rehearsal only. Production settings must use the reviewed build policy. */
-  applicationHolds?: readonly Plan[];
   profile?: 'shared-cx33';
   transfer?: { beneficiary: string; bank: string; iban: string; swift: string };
   operations?: boolean;
@@ -333,6 +331,8 @@ export function checkSchema(db: Database, migrations: Migration[]) {
   }
 }
 export class Store {
+  /** In-memory rehearsal only. Deliberately absent from serialized settings. */
+  rehearsalHolds?: readonly Plan[];
   readonly db: Database;
   continuity?: import('./operations/continuity.ts').Continuity;
   invalidateProjection?: (host: string) => void;
