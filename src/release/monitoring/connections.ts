@@ -74,10 +74,10 @@ export function changeConnection(store: Store, user: Actor, f: URLSearchParams) 
       if (!raw) invalid('kind0');
       next = normalizePreference(raw, s.r.domain, s.r.host, '0');
       checkDestination(store, next, '0');
-      const quota=usage(store,s,store.now,key);
-      if(current?.source.kind!==next.kind){
-        if(next.kind==='probe' && quota.checks>=quota.maxChecks)invalid('checks');
-        if(next.kind==='traffic' && quota.series>=quota.maxSeries)invalid('series');
+      const quota = usage(store, s, store.now, key);
+      if (current?.source.kind !== next.kind) {
+        if (next.kind === 'probe' && quota.checks >= quota.maxChecks) invalid('checks');
+        if (next.kind === 'traffic' && quota.series >= quota.maxSeries) invalid('series');
       }
       if (next.kind === 'traffic') {
         const { series } = next;

@@ -884,3 +884,10 @@ test('Scale staff SAML requires independent migration, MFA and a current custome
   db.run('DELETE FROM team_grant WHERE principal=?', [member.principal]);
   assert.equal((await account()).status, 401);
 });
+
+test('A complete multilingual report and attachment fit the encoded management request', async (t) => {
+  const { owner, proposal } = await setup(t);
+  const content = { ...proposal(), report: '語'.repeat(16000), attachment: 'ş'.repeat(16000) };
+  assert.ok(new URLSearchParams(content).toString().length > 128 * 1024);
+  assert.equal((await post(owner, 'propose', content)).status, 303);
+});

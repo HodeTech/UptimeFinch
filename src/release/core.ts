@@ -772,8 +772,8 @@ const portalPages = {
 function languageLink(c: Context, surface: Surface) {
   if (surface === 'site') return t(c)('/iletisim.html', '/contact.html');
   const alternate = t(c)('tr', 'en');
-  const managed=c.get('managedPage');
-  if(managed && c.req.path==='/manage')return '/page?id='+encodeURIComponent(managed)+'&lang='+alternate;
+  const managed = c.get('managedPage');
+  if (managed && c.req.path === '/manage') return '/page?id=' + encodeURIComponent(managed) + '&lang=' + alternate;
   if (c.req.path.startsWith('/account/')) return '/account?lang=' + alternate;
   if (c.req.method !== 'GET') {
     const target = ['/access', '/verify'].includes(c.req.path)
@@ -813,7 +813,8 @@ export function page(
   const current = editing || ['/page', '/manage', '/redeem', '/brand', '/updates', '/templates', '/languages'].includes(c.req.path) ? 'workspace' : c.req.path;
   const nav = user ? navigation(portalRoutes(c, user), name, current, (path) => url(c, path), translate('Menu', 'Menü')) : '';
   const locale =
-    localeControl ?? `<a lang="${tr ? 'en' : 'tr'}" hreflang="${tr ? 'en' : 'tr'}" href="${esc(alternate)}">${tr ? 'English' : 'Türkçe'}</a>`;
+    localeControl ??
+    `<a lang="${tr ? 'en' : 'tr'}" hreflang="${tr ? 'en' : 'tr'}" href="${esc(alternate)}">${tr ? 'English' : 'Türkçe'}</a>`;
   const managementStyle = ['/portfolio', '/billing', '/support', '/applications', '/sources', '/restricted', '/migration'].includes(c.req.path)
     ? '<link rel="stylesheet" href="/ui/management.css">' : '';
   const teamStyle = c.req.path === '/team' ? '<link rel="stylesheet" href="/ui/team.css">' : '';

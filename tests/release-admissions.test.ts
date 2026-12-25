@@ -649,3 +649,32 @@ test('Changing the primary language without script keeps the previous translatio
   assert.deepEqual(draft.manifest.components[0].labels, { en: 'Payments', tr: 'Ödeme' });
   assert.deepEqual(draft.audience.languages, ['en', 'tr']);
 });
+
+test('A full Scale application survives editing and resubmitting all five languages', async (t) => {
+  const { raw, data, fields } = await fixture(release(t, true), 'person@example.test', 'scale');
+  const services: Record<string, string> = {};
+  for (const locale of ['en', 'tr', 'de', 'fr', 'es']) {
+    if (locale !== fields.primary) services['show_' + locale] = 'on';
+    for (let i = 0; i < 50; i++) {
+      services[locale + i] = (locale + i).padEnd(240, 'a');
+      services['kind' + i] = 'manual';
+      for (const key of ['url', 'marker', 'series', 'region']) services[key + i] = '';
+    }
+  }
+  const preview = { ...fields, ...services, rows: '50', action: 'preview' };
+  const first = await raw({ ...data(), ...preview });
+  assert.equal(first.status, 200);
+  const html = await first.text();
+  const candidate = hidden(html, 'candidate');
+  const revision = await raw({ ...data(), action: 'revise', candidate, digest: hidden(html, 'digest') });
+  assert.equal(revision.status, 200);
+  const form = await revision.text();
+  const next = await raw({
+    ...data(),
+    ...preview,
+    basis: hidden(form, 'basis'),
+    proofOfBasis: hidden(form, 'proofOfBasis'),
+  });
+  assert.equal(next.status, 200);
+  assert.equal(hidden(await next.text(), 'candidate'), candidate);
+});

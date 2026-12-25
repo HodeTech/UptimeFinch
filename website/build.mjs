@@ -261,16 +261,22 @@ for (const tr of [false, true]) {
   for (const [page, file] of Object.entries(links(tr))) {
     if (release && plans.some(plan => plan.id === page)) continue;
     const html = render(tr, page);
-    writePage(file,html);
+    writePage(file, html);
     if (release && !shared && page==='contact') {
       for (const {id} of plans) {
-        writePage(destinationFor(tr,page,id),render(tr,page,id));
+        writePage(destinationFor(tr, page, id), render(tr, page, id));
       }
     }
   }
 }
 
-function writePage(file, html){
-    if (release && /#demo|manual-demo|preview\.js|2026-06-12|\.test\b|localhost|mailto:|private test|test verisi|kapalı test|kurulum önizlemesi/iu.test(html)) throw new Error('Development copy in '+file);
-    writeFileSync(`${destination}/${file}`, html);
+function writePage(file, html) {
+  if (
+    release &&
+    /#demo|manual-demo|preview\.js|2026-06-12|\.test\b|localhost|mailto:|private test|test verisi|kapalı test|kurulum önizlemesi/iu.test(
+      html
+    )
+  )
+    throw new Error('Development copy in ' + file);
+  writeFileSync(`${destination}/${file}`, html);
 }
