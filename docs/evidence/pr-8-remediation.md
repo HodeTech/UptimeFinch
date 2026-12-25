@@ -1,5 +1,35 @@
 # PR 8 review and validation
 
+## Review of the application checkout candidate
+
+**25 December 2026, Istanbul · base `origin/Master` at `f2869b2` · reviewed `3226cd9`.** These two reports follow the earlier review of `6663344` below. The finding numbers in this section refer only to the checkout reports. [ADR-22](../decisions/22-application-transfers.md) adds platform v20 after the v19 monitoring request migration. The shared deployment profile remains empty and held. All eleven external outcomes are open.
+
+| Area | Action and boundary |
+| --- | --- |
+| H-1, M03–04, M17 | Prevent the affected administrator or outgoing custodian from cancelling their own removal or replacement. Close overlapping invitations. Scope case categories and statement budgets. Carry only a validated order ID through workforce re-verification and reopen the current transfer for manual review. [Team](../../tests/release-team.test.ts), [support](../../tests/release-support.test.ts) and [order tests](../../tests/release-payment.test.ts) exercise the boundaries. |
+| H-2, M06–09 | Hide the parent state and runtime trees from withdrawal and bind only its journal, runtime and credential directory. Claim the Linux service directory before database access. Refuse a live or unexpected socket. Compare the actual local SQLite schema with the installed migration prefix and recognized [optional journey definitions](../../src/db/local-extensions.ts). Publish credentials atomically and retain the last complete checkpoint through a failed switch. |
+| M10–16, M32–33 | [Offline bootstrap](../../infra/release/check-bootstrap.sh) exercises users, ownership, upgrade and collision handling. Shared activation checks the anchored trio and a missing companion. [Pilot recovery](../../infra/release/check-recovery.sh) tests quarantine, interrupted recovery and v5 inventory drift. Check port conflicts, rollback, approval hold output, unit coverage and pinned SSH trust. System service management and external dependencies are simulated. A real systemd mount namespace and populated hosted customer recovery still need qualification. |
+| M01–02, M18–22 | Protect approved page and bulletin domains including child names. Reserve capacity during preparation, setup and handoff. Rebuild affected projections after late history corrections. Show the latest slot across both regions and identify the certificate hint as collector reported. The [probe queue](../../src/collector/outbox.ts) persists the authorized event, bounds retries and rejects scope changes. Traffic stays in the producer’s own outbox. [Disclosure tests](../../tests/release-field-monitoring.test.ts) cover malformed decisions, restore, incompatible percentages, missing minutes and expiry. |
+| M23–31 | Separate zero price from confirmation. Reject reused domains before a new order, remove expired coupon holds and preserve billing time zones. The [Scale form test](../../tests/release-admissions.test.ts) round-trips 50 services in five languages with multibyte names. Recover manifest text and surface an earlier draft’s plan in the isolated journey. Provide localized missing-history links, translated contact actions, visible no-script examples and independent script readiness. Legacy English staff tools are marked as such. |
+| H-3–4, M34–40 | Reconcile the [four-step customer flow](../product/customer-journey.md#setup-wizard), [Turkish inventory](../reviews/product-capabilities-tr.md), [schema range](../architecture/data.md), [checkpoint procedure](../runbooks/cx33-production.md) and [current plan](../roadmap/current.md). Preserve historical evidence and its original revision. |
+| M41–48 | Strengthen displaced-attempt preconditions and multilingual attachment readback, name the healthy-observation example precisely, import recovery helpers without truncating source, isolate website output and test trusted loopback forwarding separately from untrusted headers. Restore the continuity fixture on failure. Node test-context mocks already restore automatically. |
+
+### Findings with limited or different scope
+
+- **M05.** The packaged proxy replaces the client address header. Direct local reads use the socket peer. Trusting arbitrary forwarding remains unsupported. The special-use network constants in the collector are deny rules.
+- **M21.** A fresh dependency at the final severity can sustain that severity. The graph discards weaker contributors. Retain this behavior and the existing [graph](../../tests/m1-graph-display.test.ts) and [expiry](../../tests/m1-performance-expiry.test.ts) cases.
+- **M23 and M26.** A normal unpaid order has no funded period yet. The display now also handles an inconsistent positive amount without calling it a coupon. The release summary already applies the display-name function to either branch.
+- **M43–45.** Signed identity assertions exercise real verifier time. No global clock override or production tolerance change was made. Some benchmark and fixture checks still depend on repository layout. The local rehearsal keeps one unfinished application per owner and does not switch its plan silently.
+- A configured external collector cannot use fixture diagnostics. Use manual components with connection requests, then verify the registered sources after setup. External observation, payment and email services remain outside the exercise.
+
+### Local verification
+
+Local candidate `5c46f30` includes the follow-up through `fa7e6b4`. The full application check exercised 803 tests and the website check exercised 18 tests. Both sealed profiles passed isolated verification. The same review also ran the synthetic month, customer browser journeys, release layouts, keyboard checks, coverage generation, standalone monitoring build, ShellCheck, journey restart and isolated commercial installation and rollback. The rebuilt emergency CLI SHA-256 was `ceb0fd7e95e03803f4cfae6b995713d64b6011ca1f69411d06678057ac6781b6`. These local results do not establish remote quality status or hosted acceptance.
+
+The SonarCloud check on `3226cd9` reported failed analysis. GitHub surfaced 50 annotations, six newly observed against the preceding issue set. Simplify the affected transfer, closure and investigation views. Retain the special-use IP exclusions. Do not infer a successful quality gate from an earlier revision or from local coverage. Check the [current PR checks](https://github.com/HodeTech/UptimeFinch/pull/8/checks) before integration.
+
+## Earlier review of `6663344`
+
 **25 December 2026, Istanbul · [PR 8](https://github.com/HodeTech/UptimeFinch/pull/8) · development.** The two review reports covered `6663344`. H, M, L and P identify the first report. Y and O identify the second. This record covers local engineering and the [owner's scope](../reviews/owner.md#service-monitoring-and-portal-experience).
 
 ## Verified changes
