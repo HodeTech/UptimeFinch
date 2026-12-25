@@ -148,13 +148,14 @@ if [[ ${1:-} == shared ]]; then
   if send; then exit 1; fi
   [[ -f $control/hold && -e /tmp/services && ! -L /opt/uptimefinch/current ]]
   rm -f /tmp/fail
-  echo partial > /var/lib/uf-writer/platform.sqlite
+  mkdir /var/backups/uptimefinch
+  install -o 1201 -g 1301 -m 0600 /recovery/platform.sqlite /var/lib/uf-writer/
   if send; then exit 1; fi
   printf '%s %s\n' "$sha" "$digest" > /tmp/retry
   chmod 600 /tmp/retry
   ln -s /tmp/retry "$control/reconciled-init"
-  echo state >/var/lib/uf-writer/restricted.sqlite
-  echo state >/var/lib/uf-customer-ledger/continuity.sqlite
+  install -o 1201 -g 1301 -m 0600 /recovery/restricted.sqlite /var/lib/uf-writer/
+  install -o 1201 -g 1301 -m 0600 /recovery/continuity.sqlite /var/lib/uf-customer-ledger/
   echo state >/var/lib/uf-journal/revocations.sqlite
   if send; then exit 1; fi
   mv -Tf /tmp/retry "$control/reconciled-init"
@@ -168,13 +169,11 @@ if [[ ${1:-} == shared ]]; then
   grep -qxF 'import /etc/uptimefinch/sites/approved.caddy' /fixture/uptimefinch.caddy
   send
   [[ -f $control/hold && -s $control/deploying && -f /opt/uptimefinch/current/PROFILE ]]
-  echo state > /var/lib/uf-writer/platform.sqlite
+  mv /var/lib/uf-journal/revocations.sqlite /tmp/journal
   rm "$control/hold"
   if confirm; then exit 1; fi
   [[ -f $control/hold && -s $control/deploying && ! -e $control/enrolled ]]
-  echo state > /var/lib/uf-writer/restricted.sqlite
-  echo state > /var/lib/uf-customer-ledger/continuity.sqlite
-  echo state > /var/lib/uf-journal/revocations.sqlite
+  mv /tmp/journal /var/lib/uf-journal/revocations.sqlite
   rm "$control/hold"
   confirm
   [[ -f $control/hold && -f $control/enrolled && ! -e $control/initialize-customer-ledger ]]

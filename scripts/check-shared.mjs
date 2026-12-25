@@ -192,6 +192,8 @@ try {
     stdio: 'inherit',
   });
   assert.equal(result.status, 0);
+  for (const file of ['copy/platform.sqlite', 'private/continuity.sqlite', 'private/restricted.sqlite'])
+    copyFileSync(dir + '/' + file, '/recovery/' + file.split('/')[1]);
   writeFileSync(dir + '/private/hosts.json', '["status.example.com"]');
   assert.equal(
     spawnSync(process.execPath, ['/bundle/validate.mjs'], { env: env('writer'), cwd: dir + '/copy' }).status,
