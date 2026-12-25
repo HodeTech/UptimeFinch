@@ -19,13 +19,12 @@ import { createIngestApp } from '../src/web/ingest.ts';
 import { createPublicApp } from '../src/web/public.ts';
 import { createStaffApp } from '../src/web/staff.ts';
 import { checkJourneyUi } from './check-journey-ui.ts';
-import { waitForBrowser } from './ui-browser.ts';
+import { browserPath,waitForBrowser } from './ui-browser.ts';
 
 const preview = process.argv.includes('--serve');
 const exportReader = process.argv[2] === '--export-reader';
 if (exportReader && process.argv.length !== 3) throw new Error('Reader export does not accept an output path.');
-const binary = process.env.UPTIMEFINCH_BROWSER;
-if (!preview && !exportReader && !binary) throw new Error('Set UPTIMEFINCH_BROWSER to a local Chromium-family binary.');
+const binary = preview||exportReader ? undefined:browserPath();
 const dir = mkdtempSync(path.join(tmpdir(), 'uptimefinch-ui-'));
 process.once('exit', () => rmSync(dir, { recursive: true, force: true }));
 const snapshots = process.env.UPTIMEFINCH_UI_SCREENSHOTS;

@@ -94,7 +94,7 @@ function header(t, tr, page,selected) {
   <header class="mast wrap${accounts?' with-account':''}">
     <a class="wordmark" href="${root || '#top'}" aria-label="${t('UptimeFinch home','UptimeFinch ana sayfa')}"><picture>${accounts ? '<source media="(max-width: 28rem)" srcset="assets/brand/uptimefinch-symbol-full.svg" width="56" height="52">' : ''}<img src="assets/brand/uptimefinch-logo-full.svg" width="265" height="52" alt="UptimeFinch"></picture></a>
     <nav id="nav" aria-label="${t('Main','Ana menü')}">
-      ${nav.map(([id, label]) => `<a href="${id === 'demo' || id === 'monitoring' ? root + '#' + id : urls[id]}"${page === id ? ' aria-current="page"' : ''}>${label}</a>`).join('')}
+      ${nav.map(([id, label]) => `<a href="${id === 'demo' || id === 'monitoring' ? root + '#' + id : urls[id]}"${id !== 'monitoring' && page === id ? ' aria-current="page"' : ''}>${label}</a>`).join('')}
       <a class="narrow" href="${urls.brand}"${page==='brand'?' aria-current="page"':''}>${t('Brand kit', 'Marka kiti')}</a>
       <a class="${accounts?'':'narrow'}" href="${urls.contact}"${contactCurrent}>${shared ? t('Support','Destek') : t('Get in touch','İletişim')}</a>
     </nav>
@@ -261,12 +261,16 @@ for (const tr of [false, true]) {
   for (const [page, file] of Object.entries(links(tr))) {
     if (release && plans.some(plan => plan.id === page)) continue;
     const html = render(tr, page);
-    if (release && /#demo|manual-demo|preview\.js|2026-06-12|\.test\b|localhost|mailto:|private test|test verisi|kapalı test|kurulum önizlemesi/iu.test(html)) throw new Error('Development copy in '+file);
-    writeFileSync(`${destination}/${file}`, html);
+    writePage(file,html);
     if (release && !shared && page==='contact') {
       for (const {id} of plans) {
-        writeFileSync(`${destination}/${destinationFor(tr,page,id)}`,render(tr,page,id));
+        writePage(destinationFor(tr,page,id),render(tr,page,id));
       }
     }
   }
+}
+
+function writePage(file, html){
+    if (release && /#demo|manual-demo|preview\.js|2026-06-12|\.test\b|localhost|mailto:|private test|test verisi|kapalı test|kurulum önizlemesi/iu.test(html)) throw new Error('Development copy in '+file);
+    writeFileSync(`${destination}/${file}`, html);
 }

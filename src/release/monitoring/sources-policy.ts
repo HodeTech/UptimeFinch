@@ -397,11 +397,30 @@ function validateCommands(db: DatabaseSync, secret?: string) {
   }
 }
 
-export function validateSources(db: DatabaseSync, secret?: string) {
+interface RestorePolicy {
+  hosts: readonly string[];
+  monitoring: MonitoringSettings;
+}
+
+function verifyRestoredProbe(db:DatabaseSync, row:Registration, policy:RestorePolicy){
+  const source=row.source;
+  if(source.kind!=='probe')return;
+  const url=new URL(source.url);
+  const page=db.prepare("SELECT host,json_extract(settings,'$.fallbackUrl') fallback FROM pages WHERE id=?").get(row.page);
+  valid(page && page.host!==url.hostname && (!page.fallback || new URL(String(page.fallback)).hostname!==url.hostname)
+    && !policy.hosts.includes(url.hostname) && !policy.monitoring.bulletinHosts?.includes(url.hostname),'source.url');
+  if(url.protocol==='http:')valid(policy.monitoring.targets.some(p=>
+    p.allowHttp===true && p.page===row.page && p.binding===row.binding && p.key===row.key &&
+    p.map===row.map && p.release===row.release && p.owner===row.owner && p.marker===row.marker &&
+    JSON.stringify(parseSource(p.source))===JSON.stringify(source)), 'source.url');
+}
+
+export function validateSources(db: DatabaseSync, secret?: string, policy?:RestorePolicy) {
   validateCommands(db, secret);
   for (const r of db.prepare('SELECT * FROM source_registration').iterate()) {
     const row = registration(r as unknown as StoredRegistration);
     validatePolicy({ ...row, expires: 1 });
+    if(policy && !r.suspended && row.to===null)verifyRestoredProbe(db,row,policy);
     check(
       row.source.series === r.series &&
         Array.isArray(row.dependsOn) &&

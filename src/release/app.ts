@@ -50,6 +50,9 @@ declare module 'hono' {
     ufDiagnostics?: boolean;
     ufLoginLocale?: string;
     editingPage?: boolean;
+    managedPage?: string;
+    heldProfile?: boolean;
+    teamInvite?: boolean;
   }
 }
 
@@ -101,6 +104,7 @@ function operations(c: Context, user: Actor, store: Store) {
 // The shared placement has no sender. Never collect unserviceable requests.
 function accessHold(app: Hono, surface: Surface) {
   app.use('*', async (c) => {
+    c.set('heldProfile', true);
     const tr = t(c);
     const entry =
       c.req.method !== 'POST' && surface !== 'site' && ['/', '/signin', '/signup', '/recover'].includes(c.req.path);

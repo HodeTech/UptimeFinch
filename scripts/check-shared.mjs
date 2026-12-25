@@ -6,9 +6,11 @@ import { copyFileSync, readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSy
 import { randomBytes } from 'node:crypto';
 import { request } from 'node:http';
 import { setTimeout as wait } from 'node:timers/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { once } from 'node:events';
 
-const dir = mkdtempSync('/tmp/uf-');
+const dir = mkdtempSync(join(tmpdir(), 'uf-'));
 const rev = readFileSync('/bundle/REVISION', 'utf8').trim();
 assert.equal(readFileSync('/bundle/PROFILE', 'utf8'), 'shared-cx33\n');
 const children = new Set();
@@ -28,6 +30,22 @@ const settings = {
     roles: i ? ['review'] : ['operations', 'review', 'sales', 'support', 'integrations'],
   })),
 };
+function assertEmpty(database) {
+  const metadata = new Set(['schema_migrations', 'authority', 'archive_sync', 'sender_control', 'continuity_anchor']);
+  const tables = database
+    .prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*'")
+    .all();
+  assert.ok(tables.some((t) => t.name === 'monitor_request'));
+  for (const { name } of tables) {
+    if (metadata.has(name)) continue;
+    const identifier = '"' + name.replaceAll('"', '""') + '"';
+    assert.equal(database.prepare('SELECT 1 FROM ' + identifier + ' LIMIT 1').get(), undefined, name);
+  }
+}
+const negative = new DatabaseSync(':memory:');
+negative.exec("CREATE TABLE monitor_request(payload TEXT); INSERT INTO monitor_request VALUES ('pending')");
+assert.throws(() => assertEmpty(negative), /monitor_request/u);
+negative.close();
 function configure(value) {
   writeFileSync(dir + '/private/production.json', JSON.stringify(value), { mode: 0o600 });
 }
@@ -81,9 +99,18 @@ async function start(name) {
   rmSync(file, { force: true });
   const proc = spawn(process.execPath, ['/bundle/' + name + '.mjs'], { env: env(name), stdio: 'inherit' });
   children.add(proc);
-  for (let i = 0; i < 100 && !existsSync(file) && proc.exitCode === null; i++) await wait(50);
-  assert.equal(proc.exitCode, null, name);
-  const ready = await get(name + '/monitor', 'localhost', '/ready');
+  let ready;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    assert.equal(proc.exitCode, null, name);
+    try {
+      ready = await get(name + '/monitor', 'localhost', '/ready');
+      break;
+    } catch (error) {
+      if (!['ENOENT', 'ECONNREFUSED'].includes(error.code)) throw error;
+      await wait(50);
+    }
+  }
+  assert.ok(ready, name + ' readiness timed out');
   assert.equal(ready.status, 200, name);
   assert.equal(ready.text, rev);
   return proc;
@@ -150,8 +177,7 @@ try {
   mkdirSync(dir + '/copy', { mode: 0o700 });
   copyFileSync(dir + '/state/platform.sqlite', dir + '/copy/platform.sqlite');
   const db = new DatabaseSync(dir + '/state/platform.sqlite', { readOnly: true });
-  for (const table of ['principals', 'challenges', 'contacts', 'letters', 'pages', 'finance_entry'])
-    assert.equal(db.prepare('SELECT count(*) AS n FROM ' + table).get().n, 0, table);
+  assertEmpty(db);
   db.close();
   for (const file of ['ledger/continuity.sqlite', 'state/restricted.sqlite'])
     copyFileSync(dir + '/' + file, dir + '/private/' + file.split('/')[1]);

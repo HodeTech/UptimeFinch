@@ -296,7 +296,7 @@ export function validateProposal(store: Store, a: Application, data: Candidate, 
     valid(false, 'components');
   }
   const candidate = JSON.stringify(d);
-  valid(Buffer.byteLength(candidate) <= 90000, 'components');
+  valid(Buffer.byteLength(candidate) <= 90000, 'candidate');
   const digest = store.hash(
     'admission-candidate',
     JSON.stringify([a.id, a.owner, revision, termsRevision, a.locale, candidate])
@@ -343,6 +343,7 @@ export function editorKeys(rows: number) {
     'rows',
     'basis',
     'proofOfBasis',
+    'previousPrimary',
     'panel',
     ...locales.map((l) => 'show_' + l),
     ...Array.from({ length: rows }, (_, i) => columns.map((k) => k + i)).flat(),

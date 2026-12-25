@@ -124,8 +124,8 @@ function people(c: Context, user: Actor, team: Directory, scope: string) {
    </li>`,
     ];
   });
-  return `<section class="team-list"><div class="team-split"><h2>${tr('Members', 'Üyeler')} <small data-members>${list.length}</small></h2>
- <label hidden class="team-search"><input type="search" aria-label="${tr('Find a member', 'Üye ara')}" autocomplete="off" placeholder="${tr('Search by email', 'E-postayla ara')}"></label></div>
+  return `<section class="team-list"><div class="team-split"><h2>${tr('Members', 'Üyeler')} <small data-members aria-live="polite" aria-atomic="true">${list.length}</small></h2>
+ <label hidden class="team-search"><input type="search" aria-controls="team-members" aria-label="${tr('Find a member', 'Üye ara')}" autocomplete="off" placeholder="${tr('Search by email', 'E-postayla ara')}"></label></div>
  <details class="team-filters"${scope || filter ? ' open' : ''}><summary>${scope ? esc(scopeLabel(c, team, scope)) : tr('Filter by page or role', 'Sayfa veya role göre filtrele')}</summary>
  <form method="get" action="/team" class="team-filter">${hidden('domain', domain) + hidden('lang', lang(c))}
  <label>${tr('Access scope', 'Erişim kapsamı')}<select name="scope">
@@ -136,7 +136,7 @@ function people(c: Context, user: Actor, team: Directory, scope: string) {
  <button class="secondary">${tr('Filter', 'Filtrele')}</button>
  ${scope || filter ? link(c, teamPath(domain), tr('Reset', 'Temizle')) : ''}</form>
  ${scope ? '<small>' + tr('Includes roles inherited from the platform.', 'Platformdan gelen sayfa rolleri de gösterilir.') + '</small>' : ''}</details>
- <ul>${list.join('')}</ul><p class="team-empty" role="status"${list.length ? ' hidden' : ''}>${tr('No members match your search.', 'Aramanızla eşleşen üye yok.')}</p>
+ <ul id="team-members">${list.join('')}</ul><p class="team-empty" role="status"${list.length ? ' hidden' : ''}>${tr('No members match your search.', 'Aramanızla eşleşen üye yok.')}</p>
  ${team.people.size === 1 ? '<p>' + tr('Invite a teammate to share duties. One person can have several roles and uses one seat.', 'Görevleri paylaşmak için bir ekip arkadaşınızı davet edin. Aynı kişiye birden fazla rol verebilirsiniz. Her kişi tek yer kullanır.') + '</p>' : ''}
  </section>`;
 }
@@ -220,6 +220,7 @@ function manage(c: Context, store: Store, user: Actor, domain: string, draft?: U
       panel = advanced(c, user, team, draft);
       break;
     case 'invite':
+      c.set('teamInvite', !team.expired);
       panel = invite(c, user, team, scope, member, draft);
       break;
     case 'member':

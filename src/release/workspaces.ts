@@ -941,6 +941,7 @@ function manageDraft(
       ]
     : feedback(c, action, status, key);
   const draft = { fields: f, issue, stale: key === 'version' || key === 'operation' };
+  c.set('managedPage',r.id);
   const context = { r, original, user, settings, draft, action, comparing };
   let current = comparing ? comparison(c, store, context) : '';
   let content = '',

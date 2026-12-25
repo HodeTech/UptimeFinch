@@ -4,6 +4,7 @@ import { PLANS } from '../../domain/plans.ts';
 import { escapeHtml as esc } from '../../web/html.ts';
 import {
   account,
+  reviewDomains,
   body,
   button,
   check,
@@ -31,7 +32,9 @@ function authority(user: Actor) {
   return manager;
 }
 function allowed(store: Store, user: Actor, row: Term) {
-  return user.portal === 'admin' || user.id === row.owner || teamRole(store, row.domain, user.id, 'billing');
+  if (user.portal === 'admin')
+    return user.roles.includes('terms') || reviewDomains(store, user.email).includes(row.domain);
+  return user.id === row.owner || teamRole(store, row.domain, user.id, 'billing');
 }
 const path = '/portfolio';
 function benefit(c: Context, row: Term) {
@@ -81,16 +84,22 @@ function list(c: Context, store: Store, user: Actor, zone: string) {
   };
   const [deadline, domain] = after.split('/');
   const customer = user.portal === 'management';
-  const restriction = customer
+  const restricted = !customer && !user.roles.includes('terms');
+  let restriction = customer
     ? `AND p.domain IN (SELECT domain FROM platforms WHERE owner=? UNION SELECT g.domain FROM team_grant g JOIN platform_term scoped USING(domain) WHERE g.role='billing' AND g.principal=? AND g.page='' AND scoped.retired IS NULL)`
     : '';
+  const scope = customer ? [user.id, user.id] : [];
+  if (restricted) {
+    restriction = 'AND p.domain IN (SELECT value FROM json_each(?))';
+    scope.push(JSON.stringify(reviewDomains(store, user.email)));
+  }
   const now = store.now;
   const params = filter === 'soon' ? [now, now + 7 * day] : filter === 'active' || filter === 'expired' ? [now] : [];
   const rows = store.db.all<Term>(
     selection +
       ` WHERE (p.until,p.domain)>(?,?) ${restriction} AND ${conditions[filter as keyof typeof conditions]}
  ORDER BY p.until,p.domain LIMIT 26`,
-    [Number(deadline), domain!, ...(customer ? [user.id, user.id] : []), ...params]
+    [Number(deadline), domain!, ...scope, ...params]
   );
   const address = path + '?zone=' + zone + '&filter=';
   const controls =

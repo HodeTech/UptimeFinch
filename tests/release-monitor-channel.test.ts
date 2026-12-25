@@ -89,6 +89,19 @@ subjectAltName = DNS:ingest.uptimefinch.com,DNS:gateway.example.com
   const plain = await listen(http.createServer(serve));
   const secure = await listen(https.createServer(credentials(files), serve));
   const port = await listen(gateway(files, socket));
+  const request=(options:https.RequestOptions,identity=true)=>new Promise((resolve,reject)=>{
+    const req=https.request({hostname:'127.0.0.1',port,servername:'ingest.uptimefinch.com',agent:false,
+      ...(identity?credentials(files):{ca}),method:'POST',path:'/v1/checks',
+      headers:{host:'ingest.uptimefinch.com','content-type':'application/json','content-length':'2','x-uptimefinch-writer':'west'},
+      ...options},res=>{res.resume();resolve(res.statusCode)});
+    req.once('error',reject);
+    req.end('{}');
+  });
+  await assert.rejects(request({},false));
+  assert.equal(await request({method:'GET'}),400);
+  assert.equal(await request({path:'/v1/other'}),400);
+  assert.equal(await request({headers:{host:'other.example.com'}}),400);
+  assert.equal(count('observation'),0);
   const pin = '93.184.216.34';
   const original = { http: http.request, https: https.request };
   // Intercept every resolver and TCP destination. Only the private socket

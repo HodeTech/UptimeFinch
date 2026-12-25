@@ -215,12 +215,14 @@ const labels = {
     'Mesures en retard',
     'Mediciones retrasadas'
   ),
+  degradedMinutes: text('Degraded time','Kısıtlı hizmet süresi','Beeinträchtigte Zeit','Durée de la perturbation','Tiempo de degradación'),
+  minuteUnit: text('min','dk','Min.','min','min'),
   manual: text(
     'Manual updates · No automated coverage',
-    'Durum, ekibin duyurularıyla güncellenir',
-    'Manuelle Statusmeldungen',
-    'Mises à jour manuelles',
-    'Actualizaciones manuales'
+    'Durum, ekibin duyurularıyla güncellenir · Otomatik izleme yok',
+    'Manuelle Statusmeldungen · Keine automatische Überwachung',
+    'Mises à jour manuelles · Aucune surveillance automatique',
+    'Actualizaciones manuales · Sin monitorización automática'
   ),
   sparse: text(
     'Insufficient traffic',

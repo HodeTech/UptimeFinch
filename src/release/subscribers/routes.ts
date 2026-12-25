@@ -266,7 +266,10 @@ export function subscribe(store: Store, journal: Journal, held: () => boolean = 
       const l = language(c);
       effect('access_held');
       c.header('Retry-After', '3600');
-      return c.html(screen(l, copy(l).accessPaused, ''), 503);
+      const help = l === 'tr' ? 'iletisim' : 'contact';
+      const privacy = { en: 'Privacy', tr: 'Gizlilik', fr: 'Confidentialité', es: 'Privacidad', de: 'Datenschutz' };
+      const links = `<nav><a href="https://uptimefinch.com/${help}.html#privacy">UptimeFinch · ${privacy[l]}</a></nav>`;
+      return c.html(screen(l, copy(l).accessPaused, '', undefined, links), 503);
     });
     return app;
   }
@@ -275,7 +278,10 @@ export function subscribe(store: Store, journal: Journal, held: () => boolean = 
   }
   app.get('/p/:page/status', (c) => {
     const alias = c.req.param('page');
-    const scope = store.db.get<{ page: string; binding: number }>('SELECT page,binding FROM page_identity WHERE alias=?', [alias]);
+    const scope = store.db.get<{ page: string; binding: number }>(
+      'SELECT page,binding FROM page_identity WHERE alias=?',
+      [alias]
+    );
     check(scope, 404);
     const info = activePage(store, scope.page, scope.binding);
     return c.redirect(
@@ -307,9 +313,7 @@ export function subscribe(store: Store, journal: Journal, held: () => boolean = 
     app.get('/' + route, (c) => {
       const l = language(c),
         w = copy(l);
-      return c.html(
-        screen(l, w[route], (route === 'check' ? '<p>' + w.expiry + '</p>' : '') + nextSteps(c, l, store))
-      );
+      return c.html(screen(l, w[route], (route === 'check' ? '<p>' + w.expiry + '</p>' : '') + nextSteps(c, l, store)));
     });
   app.get('/confirm', (c) => {
     open();

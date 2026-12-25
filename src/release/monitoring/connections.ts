@@ -74,20 +74,10 @@ export function changeConnection(store: Store, user: Actor, f: URLSearchParams) 
       if (!raw) invalid('kind0');
       next = normalizePreference(raw, s.r.domain, s.r.host, '0');
       checkDestination(store, next, '0');
-      const quota = usage(store, s, store.now);
-      // Pending replacements consume no capacity. Check each planned addition
-      // against actual pool usage plus other additions requested on this page.
-      const kind = next.kind;
-      if (current?.source.kind !== kind) {
-        const additions = [...rows.values()].filter(
-          (q) =>
-            q.key !== key &&
-            q.payload &&
-            JSON.parse(q.payload).kind === kind &&
-            !active.some((r) => r.key === q.key && r.source.kind === kind)
-        ).length;
-        if (kind === 'probe' && quota.checks + additions >= quota.maxChecks) invalid('checks');
-        if (kind === 'traffic' && quota.series + additions >= quota.maxSeries) invalid('series');
+      const quota=usage(store,s,store.now,key);
+      if(current?.source.kind!==next.kind){
+        if(next.kind==='probe' && quota.checks>=quota.maxChecks)invalid('checks');
+        if(next.kind==='traffic' && quota.series>=quota.maxSeries)invalid('series');
       }
       if (next.kind === 'traffic') {
         const { series } = next;

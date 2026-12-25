@@ -1,3 +1,4 @@
+import { browserPath } from './ui-browser.ts';
 import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
 import axe from 'axe-core';
@@ -25,7 +26,7 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
   const ledger = new Continuity(env.store, ':memory:', true);
   t.after(() => ledger.db.close());
   const certificate = execFileSync(
-    '/usr/bin/openssl',
+    'openssl',
     [
       'req',
       '-new',
@@ -54,7 +55,7 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
     },
   ];
   const browser = await chromium.launch({
-    executablePath: process.env.UPTIMEFINCH_BROWSER || '/usr/bin/google-chrome',
+    executablePath: browserPath(),
   });
   t.after(() => browser.close());
   const errors: string[] = [];
@@ -105,6 +106,18 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
       });
     });
     const page = await context.newPage();
+    page.on('pageerror', (error) => errors.push(error.name));
+    page.on('requestfailed', (r) => {
+      if (
+        ['image', 'font', 'stylesheet', 'script'].includes(r.resourceType()) &&
+        r.failure()?.errorText !== 'net::ERR_ABORTED'
+      )
+        errors.push(new URL(r.url()).pathname);
+    });
+    page.on('console', (m) => {
+      if (m.type() === 'error' && /Content Security Policy|failed to decode downloaded font/iu.test(m.text()))
+        errors.push('CSP or font error');
+    });
     const check = async (path: string, staff = false) => {
       if (path)
         await page.goto(
@@ -177,7 +190,7 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
     await check('/applications?id=' + app.id);
     const choice = page.locator('select[name=plan]');
     const original = await choice.inputValue();
-    for (const id of ['launch','team','scale']) {
+    for (const id of ['launch', 'team', 'scale']) {
       await choice.selectOption(id);
       const capacity = page.locator('.plan-limits span:visible');
       assert.equal(await capacity.count(), 1);
@@ -220,7 +233,7 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
     const address = 'https://api.' + app.fields.domain + '/ready';
     await endpoint.fill(address);
     if (scripts) {
-      for (const language of [locale === 'en' ? 'tr' : 'en',locale]) {
+      for (const language of [locale === 'en' ? 'tr' : 'en', locale]) {
         await page.locator('button[value=translate][form=apply]').click();
         await page.waitForSelector('html[lang=' + language + ']');
         assert.ok(await endpoint.isVisible());

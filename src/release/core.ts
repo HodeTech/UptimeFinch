@@ -757,6 +757,8 @@ const portalPages = {
 function languageLink(c: Context, surface: Surface) {
   if (surface === 'site') return t(c)('/iletisim.html', '/contact.html');
   const alternate = t(c)('tr', 'en');
+  const managed=c.get('managedPage');
+  if(managed && c.req.path==='/manage')return '/page?id='+encodeURIComponent(managed)+'&lang='+alternate;
   if (c.req.path.startsWith('/account/')) return '/account?lang=' + alternate;
   if (c.req.method !== 'GET') {
     const target = ['/access', '/verify'].includes(c.req.path)
@@ -796,7 +798,7 @@ export function page(
   const current = editing || ['/page', '/manage', '/redeem', '/brand', '/updates', '/templates', '/languages'].includes(c.req.path) ? 'workspace' : c.req.path;
   const nav = user ? navigation(portalRoutes(c, user), name, current, (path) => url(c, path), translate('Menu', 'Menü')) : '';
   const locale =
-    localeControl ?? `<a hreflang="${tr ? 'en' : 'tr'}" href="${esc(alternate)}">${tr ? 'English' : 'Türkçe'}</a>`;
+    localeControl ?? `<a lang="${tr ? 'en' : 'tr'}" hreflang="${tr ? 'en' : 'tr'}" href="${esc(alternate)}">${tr ? 'English' : 'Türkçe'}</a>`;
   const managementStyle = ['/portfolio', '/billing', '/support', '/applications', '/sources', '/restricted', '/migration'].includes(c.req.path)
     ? '<link rel="stylesheet" href="/ui/management.css">' : '';
   const teamStyle = c.req.path === '/team' ? '<link rel="stylesheet" href="/ui/team.css">' : '';
@@ -804,7 +806,7 @@ export function page(
     ? '<link rel="stylesheet" href="/ui/application.css">' : '';
   const head = `<!doctype html><html lang="${lang(c)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · UptimeFinch</title>${portalHead}<link rel="stylesheet" href="/ui/workspace.css">${applicationStyle}${teamStyle}${managementStyle}</head><body class="portal journey live ${surface}"><a class="skip" href="#main">${translate('Skip to content', 'İçeriğe geç')}</a><header><div class="portal-bar"><a class="signature" href="${esc(home)}"><picture><source media="(max-width:34rem)" srcset="/ui/symbol.svg"><img alt="UptimeFinch" src="/ui/logo.svg"></picture><span>${name}</span></a><nav class="utilities" aria-label="${translate('Account', 'Hesap')}">${locale}${logout}</nav></div></header>`;
   const main = `<h1>${esc(title)}</h1>${content}`;
-  const policy = `<footer><span>UptimeFinch</span><small><a href="${origins.site}/${tr ? 'iletisim' : 'contact'}.html#privacy">${import.meta.sharedCX33 ? translate('Privacy', 'Gizlilik') : translate('Pilot terms and privacy', 'Pilot koşulları ve gizlilik')}</a></small></footer>`;
+  const policy = `<footer><span>UptimeFinch</span><small><a href="${origins.site}/${tr ? 'iletisim' : 'contact'}.html#privacy">${c.get('heldProfile') || import.meta.sharedCX33 ? translate('Privacy', 'Gizlilik') : translate('Pilot terms and privacy', 'Pilot koşulları ve gizlilik')}</a></small></footer>`;
   const contentHtml = entry ? `<div class="entry"><div>${main}</div></div>` : main;
   const mainContent = `<main id="main" tabindex="-1">${contentHtml}</main>`;
   return head + (nav ? `<div class="desk">${nav}${mainContent}</div>` : mainContent) + policy + '</body></html>';

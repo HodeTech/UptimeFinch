@@ -290,6 +290,7 @@ const sample = () =>
     worker_failures_total: failures,
     subscriber_registry_hold: Number(!registryHealthy() || (!!subscribers && !available(store))),
     writes_paused: Number(store.onHold()),
+    continuity_paused: Number(!!store.continuity?.paused),
     shared_hold: Number(
       maintenance && lstatSync(process.env.UF_CONTROL + '/hold', { throwIfNoEntry: false })?.isFile()
     ),

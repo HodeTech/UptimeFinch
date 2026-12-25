@@ -128,6 +128,13 @@ def reject():
     result = subprocess.run(["python3", "-I", recover], stderr=subprocess.DEVNULL)
     assert result.returncode and not Path("prepared").exists() and not list(Path().glob(".restore-*"))
 
+extra = Path("host/unexpected")
+extra.touch()
+reject()
+extra.unlink()
+extra.symlink_to("inventory.json")
+reject()
+extra.unlink()
 for suffix in ("-wal", "-shm", "-journal"):
     sidecar = Path("platform.sqlite" + suffix)
     sidecar.touch()

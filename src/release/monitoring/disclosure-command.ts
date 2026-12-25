@@ -21,6 +21,21 @@ interface RecordState {
 // Reuse the writer's durable audit trail. Read each sequence once per writer,
 // including after restore. Policies expire well before audit retention.
 const ledgers = new WeakMap<Store, { seq: number; rows: Map<string, RecordState> }>();
+function readVote(entity: string) {
+  try {
+    const { scope, credential, enable } = JSON.parse(entity);
+    if (
+      typeof scope === 'string' &&
+      /^[a-f0-9]{64}$/u.test(scope) &&
+      typeof credential === 'string' &&
+      credential &&
+      typeof enable === 'boolean'
+    )
+      return { scope, credential, enable };
+  } catch {
+    return;
+  }
+}
 function ledger(store: Store) {
   const log = ledgers.get(store) ?? { seq: 0, rows: new Map<string, RecordState>() };
   const head = store.db.get<{ n: number }>('SELECT coalesce(max(seq),0) n FROM events')!.n;
@@ -32,7 +47,13 @@ function ledger(store: Store) {
     const changes = store.db.raw.prepare(`SELECT seq,at,actor,action,entity FROM events
       WHERE seq>? AND action IN ('daily_request','daily_decision') ORDER BY seq`);
     for (const row of changes.iterate(log.seq)) {
-      const { scope, credential, enable } = JSON.parse(String(row.entity));
+      const vote = readVote(String(row.entity));
+      if (!vote) {
+        // An unreadable withdrawal can affect any scope. Fail closed.
+        log.rows.clear();
+        continue;
+      }
+      const { scope, credential, enable } = vote;
       const entry = { seq: Number(row.seq), at: Number(row.at), actor: String(row.actor), credential, enable };
       const prior = log.rows.get(scope);
       log.rows.set(scope, row.action === 'daily_request' ? { ...prior, pending: entry } : { decision: entry });
@@ -49,8 +70,7 @@ export function gate(store: Store, a: Disclosure, domain: string) {
       (s) => s.identity === id && s.roles.includes('review') && s.monitorDomains?.includes(domain)
     )
   );
-  if (people.some((p) => !p) || people[0] === people[1] || store.now < a.approvedAt || store.now >= a.expires)
-    return;
+  if (people.some((p) => !p) || people[0] === people[1] || store.now < a.approvedAt || store.now >= a.expires) return;
   const scope = store.hash(
     'daily-policy',
     JSON.stringify([

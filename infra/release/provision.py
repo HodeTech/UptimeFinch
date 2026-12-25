@@ -24,8 +24,7 @@ if metadata.st_uid != 0 or metadata.st_mode & 0o077 or metadata.st_size > 131072
     raise ValueError("Expected a private, root-owned staff directory up to 128 KiB")
 directory = json.loads(staff_file.read_text(encoding="utf-8"))
 roles = {"sales", "support", "integrations", "review", "promotions", "revokePromotions", "finance", "operations", "privacy", "suppression"}
-if shared:
-    roles |= {"terms", "custody"}
+roles |= {"terms", "custody"}
 if not isinstance(directory, list) or not 1 <= len(directory) <= 100:
     raise ValueError("Supply a staff array")
 seen = set()
@@ -33,7 +32,7 @@ identities = set()
 certificates = set()
 assigned = set()
 def valid_staff(person):
-    if not isinstance(person, dict) or set(person) - ({"privacyDomains", "financeDomains", "supportDomains", "reviewDomains"} if shared else {"privacyDomains", "financeDomains"}) != {"email", "name", "roles", "identity", "certificate"}:
+    if not isinstance(person, dict) or set(person) - {"privacyDomains", "financeDomains", "supportDomains", "reviewDomains", "monitorDomains"} != {"email", "name", "roles", "identity", "certificate"}:
         return False
     if (not isinstance(person["identity"], str) or not re.fullmatch(r"[a-z0-9_-]{3,64}", person["identity"])
             or not isinstance(person["certificate"], str) or not re.fullmatch(r"[a-f0-9]{64}", person["certificate"])
@@ -55,11 +54,12 @@ def valid_staff(person):
             return False
     elif "privacyDomains" in person:
         return False
-    for role in ("support", "review"):
+    for role in ("support", "review", "monitor"):
         field = role + "Domains"
         if field in person:
             domains = person[field]
-            if (not isinstance(person["roles"], list) or role not in person["roles"] or
+            if (not isinstance(person["roles"], list) or not set(person["roles"]).intersection(
+                    {"operations", "review"} if role == "monitor" else {role}) or
                     not isinstance(domains, list) or len(domains) > 500 or
                     any(not isinstance(x, str) or not re.fullmatch(r"[a-z0-9.-]{3,238}", x) for x in domains)
                     or len(set(domains)) != len(domains)):

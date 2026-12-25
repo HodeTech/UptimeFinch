@@ -65,10 +65,7 @@ test('production settings reject invalid subscriber boundaries before opening an
     callback: ['invalid', valid.mailKey, valid.secret, valid.subscribers.key],
   })) {
     for (const value of values)
-      assert.throws(
-        () => productionSettings({ ...valid, subscribers: { ...valid.subscribers, [name]: value } }),
-        name
-      );
+      assert.throws(() => productionSettings({ ...valid, subscribers: { ...valid.subscribers, [name]: value } }), name);
   }
   const missing = settings();
   missing.staff[1]!.roles = ['review'];
@@ -167,7 +164,11 @@ test('External monitoring stays separate from disposable transports and the held
   productionSettings({ ...pilot, monitoring });
   assert.throws(() => productionSettings({ ...pilot, monitoring: { ...monitoring, regions: {} } }));
   assert.throws(() => productionSettings({ ...pilot, monitoring: { ...monitoring, diagnostics: [] } }));
-  assert.throws(() => productionSettings({ ...pilot, profile: 'shared-cx33', operations: true, monitoring }));
+  const { mailKey, ...common } = pilot;
+  const shared = { ...common, profile: 'shared-cx33' as const, operations: true as const };
+  productionSettings(shared);
+  assert.throws(() => productionSettings({ ...shared, monitoring }));
+  assert.throws(() => productionSettings({ ...shared, mailKey }));
   process.env.UF_DISPOSABLE = '1';
   assert.throws(() => productionSettings({ ...pilot, monitoring }));
 });

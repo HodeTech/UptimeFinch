@@ -119,6 +119,13 @@ if sys.argv[1] == "verify":
         raise SystemExit("Unsupported host inventory version")
 if inventory_version == 4 and os.path.lexists(host / "Caddyfile"):
     raise ValueError("Shared proxy configuration in scoped backup")
+expected_names = set(files) | set(private)
+if sys.argv[1] == "verify":
+    expected_names.add(manifest.name)
+if any(os.path.lexists(host / name) for name in custody):
+    expected_names.update(custody)
+if {entry.name for entry in host.iterdir()} != expected_names:
+    raise ValueError("Unexpected host inventory entries")
 contents = {name: digest(host / name) for name in (*files, *private)}
 contents[database.name] = digest(database)
 if any(os.path.lexists(host / name) for name in custody):

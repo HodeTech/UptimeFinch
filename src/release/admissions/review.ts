@@ -5,6 +5,8 @@ import { randomToken } from '../../lib/crypto.ts';
 import { staffDomain } from '../accounts/enterprise.ts';
 import { accountActive, currentSession, freshActor } from '../accounts/sessions.ts';
 import { check, clean, day, minute, type Store, type Actor } from '../core.ts';
+import { poolUsage, requested, reservedUsage } from '../monitoring/capacity.ts';
+import { PROBE_MAX_DURATION_MS } from '../../domain/m1/slot.ts';
 import { policyFor } from '../monitoring/sources-policy.ts';
 import { registerPool } from '../operations/terms.ts';
 import { application, notify, type Application } from './entry.ts';
@@ -90,7 +92,7 @@ function evidenceInput(store: Store, a: Application, d: Candidate) {
         result &&
           hits?.length === 1 &&
           result.marker === policy.marker &&
-          result.durationMs <= 5000 &&
+          result.durationMs <= PROBE_MAX_DURATION_MS &&
           result.durationMs >= 0 &&
           result.bytes >= 0 &&
           result.bytes <= 65536,
@@ -145,12 +147,12 @@ function capacity(store: Store, a: Application, d: Candidate, organization: stri
       );
     }
   }
-  const components = [d, ...others.map((x) => JSON.parse(x.candidate) as Candidate)].flatMap(
-    (x) => x.manifest.components
-  );
+  const live = poolUsage(store, 'org/' + store.hash('organization', organization), store.now);
+  const reserved = reservedUsage(store, organization, a.id);
+  const wanted = requested(d);
   check(
-    components.filter((x) => x.source.kind === 'probe').length <= cap.checks &&
-      components.filter((x) => x.source.kind === 'traffic').length <= cap.series,
+    live.checks + reserved.checks + wanted.checks <= cap.checks &&
+      live.series + reserved.series + wanted.series <= cap.series,
     409
   );
 }

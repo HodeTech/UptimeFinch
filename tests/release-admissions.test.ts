@@ -630,3 +630,22 @@ test('Guided HTTP and traffic requests follow service keys through review, editi
   assert.ok((await (await user.get('/applications?id=' + id)).text()).includes(url0));
   validateAdmissions(env.store.db.raw, env.store.config.secret);
 });
+
+test('Changing the primary language without script keeps the previous translation in the preview', async (t) => {
+  const { raw, data, wizard } = await fixture(release(t, true));
+  const page = await raw({
+    ...data(),
+    ...wizard,
+    action: 'preview',
+    rows: '1',
+    primary: 'tr',
+    previousPrimary: 'en',
+    show_tr: 'on',
+    tr0: 'Ödeme',
+    en0: 'Payments',
+  });
+  assert.equal(page.status, 200);
+  const draft = JSON.parse(hidden(await page.text(), 'candidate'));
+  assert.deepEqual(draft.manifest.components[0].labels, { en: 'Payments', tr: 'Ödeme' });
+  assert.deepEqual(draft.audience.languages, ['en', 'tr']);
+});

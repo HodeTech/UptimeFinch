@@ -209,7 +209,14 @@ export function observations(store: Store): Hono {
       charge(store, principal, store.now > observedCutoff(event.startAt));
       const state = store.db.transaction(() => {
         const grant = authenticate(store, c);
-        if (grant !== principal) denied();
+        if (
+          grant.page !== principal?.page ||
+          grant.binding !== principal.binding ||
+          grant.producer !== principal.producer ||
+          grant.certificate !== principal.certificate ||
+          grant.digest !== principal.digest
+        )
+          denied();
         if (event.id !== c.req.header('idempotency-key')) throw new AppError(422, 'invalid', 'Invalid key');
         const result = commit(store, grant, event);
         audit(store, grant, 'observation_' + result);
@@ -218,8 +225,9 @@ export function observations(store: Store): Hono {
       if (state === 'stored' && event.kind === 'probe' && event.result === 'pass') {
         const until = Number(c.req.header('x-uf-certificate-until'));
         if (Number.isSafeInteger(until) && until > event.observedAt && until < event.observedAt + 10 * 366 * 86400000) {
-          const row = registrations(store, principal.page, principal.binding, event.startAt)
-            .find((r) => r.source.series === event.series);
+          const row = registrations(store, principal.page, principal.binding, event.startAt).find(
+            (r) => r.source.series === event.series
+          );
           if (row?.source.kind === 'probe' && row.source.url.startsWith('https:'))
             certificate(store, row.revision, event.region, event.startAt, until);
         }

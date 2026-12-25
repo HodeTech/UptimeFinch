@@ -313,6 +313,12 @@ interface Dashboard {
 }
 function diagnosticLabel(tr: Translate, result: string | null) {
   if (result === 'matched') return tr('Match', 'Eşleşti');
+  if (result === 'dns') return tr('DNS lookup failed', 'DNS sorgusu başarısız');
+  if (result === 'tls') return tr('TLS handshake or certificate failed', 'TLS bağlantısı veya sertifika doğrulanamadı');
+  if (result === 'connect') return tr('Connection failed', 'Bağlantı kurulamadı');
+  if (result === 'response') return tr('Unexpected response', 'Beklenmeyen yanıt');
+  if (result === 'timeout') return tr('Timed out', 'Zaman aşımı');
+  if (result === 'runner') return tr('Check could not run', 'Kontrol çalıştırılamadı');
   if (result === 'limits') return tr('Limit exceeded', 'Sınır aşıldı');
   if (result === 'mismatch') return tr('Marker mismatch', 'İşaret uyuşmuyor');
   return tr('Unavailable', 'Kullanılamıyor');

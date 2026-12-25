@@ -2,7 +2,7 @@
 Description=UptimeFinch recovery checkpoint twice per hour
 
 [Timer]
-OnCalendar=*-*-* *:00,30:00
+OnCalendar=*-*-* *:00,30:00 UTC
 AccuracySec=10s
 RandomizedDelaySec=45
 Persistent=true

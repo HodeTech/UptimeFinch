@@ -1,7 +1,18 @@
 // This bundle never imports the writer, account, tenant, or delivery stores.
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { closeSync, lstatSync, openSync } from 'node:fs';
+import {
+  closeSync,
+  lstatSync,
+  openSync,
+  fstatSync,
+  fchmodSync,
+  constants,
+  mkdtempSync,
+  linkSync,
+  rmSync,
+} from 'node:fs';
+import { dirname, join } from 'node:path';
 import { canonicalizeHostname } from '../domain/domains.ts';
 import { parseStrictJson } from '../lib/strict-json.ts';
 
@@ -53,10 +64,10 @@ function plain(text: string) {
   return (
     typeof text === 'string' &&
     text.length > 0 &&
-    text.length <= 600 &&
+    Array.from(text).length <= 600 &&
     text.trim() === text &&
     text === text.normalize('NFC') &&
-    !/[<>@\p{Cc}\p{Cf}\p{Cs}]|:\/\/|www\./iu.test(text)
+    !/[<>@\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]|:\/\/|www\./iu.test(text)
   );
 }
 export function inspect(policy: Authority, raw: string) {
@@ -99,41 +110,70 @@ function verified(policy: Authority, copy: Signed) {
   return row;
 }
 function connect(file: string, readOnly: boolean) {
-  requireValid(lstatSync(file).isFile());
-  const db = new DatabaseSync(file, { readOnly });
-  db.exec('PRAGMA trusted_schema=OFF; PRAGMA busy_timeout=500');
-  return db;
-}
-// One origin, one generation, one current message. Audit metadata survives retirement.
-export function initialize(file: string, policy: Authority, rebuild = false) {
-  if (rebuild) witness(policy);
-  closeSync(openSync(file, 'wx', 0o640));
-  const db = connect(file, false);
+  const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
-    if (!rebuild) {
-      closeSync(openSync(policy.witness, 'wx', 0o640));
-      const record = connect(policy.witness, false);
-      try {
-        record.exec(
-          'PRAGMA journal_mode=DELETE; CREATE TABLE receipt(stamp TEXT, revision INTEGER PRIMARY KEY, digest TEXT UNIQUE, applied INTEGER)'
-        );
-        record.prepare('INSERT INTO receipt VALUES(?,0,?,0)').run(policy.stamp, '0'.repeat(64));
-      } finally {
-        record.close();
-      }
+    const info = fstatSync(fd);
+    requireValid(
+      info.isFile() && info.nlink === 1 && !(info.mode & 0o7137) && (readOnly || info.uid === process.getuid?.())
+    );
+    const db = new DatabaseSync(file, { readOnly });
+    try {
+      const opened = lstatSync(file);
+      requireValid(info.dev === opened.dev && info.ino === opened.ino);
+      db.exec('PRAGMA trusted_schema=OFF; PRAGMA busy_timeout=500');
+      return db;
+    } catch (error) {
+      db.close();
+      throw error;
     }
-    db.exec(`PRAGMA journal_mode=DELETE; BEGIN IMMEDIATE;
-    CREATE TABLE origin(stamp TEXT PRIMARY KEY);
+  } finally {
+    closeSync(fd);
+  }
+}
+// Only completed databases can become visible. Publish without replacing
+// another initializer's file. The two custody directories can be on different volumes.
+function stage(file: string, setup: (db: DatabaseSync) => void) {
+  const dir = mkdtempSync(join(dirname(file), '.bulletin-'));
+  const temp = join(dir, 'state');
+  try {
+    const fd = openSync(temp, 'wx', 0o600);
+    try {
+      fchmodSync(fd, 0o640);
+    } finally {
+      closeSync(fd);
+    }
+    const db = connect(temp, false);
+    try {
+      db.exec('PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; BEGIN IMMEDIATE');
+      setup(db);
+      db.exec('COMMIT');
+    } finally {
+      db.close();
+    }
+    linkSync(temp, file);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+export function initialize(file: string, policy: Authority, rebuild = false) {
+  requireValid(!lstatSync(file, { throwIfNoEntry: false }));
+  if (rebuild) witness(policy, undefined, true);
+  else
+    stage(policy.witness, (record) => {
+      record.exec(
+        'CREATE TABLE receipt(stamp TEXT, revision INTEGER PRIMARY KEY, digest TEXT UNIQUE, applied INTEGER)'
+      );
+      record.prepare('INSERT INTO receipt VALUES(?,0,?,0)').run(policy.stamp, '0'.repeat(64));
+    });
+  stage(file, (db) => {
+    db.exec(`CREATE TABLE origin(stamp TEXT PRIMARY KEY);
     CREATE TABLE current(id INTEGER PRIMARY KEY CHECK(id=1),raw TEXT,publisher BLOB,reviewer BLOB);
     CREATE TABLE audit(revision INTEGER PRIMARY KEY,digest TEXT UNIQUE,action TEXT,updated INTEGER,applied INTEGER);`);
     db.prepare('INSERT INTO origin VALUES(?)').run(policy.stamp);
-    db.exec('COMMIT');
-  } finally {
-    db.close();
-  }
+  });
 }
-function witness(policy: Authority, revision?: number) {
-  const receipt = connect(policy.witness, true);
+function witness(policy: Authority, revision?: number, recover = false) {
+  const receipt = connect(policy.witness, !recover);
   try {
     const record =
       revision === undefined
@@ -166,7 +206,29 @@ function advance(policy: Authority, row: Update, hash: string, now: number) {
     db.close();
   }
 }
-function head(db: DatabaseSync, policy: Authority) {
+function checkHistory(db: DatabaseSync, policy: Authority, revision: number, recover: boolean) {
+  const receipt = connect(policy.witness, !recover);
+  try {
+    const prior = receipt
+      .prepare('SELECT revision,digest,applied FROM receipt WHERE stamp=? AND revision>0 ORDER BY revision')
+      .iterate(policy.stamp);
+    let n = 0;
+    for (const row of db.prepare('SELECT revision,digest,applied FROM audit ORDER BY revision').iterate()) {
+      const record = prior.next().value;
+      requireValid(
+        row.revision === ++n &&
+          record &&
+          row.revision === record.revision &&
+          row.digest === record.digest &&
+          row.applied === record.applied
+      );
+    }
+    requireValid(n === revision);
+  } finally {
+    receipt.close();
+  }
+}
+function head(db: DatabaseSync, policy: Authority, recover = false) {
   requireValid(db.prepare('SELECT stamp FROM origin').get()?.stamp === policy.stamp);
   const last = db.prepare('SELECT * FROM audit ORDER BY revision DESC LIMIT 1').get();
   const copy = db.prepare('SELECT * FROM current WHERE id=1').get() as unknown as Signed | undefined;
@@ -177,6 +239,7 @@ function head(db: DatabaseSync, policy: Authority) {
   requireValid(copy && digest(copy.raw) === last.digest);
   const row = verified(policy, copy);
   requireValid(row.revision === last.revision && row.updated === last.updated && row.action === last.action);
+  checkHistory(db, policy, row.revision, recover);
   return { row, hash: digest(copy.raw) };
 }
 export function apply(file: string, policy: Authority, copy: Signed, clock = Date.now, replay = false) {
@@ -185,22 +248,22 @@ export function apply(file: string, policy: Authority, copy: Signed, clock = Dat
   const db = connect(file, false);
   try {
     db.exec('PRAGMA synchronous=FULL; BEGIN IMMEDIATE');
-    const prior = head(db, policy);
+    const prior = head(db, policy, true);
     const now = clock();
-    const floor = witness(policy);
+    const floor = witness(policy, undefined, true);
     const record = replay ? witness(policy, row.revision) : floor;
     const committed = record.revision === row.revision && record.digest === hash;
     if (replay) requireValid(committed);
     if (prior?.hash === hash) {
       requireValid(committed);
-      return { revision: row.revision, hash, repeated: true };
+      return { revision: row.revision, hash, repeated: true, caughtUp: row.revision === floor.revision };
     }
     requireValid(row.previous === (prior?.hash ?? '0'.repeat(64)) && row.revision === (prior?.row.revision ?? 0) + 1);
     requireValid(row.updated >= (prior?.row.updated ?? 0) && row.updated <= now && (committed || now < row.next));
     const active = prior && (prior.row.action === 'publish' || prior.row.action === 'correct');
     if (row.action === 'publish') requireValid(!active || prior.row.expires <= row.updated);
     else if (row.action === 'withdraw') requireValid(prior && prior.row.action !== 'withdraw');
-    else requireValid(active);
+    else requireValid(active && (committed || prior.row.expires > now));
     db.prepare('INSERT INTO audit VALUES(?,?,?,?,?)').run(
       row.revision,
       hash,

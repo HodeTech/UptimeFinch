@@ -1,3 +1,4 @@
+import { poolUsage, reservedUsage } from '../monitoring/capacity.ts';
 import { carryRequests, preference } from '../monitoring/requests.ts';
 import type { Candidate } from '../admissions/proposal.ts';
 import type { Context, Hono } from 'hono';
@@ -39,6 +40,7 @@ interface Ready {
   plan: Plan;
   until: number;
   pool: string;
+  organization: string;
 }
 
 function ready(store: Store, owner: string, id: string) {
@@ -74,6 +76,10 @@ function bind(store: Store, item: Ready, user: Actor) {
   check(settings.plan === item.plan && host.endsWith('.' + domain), 409);
   checkProbeHost(store, id, host);
   checkCapacity(store, domain);
+  const live = poolUsage(store, item.pool, store.now);
+  const reserved = reservedUsage(store, item.organization);
+  const cap = PLANS[item.plan];
+  check(live.checks + reserved.checks <= cap.checks && live.series + reserved.series <= cap.series, 409);
   check(!db.get('SELECT 1 FROM pages WHERE id=? OR host=?', [id, host]), 409);
   const now = store.now;
   db.run(
@@ -112,7 +118,8 @@ function bind(store: Store, item: Ready, user: Actor) {
         x.key === key &&
         x.source.targetRevision === source.targetRevision
     );
-    if (source.kind === 'probe' && !policy) continue;
+    if (source.kind === 'probe')
+      check(policy && policy.expires > now && policy.source.kind === 'probe' && policy.source.url === source.url, 409);
     pending.push({ key, preference: preference(source, policy?.marker ?? '') });
   }
   if (record.owner === user.id) carryRequests(store, id, user.id, pending);

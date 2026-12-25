@@ -6,7 +6,9 @@ import { icon } from './icons.mjs';
 
 import { monitoringQuestions, monitoringLimits } from './monitoring.mjs';
 
-const trial = (t, application) => application
+function trial(t,application,shared){
+ if(shared)return t(`Applications are paused. The ${trialDays}-day trial is unavailable until applications reopen.`,`Başvurular duraklatıldı. ${trialDays} günlük deneme başvurular yeniden açıldığında kullanılabilir.`);
+ return application
   ? t(
     `One ${trialDays}-day trial per customer and platform. It starts when the approved private workspace is ready. No automatic charge.`,
     `Her müşteri ve platform için tek seferlik ${trialDays} günlük deneme. Süre, onaylanan özel çalışma alanı hazır olduğunda başlar. Otomatik ödeme alınmaz.`
@@ -15,6 +17,7 @@ const trial = (t, application) => application
     `One ${trialDays}-day trial per customer and platform. Two reviewers confirm setup before the trial starts. No automatic charge.`,
     `Her müşteri ve platform için tek seferlik ${trialDays} günlük deneme. Süre iki yetkilinin onayından sonra başlar. Otomatik ödeme alınmaz.`
   );
+}
 const details = (t, {shared,signup}) => [
   [
     t('What can we publish?', 'Neler yayımlayabiliriz?'),
@@ -37,7 +40,7 @@ const details = (t, {shared,signup}) => [
       shared ? 'Başvurular duraklatıldı. Güncel durum için erişim ve destek sayfasına bakın.' : signup ? 'Paketinizi seçin, iş e-postanızı doğrulayın, doğrulayıcıyı kurun ve başvurun.' : 'İş adresiniz ve ürününüz için davet isteyin. E-postanızı ve doğrulayıcınızı onaylayın. Formu doldurun veya JSON yükleyin. İstenen DNS kayıtlarını yayında tutun.'
     ),
   ],
-  [t('How does the trial work?', 'Deneme nasıl işler?'), trial(t, signup || shared)],
+  [t('How does the trial work?', 'Deneme nasıl işler?'), trial(t,signup,shared)],
   [
     t('What is outside the pilot?', 'Pilot kapsamı dışında neler var?'),
     t(
@@ -120,7 +123,7 @@ function pricing(t, urls) {
   const links = `<div class="quick-links"><a href="#compare">${t('Compare plans','Paketleri karşılaştır')}</a>${urls.shared ? '' : `<a class="js" href="#finder">${t('Find my plan','Paketimi bul')}</a>`}</div>`;
   const lead = urls.shared ? t("Applications and purchases are paused. Monthly estimates per platform in USD before tax.", "Başvuru ve satın alma duraklatıldı. Platform başına tahmini aylık fiyatlar ABD doları cinsindendir. Vergiler hariçtir.") : t(`${urls.signup ? "Trial application." : "Invite-only access."} Try any plan for ${trialDays} days after approval. Estimated monthly prices per platform domain in USD, before tax.`,`${urls.signup ? "Deneme başvurusu." : "Davetle katılım."} Her pakette onaydan sonra ${trialDays} gün ücretsiz deneme. Tahmini aylık fiyatlar platform alan adı başına ABD doları cinsindendir. Vergiler hariçtir.`);
   return `<main id="main" class="pilot-pricing">${intro(t('Plans &amp; <em>pricing.</em>', 'Paketler ve <em>fiyatlar.</em>'), lead,links)}
-    <div class="wrap inset"><div class="tiers">${cards.join('')}</div>${pilotTools(t,urls,trial(t, urls.signup || urls.shared))}</div>
+    <div class="wrap inset"><div class="tiers">${cards.join('')}</div>${pilotTools(t,urls,trial(t,urls.signup,urls.shared))}</div>
     ${closing(t, urls, false)}</main>`;
 }
 function benefits(t) {

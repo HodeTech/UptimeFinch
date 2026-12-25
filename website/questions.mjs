@@ -3,10 +3,9 @@ import { trialDays } from './offers.mjs';
 import { icon } from './icons.mjs';
 import { intro, closing } from './pages.mjs';
 
-function accessAnswer(t, local, release) {
+function accessAnswer(t, local) {
   if (local) return t('Choose a plan on the pricing page and use a fictional .test address to create your account. Existing users can sign in from the top of the page.', 'Fiyatlar sayfasında bir paket seçin ve .test uzantılı örnek bir e-posta adresiyle hesap oluşturun. Hesabınız varsa sayfanın üstünden giriş yapabilirsiniz.');
-  if (!release) return t('Explore setup from the pricing page.', 'Fiyatlar sayfasından kurulum adımlarını inceleyin.');
-  return t('Choose a plan and verify your email in the Management Portal. Set up your authenticator, then follow the setup guide.', 'Paketinizi seçin ve Yönetim Panelinde e-postanızı doğrulayın. Kimlik doğrulayıcıyı kurduktan sonra sihirbazı izleyin.');
+  return t('Explore setup from the pricing page.', 'Fiyatlar sayfasından kurulum adımlarını inceleyin.');
 }
 
 export function publishingQuestions(t) {
@@ -33,7 +32,7 @@ function questions(t, local, release) {
   return [
     [t('Getting started', 'Başlangıç'), [
       ['access', t('How do I get access?', 'Nasıl erişim alabilirim?'),
-        accessAnswer(t, local, release)],
+        accessAnswer(t, local)],
       ['languages',t('Which languages can visitors use?', 'Ziyaretçiler hangi dilleri kullanabilir?'),t('Every plan includes English, Turkish, German, French and Spanish. Select the ones you need and enter an update in each selected language.', 'Her pakette Türkçe, İngilizce, Almanca, Fransızca ve İspanyolca bulunur. İhtiyacınız olan dilleri seçin ve duyurunuzu her dilde yazın.')],
       ['domain', t('Can I use my own domain?', 'Kendi alan adımı kullanabilir miyim?'),
         local ? t('Use a fictional domain such as example.test. The local preview does not change your DNS or publish on the internet.', 'example.test gibi örnek bir alan adı kullanın. Yerel önizleme DNS ayarlarınızı değiştirmez ve internette yayın yapmaz.') :

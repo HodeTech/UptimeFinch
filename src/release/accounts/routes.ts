@@ -165,7 +165,7 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
                   c,
                   '/account',
                   hidden('key', key.id) +
-                    new Date(key.created).toISOString() +
+                    date(key.created) +
                     confirmAction(c, tr('Remove passkey', 'Geçiş anahtarını kaldır'), 'remove', true),
                   actor
                 )

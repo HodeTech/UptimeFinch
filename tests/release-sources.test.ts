@@ -765,11 +765,12 @@ test('Successful activation clears only the matching private request', async (t)
   const preview = await owner.post('/sources', hidden(await read(), 'preview'));
   assert.equal(preview.status, 200);
   assert.equal((await owner.post('/sources', hidden(await preview.text(), 'submit'))).status, 303);
+  assert.equal((await owner.post('/sources',{...hidden(await read(),'request',keys[1]!),kind0:'check',url0:'https://api.example.com/check'})).status,303);
   assert.equal(sourceWork(store), 'passed');
   await approve(d);
   advance(2 * minute);
   assert.equal(sourceWork(store), 'active');
-  assert.equal(store.db.get('SELECT 1 FROM monitor_request WHERE payload IS NOT NULL'), undefined);
+  assert.deepEqual(store.db.all<{key:string}>('SELECT key FROM monitor_request WHERE payload IS NOT NULL').map(r=>r.key),[keys[1]]);
   assert.match(await read(), /Waiting for data/u);
 });
 
@@ -787,4 +788,14 @@ test('Connection requests respect remaining plan capacity without double-countin
   assert.equal((await request(2)).status, 303);
   assert.equal((await request(3)).status, 422);
   assert.equal((await request(0)).status, 303);
+});
+test('pending monitoring additions share platform capacity across pages',async t=>{
+ const {owner,store,keys,register}=await rehearsal(t);
+ register(probe('one'));
+ register(probe('two'),{key:keys[1]});
+ const other=seedMonitor(store,owner.principal,{page:'q',plan:'launch'});
+ const request=async(id:string,key:string)=>owner.post('/sources',{...hidden(await(await owner.get('/sources?id='+id)).text(),'request',key),kind0:'check',url0:'https://api.example.com/'+id});
+ assert.equal((await request('q',other.keys[0]!)).status,303);
+ assert.equal((await request('p',keys[2]!)).status,422);
+ assert.equal((await request('p',keys[0]!)).status,303);
 });

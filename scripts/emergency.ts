@@ -1,11 +1,16 @@
 import { createServer } from 'node:http';
-import { chmodSync, lstatSync, readFileSync } from 'node:fs';
+import { chmodSync, openSync, closeSync, fstatSync, constants, readFileSync } from 'node:fs';
 import { apply, authority, initialize, inspect, render } from '../src/continuity/bulletin.ts';
 
 function bytes(file: string) {
-  const info = lstatSync(file);
-  if (!info.isFile() || info.size > 8192) throw new Error('Invalid input');
-  return readFileSync(file);
+  const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const info = fstatSync(fd);
+    if (!info.isFile() || info.size > 8192 || info.nlink !== 1 || info.mode & 0o022) throw new Error('Invalid input');
+    return readFileSync(fd);
+  } finally {
+    closeSync(fd);
+  }
 }
 function text(file: string) {
   return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes(file));
@@ -18,17 +23,15 @@ try {
   else if (action === 'rebuild' && !extra) initialize(file, policy, true);
   else if (action === 'inspect' && !extra) console.log(JSON.stringify(inspect(policy, text(file)), null, 2));
   else if ((action === 'apply' || action === 'replay') && extra && publisher && reviewer) {
-    console.log(
-      JSON.stringify(
-        apply(
-          file,
-          policy,
-          { raw: text(extra), publisher: bytes(publisher), reviewer: bytes(reviewer) },
-          Date.now,
-          action === 'replay'
-        )
-      )
+    const result = apply(
+      file,
+      policy,
+      { raw: text(extra), publisher: bytes(publisher), reviewer: bytes(reviewer) },
+      Date.now,
+      action === 'replay'
     );
+    console.log(JSON.stringify(result));
+    if (!result.caughtUp) process.exitCode = 2;
   } else if (action === 'serve' && extra?.startsWith('/') && !publisher) {
     // Private socket behind the independently controlled HTTPS origin. No publication endpoint.
     const server = createServer((req, res) => {
@@ -49,8 +52,27 @@ try {
     });
     server.requestTimeout = 5000;
     server.maxConnections = 64;
-    server.listen(extra, () => chmodSync(extra, 0o660));
-    process.on('SIGTERM', () => server.close());
+    process.umask(0o177);
+    server.headersTimeout = 5000;
+    const stop = () => {
+      server.close();
+      server.closeAllConnections();
+    };
+    const failed = () => {
+      console.error('Emergency socket unavailable');
+      process.exitCode = 1;
+      stop();
+    };
+    server.on('error', failed);
+    server.listen(extra, () => {
+      try {
+        chmodSync(extra, 0o660);
+      } catch {
+        failed();
+      }
+    });
+    process.once('SIGTERM', stop);
+    process.once('SIGINT', stop);
   } else throw new Error();
 } catch {
   console.error('Emergency operation refused. Check authority, origin, revision, expiry and both approvals.');

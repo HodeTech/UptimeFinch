@@ -54,6 +54,7 @@ export function healthCheck(target: TargetPolicy, address: string) {
   const started = performance.now();
   const secure = u.protocol === 'https:';
   return new Promise<{ result: ReturnType<typeof classify>; durationMs: number; until?: number }>((resolve) => {
+    let negotiating = false;
     let closed = false;
     let until: number | undefined;
     let request: ReturnType<typeof http.request> | undefined;
@@ -86,7 +87,7 @@ export function healthCheck(target: TargetPolicy, address: string) {
             headers: { Host: u.hostname, Accept: 'application/json, text/plain', 'Accept-Encoding': 'identity' },
           },
           (res) => {
-            res.once('error', () => finish('connect'));
+            res.once('error', () => finish('response'));
             if (res.statusCode !== 200) return finish('response');
             const parts: Buffer[] = [];
             let bytes = 0;
@@ -102,15 +103,22 @@ export function healthCheck(target: TargetPolicy, address: string) {
           }
         );
         request.once('socket', (socket) => {
-          if (socket instanceof TLSSocket)
+          if (socket instanceof TLSSocket) {
+            socket.once('connect', () => {
+              negotiating = true;
+            });
             socket.once('secureConnect', () => {
+              negotiating = false;
               until = Date.parse(socket.getPeerCertificate().valid_to);
               if (!socket.authorized || !Number.isSafeInteger(until) || until <= Date.now()) finish('tls');
             });
+          }
         });
         request.once('error', (error: NodeJS.ErrnoException) => {
           const code = error.code ?? '';
-          finish(secure && /TLS|CERT|SSL|ISSUER|SELF_SIGNED|VERIFY/u.test(code) ? 'tls' : 'connect');
+          finish(
+            secure && (negotiating || /TLS|CERT|SSL|ISSUER|SELF_SIGNED|VERIFY|EPROTO/u.test(code)) ? 'tls' : 'connect'
+          );
         });
         request.end();
       })

@@ -325,15 +325,20 @@ export function help(c: Context, store: Store) {
   const menu = `<nav aria-label="${topics}">${navigation}</nav>`;
   const aside = `<aside>${search}${clear}${navigation ? `<details><summary>${topics} · ${matches.length}</summary>${menu}</details>${menu}` : ''}</aside>`;
   const next = matches[Math.max(0, current) + 1];
-  const destination = article?.[0] === 'monitoring' && user.monitored && (user.operations || user.scope)
-    ? '/sources'
-    : article && guide?.links.get(article[0]);
+  const destination =
+    article?.[0] === 'monitoring' && user.monitored && (user.operations || user.scope)
+      ? '/sources'
+      : article && guide?.links.get(article[0]);
   const supportPath = guide?.links.get('support');
   const helpPath = supportPath ?? '/applications';
-  const helpLabel = supportPath ? tr('View support cases', 'Destek taleplerini aç') : tr('View applications', 'Başvuruları aç');
-  const support = guide
-    ? link(c, helpPath, helpLabel, destination === helpPath)
-    : `<a href="https://uptimefinch.com/${tr('contact', 'iletisim')}.html?topic=general">${tr('Contact support', 'Destek ekibine ulaşın')}</a>`;
+  const helpLabel = supportPath
+    ? tr('View support cases', 'Destek taleplerini aç')
+    : tr('View applications', 'Başvuruları aç');
+  const support =
+    link(c, helpPath, helpLabel, destination === helpPath) +
+    (supportPath
+      ? ''
+      : ` <a href="https://uptimefinch.com/${tr('contact', 'iletisim')}.html?topic=general">${tr('Contact support', 'Destek ekibine ulaşın')}</a>`);
   const steps = article
     ? `<section class="chapter"><div class="eyebrow">${tr('Guide', 'Rehber')} · ${Math.max(0, current) + 1} / ${matches.length}</div>
     <h2>${article[1]}</h2><p>${article[2]}</p><div class="tip"><strong>${tr('Good to know', 'İpucu')}</strong><p>${article[3]}</p></div>
@@ -341,7 +346,7 @@ export function help(c: Context, store: Store) {
     ${next ? `<a href="${route(next[0])}">${next[1]} →</a>` : ''}</div></section>`
     : `<section><h2>${tr('No matching topics.', 'Eşleşen konu yok.')}</h2><p>${tr('Try a shorter phrase or clear the search.', 'Daha kısa bir sözcük deneyin veya aramayı temizleyin.')}</p></section>`;
   const alternate = tr('tr', 'en');
-  const localeLink = `<a hreflang="${alternate}" href="/help?lang=${alternate}${chapter ? '&amp;topic=' + chapter : ''}${q ? '&amp;q=' + esc(encodeURIComponent(q)) : ''}">${tr('Türkçe', 'English')}</a>`;
+  const localeLink = `<a hreflang="${alternate}" lang="${alternate}" href="/help?lang=${alternate}${chapter ? '&amp;topic=' + chapter : ''}${q ? '&amp;q=' + esc(encodeURIComponent(q)) : ''}">${tr('Türkçe', 'English')}</a>`;
   return c.html(
     page(
       c,

@@ -16,10 +16,11 @@ import { hidden } from './support/admissions.ts';
 const domain = 'example.com',
   host = 'status.example.com';
 const path = '/portfolio?domain=' + domain;
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, limited = false) {
   const env = release(t, true);
   const { store, signIn } = env;
   for (const member of store.config.staff) {
+    if (limited && member.roles.includes('operations')) continue;
     member.roles.push('terms');
     member.reviewDomains = [domain];
   }
@@ -501,4 +502,12 @@ test('portfolio and plan preserve deadlines and scope while owner controls stay 
   assert.match(unverified, /Check domain verification/u);
   assert.doesNotMatch(unverified, /href="\/sources\?id=/u);
   assert.equal((await other.get('/billing?domain=' + domain)).status, 403);
+});
+
+test('Operations access alone cannot read an unassigned portfolio or its detail', async (t) => {
+  const { second: ops } = await fixture(t, true);
+  const list = await ops.get('/portfolio');
+  assert.equal(list.status, 200);
+  assert.doesNotMatch(await list.text(), /example\.com/u);
+  assert.equal((await ops.get(path)).status, 403);
 });

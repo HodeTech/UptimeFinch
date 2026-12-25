@@ -30,7 +30,7 @@ async function setup(t: TestContext) {
   const { store, staff, signIn } = env;
   const { db, now } = store;
   staff[0]!.roles.push('support', 'finance');
-  staff[0]!.financeDomains=[domain];
+  staff[0]!.financeDomains = [domain];
   for (const s of staff) s.supportDomains = [domain];
   const customer = await signIn('management', inquiry.email);
   const other = await signIn('management', 'other@one.test');
@@ -99,7 +99,9 @@ test('Support starts with the form, then lists the author’s subjects and actio
   assert.match(start, /id="new-case"/u);
   assert.doesNotMatch(start, /class="case-filters"/u);
   const id = await open({ subject: 'Service <issue>' });
-  const queue = await (await customer.get('/support?domain=%20EXAMPLE.ORG&reference=' + id.slice(0, 10) + '%20&lang=tr')).text();
+  const queue = await (
+    await customer.get('/support?domain=%20EXAMPLE.ORG&reference=' + id.slice(0, 10) + '%20&lang=tr')
+  ).text();
   assert.match(queue, /Service &lt;issue&gt;/u);
   assert.match(queue, /Filtreleri temizle/u);
   assert.match(queue, /href="#new-case"/u);
@@ -379,6 +381,7 @@ test('Bilingual guide distinguishes applicants, platform owners and private page
   const applicant = await signIn('management', 'customer@one.test');
   const read = async (user: typeof customer, q: string) => (await user.get('/help?' + q)).text();
   const before = await read(applicant, 'lang=en&topic=apply');
+  assert.match(before, /contact\.html\?topic=general/u);
   assert.match(before, /href="\/applications\?lang=en">View applications/u);
   const guide = await read(customer, 'lang=tr&topic=people');
   assert.match(guide, /href="\/support\?lang=tr">Destek taleplerini aç/u);

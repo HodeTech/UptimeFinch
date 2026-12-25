@@ -14,10 +14,10 @@ function screen(c: Context, store: Store, user: Actor, notice = '', draft?: URLS
   const tr = t(c);
   const title = user.portal === 'admin' ? tr('Access reviews', 'Erişim onayları') : tr('Team access', 'Ekip erişimi');
   const content = render(c, store, user, draft);
-  const alternate = content.includes('id="team-invite"')
+  const alternate = c.get('teamInvite')
     ? `<button type="submit" form="team-invite" hidden disabled></button>
       <button class="secondary" type="submit" form="team-invite" name="action" value="scope"
-        formaction="/team?lang=${tr('tr', 'en')}" formnovalidate>${tr('Türkçe', 'English')}</button>`
+        lang="${tr('tr', 'en')}" formaction="/team?lang=${tr('tr', 'en')}" formnovalidate>${tr('Türkçe', 'English')}</button>`
     : undefined;
   return page(
     c,

@@ -442,9 +442,7 @@ function reportSections(
   others: string,
   report: (n: Notice) => string
 ) {
-  const upcoming = s.items
-    .filter((n) => upcomingWindow(n, now))
-    .sort((a, b) => a.story!.begins! - b.story!.begins!);
+  const upcoming = s.items.filter((n) => upcomingWindow(n, now)).sort((a, b) => a.story!.begins! - b.story!.begins!);
   const planned = upcoming.length
     ? `<section aria-labelledby="planned"><h2 class="heading" id="planned">${plannedLabel[l]}</h2>${upcoming.map(report).join('')}</section>`
     : '';
@@ -605,7 +603,12 @@ function budget(rate: number, burst: number, capacity: number) {
   };
 }
 type Rendered = { html: string; tag: string; refresh: number; rendered: number; reusable: boolean };
-type Projection = { stamp: string; snapshot: Snapshot; views: Map<string, Rendered>; remember: (key: string, view: Rendered) => void };
+type Projection = {
+  stamp: string;
+  snapshot: Snapshot;
+  views: Map<string, Rendered>;
+  remember: (key: string, view: Rendered) => void;
+};
 function orderedNotice(s: Snapshot, n: Notice, i: number) {
   return n && Number.isSafeInteger(n.id) && n.id > 0 && (i === 0 || n.id < s.items[i - 1]!.id);
 }
@@ -805,7 +808,7 @@ function htmlError(c: Context, l: Language, status: 400 | 403 | 404 | 429 | 503)
     c.header('X-Status-State', 'unknown');
   }
   c.header('Content-Language', l);
-  const help = 'https://uptimefinch.com/' + (l === 'tr' ? 'tr.html' : '');
+  const help = 'https://uptimefinch.com/' + (l === 'tr' ? 'iletisim.html' : 'contact.html');
   return c.html(
     `<!doctype html><html lang="${l}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>UptimeFinch · ${label}</title><style>body{--accent:#1b5948}main{padding-top:12vh}h1{margin:1.2rem 0}${readerCss}</style></head>
     <body><main><h1>${label}</h1><nav><a href="/?lang=${l}">↻ ${words[l][0]}</a><a href="${help}" rel="help noreferrer">UptimeFinch</a></nav></main></body></html>`,
@@ -825,6 +828,7 @@ function evidenceDeadlines(s: Published, now: number, deadlines: number[]) {
     if (x.until !== undefined) deadlines.push(x.until);
     for (const r of [x.regions?.a, x.regions?.b]) if (r?.observedAt != null) deadlines.push(r.observedAt + 240000);
   }
+  for (const day of s.data.days) if (day.rates) deadlines.push(day.rates.until);
   for (const x of s.data.components) if (x.monitoringSince !== undefined) deadlines.push(x.monitoringSince);
   return display;
 }

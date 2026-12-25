@@ -229,7 +229,12 @@ test('Shared maintenance offers no simulated data, collection, or ordering in ei
     const html = readFileSync(page,'utf8');
     assert.match(html, /noindex/);
     assert.match(html, /href="(?:tr.html|index.html)?#monitoring"/u);
-    if (file==='faq' || file==='sss') assertMonitoring(html);
+    if (file==='faq' || file==='sss'){
+      assertMonitoring(html);
+      const connection=html.split('id="q-connection"')[1]?.split('</details>')[0];
+      assert.match(connection??'',/Live checks and new applications are paused|Canlı kontroller ve yeni başvurular şu anda kapalı/u);
+      assert.doesNotMatch(html,/It starts when the approved private workspace is ready|Süre, onaylanan özel çalışma alanı hazır olduğunda/u);
+    }
     if (['index','tr','pricing','fiyatlar','faq','sss'].includes(file))
       assert.match(html, /Live checks and new applications are paused|Canlı kontroller ve yeni başvurular şu anda kapalı/u);
     assert.doesNotMatch(html, /10:40 UTC|Invite-only access|Davetle katılım|#demo|data-kind=|\/signup|<form|\.example\.|mailto:|preview\.js/i);

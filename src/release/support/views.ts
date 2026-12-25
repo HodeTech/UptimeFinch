@@ -463,7 +463,7 @@ export function detail(c: Context, store: Store, user: Actor, id: string, draft?
     `<section class="case-thread"><h2>${esc(store.open('support/subject/' + id, r.subject))}</h2>
     <small>${esc(r.domain)} · ${labels[r.category]} · <span class="case-id">${esc(id)}</span></small>
     <p><strong>${labels[r.state]}</strong> · ${labels[r.priority]} · ${replyLanguage(r.locale)}</p>
-    ${timing(c, store, r)}<small>${tr('Weekdays 09:00–17:00 UTC', 'Hafta içi 09:00–17:00 UTC')}</small>
+    ${timing(c, store, r)}<small>${tr('Pilot calendar · Weekdays 09:00–17:00 UTC', 'Pilot takvimi · Hafta içi 09:00–17:00 UTC')}</small>
     ${inquiry ? '<p>' + tr('Linked inquiry', 'Bağlı ileti') + ' · ' + esc(inquiry.contact) + '</p>' : ''}
     ${notice ? '<p>' + tr('Latest reply', 'Son yanıt') + ' · ' + stamp(notice.at) + '</p>' : ''}
     <p>${guidance[r.state]}</p><h3 id="messages">${tr('Shared history', 'Paylaşılan yazışma')} · ${r.publicVersion}</h3>` +

@@ -1,5 +1,7 @@
+import { poolUsage, reservedUsage } from './capacity.ts';
 import { preference, saveRequest } from './requests.ts';
-import { diagnosticResult } from './field.ts';
+import { PROBE_MAX_DURATION_MS } from '../../domain/m1/slot.ts';
+import { diagnosticResult, resultWindow } from './field.ts';
 import { endorse, endorsedBy } from '../operations/endorsement.ts';
 import { validateSourceMap, readSource } from '../../integrations/onboarding.ts';
 import { minuteStartOf, parseUtc } from '../../domain/time.ts';
@@ -81,15 +83,18 @@ export function insertRegistration(store: Store, r: Registration) {
   );
   startMonitoring(store, r.page, r.binding, r.from);
 }
-export function usage(store: Store, scope: Scope, at: number) {
-  const totals = store.db.get<{ checks: number; series: number }>(
-    `SELECT count(*) FILTER (WHERE json_extract(r.source,'$.kind')='probe') checks,
- count(*) FILTER (WHERE json_extract(r.source,'$.kind')='traffic') series FROM pages p JOIN page_identity i ON i.page=p.id
- JOIN source_registration r ON r.page=i.page AND r.binding=i.binding JOIN service s ON s.page=r.page AND s.publicKey=r.key
- JOIN platform_term t ON t.domain=p.domain
- WHERE t.pool=(SELECT pool FROM platform_term WHERE domain=?) AND t.retired IS NULL AND p.state='active' AND s.retiredAt IS NULL AND r.starts<=? AND (r.ends IS NULL OR r.ends>?)`,
-    [scope.r.domain, at, at]
+export function usage(store: Store, scope: Scope, at: number, editing?: string) {
+  const { domain, id } = scope.r;
+  const { pool, organization } = store.db.get<{ pool: string; organization: string | null }>(
+    'SELECT t.pool,w.organization FROM platform_term t LEFT JOIN admission_workspace w USING(domain) WHERE t.domain=?',
+    [domain]
   )!;
+  const totals = poolUsage(store, pool, at, editing ? { page: id, key: editing } : undefined);
+  if (organization) {
+    const reserved = reservedUsage(store, organization);
+    totals.checks += reserved.checks;
+    totals.series += reserved.series;
+  }
   const { checks, series } = PLANS[scope.contract.plan];
   return { ...totals, maxChecks: checks, maxSeries: series };
 }
@@ -164,10 +169,10 @@ function validateHistory(store: Store, d: Draft, policy: ReturnType<typeof polic
 export function sourceVersions(store: Store, scope: Scope) {
   return new Map(
     store.db
-      .all<{ key: string; version: number }>('SELECT key,version FROM source_version WHERE page=? AND binding=?', [
-        scope.r.id,
-        scope.binding,
-      ])
+      .all<{
+        key: string;
+        version: number;
+      }>('SELECT key,version FROM source_version WHERE page=? AND binding=?', [scope.r.id, scope.binding])
       .map((r) => [r.key, r.version])
   );
 }
@@ -238,7 +243,7 @@ function inspect(store: Store, scope: Scope, d: Draft, applying = false) {
     );
   }
   validateDraftGraph(store, d, active, existing);
-  const counts = usage(store, scope, effective);
+  const counts = usage(store, scope, effective, serviceId);
   const delta = (kind: 'probe' | 'traffic') => Number(source.kind === kind) - Number(previous?.source.kind === kind);
   const checks = delta('probe'),
     series = delta('traffic');
@@ -368,7 +373,7 @@ export function approveSource(store: Store, user: Actor, page: string, id: strin
       currentReview(store, scope, job);
       store.db.run("UPDATE source_draft SET state='approved',reviewer=?,credential=?,reviewed=? WHERE id=?", [
         user.id,
-        endorse(store,user),
+        endorse(store, user),
         store.now,
         id,
       ]);
@@ -398,7 +403,7 @@ function diagnostic(store: Store, job: SourceJob, d: Draft) {
     );
     const r = matches[0];
     if (!r || matches.length !== 1) return 'unavailable';
-    if (r.durationMs > 5000 || r.bytes > 65536 || r.durationMs < 0 || r.bytes < 0) return 'limits';
+    if (r.durationMs > PROBE_MAX_DURATION_MS || r.bytes > 65536 || r.durationMs < 0 || r.bytes < 0) return 'limits';
     if (r.marker !== job.marker) return 'mismatch';
   }
   return 'matched';
@@ -413,7 +418,7 @@ function activate(store: Store, job: SourceJob, d: Draft) {
   check(
     person?.roles.includes('review') &&
       person.monitorDomains?.includes(domain) &&
-      endorsedBy(store,job.reviewer!,person,job.credential),
+      endorsedBy(store, job.reviewer!, person, job.credential),
     403
   );
   check(
@@ -458,10 +463,14 @@ function activate(store: Store, job: SourceJob, d: Draft) {
 function queuedSource(store: Store) {
   const sql = "SELECT * FROM source_draft WHERE state='queued' ORDER BY submitted,id";
   if (store.config.monitoring?.mode !== 'external') return store.db.get<SourceJob>(sql + ' LIMIT 1');
-  return store.db.all<SourceJob>(sql + ' LIMIT 64').find((job) =>
-    store.now - job.submitted >= 90000 || job.effective <= store.now ||
-    diagnostic(store, job, parseDraft(job.candidate)) !== 'unavailable'
-  );
+  return store.db
+    .all<SourceJob>(sql + ' LIMIT 64')
+    .find(
+      (job) =>
+        store.now - job.submitted >= resultWindow ||
+        job.effective <= store.now ||
+        diagnostic(store, job, parseDraft(job.candidate)) !== 'unavailable'
+    );
 }
 
 export function sourceWork(store: Store): string {

@@ -98,7 +98,12 @@ function endpoint(value: unknown, field: string, stage: Stage, publicHttp = fals
       ? url.protocol !== 'http:' && url.protocol !== 'https:'
       : (url.protocol !== 'https:' && !(publicHttp && url.protocol === 'http:')) || !!url.port)
   ) {
-    invalid(field, 'expected a URL without credentials and with HTTPS on its default port outside local rehearsal');
+    invalid(
+      field,
+      publicHttp
+        ? 'expected an HTTP or HTTPS URL without credentials on its default port'
+        : 'expected a URL without credentials and with HTTPS on its default port outside local rehearsal'
+    );
   }
   url.hostname = host(url.hostname, field, stage);
   return url;

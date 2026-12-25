@@ -14,7 +14,7 @@ SupplementaryGroups=uf-public
 WorkingDirectory=/opt/uptimefinch/current
 ExecStart=/opt/uptimefinch/node --enable-source-maps --disable-warning=ExperimentalWarning --max-old-space-size=256 /opt/uptimefinch/current/reader.mjs
 LoadCredential=hosts.json:/etc/uptimefinch/hosts.json
-InaccessiblePaths=-/var/lib/uf-writer -/etc/uptimefinch/production.json
+InaccessiblePaths=-/var/lib/uf-customer-ledger -/var/lib/uf-writer -/etc/uptimefinch/production.json
 ReadOnlyPaths=/var/lib/uf-public
 Environment=UF_PUBLIC=/var/lib/uf-public
 RuntimeDirectory=uf-reader

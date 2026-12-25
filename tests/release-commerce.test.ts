@@ -67,11 +67,12 @@ async function setup(t: TestContext) {
     assert.equal((await finance.post('/billing', fields)).status, 409);
     return code;
   };
-  const preview = async (code: string, domain = a, user = owner) => {
-    const res = await user.post('/billing', { action: 'preview', domain, code });
+  const preview = async (code: string, domain = a, user = owner, suffix = '') => {
+    const res = await user.post('/billing' + suffix, { action: 'preview', domain, code });
     assert.equal(res.status, 200);
     const html = await res.text();
     assert.ok(!html.includes(code));
+    if (suffix) assert.match(html, /action="[^"]*billing[^"]*zone=Asia(?:%2F|\/)Tokyo/u);
     return {
       domain,
       action: 'accept',
@@ -103,9 +104,11 @@ test('independent free placement before opening, scoped preview and replay', asy
   assert.equal((await support.get(route(a))).status, 403);
   assert.equal((await owner.get(route(b))).status, 403);
   assert.equal((await other.post('/billing', { domain: b, code, action: 'preview' })).status, 422);
-  const fields = await preview(code);
+  const suffix = '?zone=Asia/Tokyo';
+  const fields = await preview(code, a, owner, suffix);
   assert.equal((await owner.post('/billing', { ...fields, stamp: 'wrong' })).status, 409);
-  const applied = await Promise.all([owner.post('/billing', fields), owner.post('/billing', fields)]);
+  const applied = await Promise.all([owner.post('/billing' + suffix, fields), owner.post('/billing' + suffix, fields)]);
+  assert.match(applied[0].headers.get('location') ?? '', /zone=Asia(?:%2F|\/)Tokyo/u);
   assert.deepEqual(
     applied.map((r) => r.status),
     [303, 303]

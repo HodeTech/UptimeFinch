@@ -10,7 +10,8 @@ import { runDelivery } from '../src/release/subscribers/worker.ts';
 import { Telemetry } from '../src/release/telemetry.ts';
 import { gauges } from '../src/release/diagnostics.ts';
 import axe from 'axe-core';
-import { accessSync, constants, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { browserPath } from './ui-browser.ts';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { publishOne } from '../src/release/publication.ts';
 import { reader, renderSnapshot, type Kind } from '../src/release/public.ts';
@@ -22,8 +23,7 @@ import { randomToken, generateTotpSecret, sha256Hex, totpCode } from '../src/lib
 import { deliver } from '../src/release/mail.ts';
 import { checkAutosave } from './check-autosave.ts';
 
-const executablePath = process.env.UPTIMEFINCH_BROWSER || '/usr/bin/google-chrome';
-accessSync(executablePath, constants.X_OK);
+const executablePath = browserPath();
 const staff = {
   email: 'alice@example.test',
   monitorDomains: ['example.com'],
@@ -74,6 +74,9 @@ try {
   const page=await context.newPage();
   page.setDefaultTimeout(4500);
   const bad: (number | string)[] = [];
+  page.on('pageerror',e=>bad.push(e.name));
+  page.on('console',m=>{if(m.type()==='error' && /Content Security Policy|failed to decode downloaded font/iu.test(m.text()))bad.push('CSP or font error');});
+  page.on('requestfailed',r=>{if(['image','font','stylesheet','script'].includes(r.resourceType()) && r.failure()?.errorText!=='net::ERR_ABORTED')bad.push(new URL(r.url()).pathname);});
   let destination = '';
   function readerClient(current: typeof page) {
     const width = current.viewportSize()?.width;
@@ -147,6 +150,7 @@ try {
   };
   const capture = async (name: string) => {
     if (process.env.UF_UI_CAPTURE !== '1') return;
+    mkdirSync('artifacts/ux-check',{recursive:true});
     const previous = page.viewportSize()!;
     for (const width of [1360, 360]) {
       await page.setViewportSize({ width, height: 900 });
@@ -258,10 +262,19 @@ try {
       if (width === 320) await accessibility();
       await page.evaluate("document.documentElement.style.fontSize = '200%'");
       await layout();
+      if(width===320)await accessibility();
     }
     for (const origin of [origins.admin,origins.management]) {
       for (const lang of ['tr','en']) {
+        if(origin===origins.management){
+          await page.goto(origin+'/signup?lang='+lang);
+          assert.equal(await page.locator('form').count(),0);
+          await accessibility();
+        }
         await page.goto(origin + '/signin?lang=' + lang);
+        for(const href of await page.locator('main a').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('href')))){
+          if(href?.startsWith(origins.site))assert.ok(files.includes(new URL(href).pathname.slice(1)));
+        }
         assert.equal(await page.locator('[data-access=held]').count(), 1);
         await enlarged();
         await accessibility();
@@ -929,7 +942,7 @@ try {
     }
   }
   assert.deepEqual(bad, []);
-  assert.ok(scans>=92,'Accessibility scan regression');
+  assert.ok(scans>=169,'Accessibility scan regression');
   console.log(scans + ' accessibility scans passed.');
   console.log('Native contact, email + authenticator, locale, guide, inbox and sign-out passed.');
 } finally {

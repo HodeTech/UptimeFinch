@@ -48,11 +48,13 @@ if (config.profile === 'shared-cx33') {
   const approved = parseStrictJson(readFileSync(dir + '/hosts.json', 'utf8'), 131072, 10);
   check(Array.isArray(approved) && approved.length === 0);
 }
-if (config.monitoring)
-  validateMonitoringSettings(
-    config,
-    parseStrictJson(readFileSync(dir + '/hosts.json', 'utf8'), 131072, 10) as string[]
-  );
+const restorePolicy = config.monitoring
+  ? {
+      monitoring: config.monitoring,
+      hosts: parseStrictJson(readFileSync(dir + '/hosts.json', 'utf8'), 131072, 10) as string[],
+    }
+  : undefined;
+if (restorePolicy) validateMonitoringSettings(config, restorePolicy.hosts);
 const key = new Store(':memory:', config);
 function companion(name: string, schema: typeof ledgerSchema, inspect: (copy: DatabaseSync) => void) {
   const path = dir + '/' + name + '.sqlite';
@@ -143,7 +145,7 @@ try {
     validateTerms(db);
   }
   validateDutyRoster(db, config);
-  validateSources(db, config.secret);
+  validateSources(db, config.secret, restorePolicy);
   validateIntake(db);
   validateEvaluation(db);
   validateCases(db);

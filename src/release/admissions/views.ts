@@ -22,7 +22,7 @@ function wrap(c: Context, user: Actor, title: string, content: string, editing =
   const translate = editing
     ? `<button hidden form="apply" name="action" value="${editing}"></button>
     <button class="secondary" type="submit" form="apply" name="action" value="${editing === 'preview' ? 'translate' : 'translateReview'}"
-    formaction="/applications?lang=${tr('tr', 'en')}" formnovalidate>${tr('Türkçe', 'English')}</button>`
+    lang="${tr('tr', 'en')}" formaction="/applications?lang=${tr('tr', 'en')}" formnovalidate>${tr('Türkçe', 'English')}</button>`
     : undefined;
   return page(
     c,
@@ -453,7 +453,11 @@ export function workspace(c: Context, store: Store, user: Actor, id: string) {
         ? link(c, '/page?id=' + id, tr('Manage page', 'Sayfayı yönet'), true)
         : link(c, '/opening?id=' + id, tr('Review public opening', 'Yayın koşullarını incele'), true)) +
       (opened && user.monitored
-        ? link(c, '/sources', tr('Review monitoring connections', 'İzleme bağlantılarını incele'))
+        ? link(
+            c,
+            '/sources?id=' + encodeURIComponent(id),
+            tr('Review monitoring connections', 'İzleme bağlantılarını incele')
+          )
         : '') +
       '</div>'
   );

@@ -47,7 +47,7 @@ const COPY = {
   tr: {
     operations: 'İzlenen hizmetler', partial: 'Kısmi aksaklık', outage: 'Büyük kesinti',
     fresh: 'Son yayın', aged: 'Güncel durum bilinmiyor', stale: 'Ölçüm verisi gecikiyor. Onaylı güncellemeler aşağıda yer alıyor.',
-    manual: 'Durum, ekibin duyurularıyla güncellenir', noEvidence: 'Henüz ölçülmedi', last: 'Son ölçüm', notices: 'Güncel duyurular',
+    manual: 'Durum, ekibin duyurularıyla güncellenir · Otomatik izleme yok', noEvidence: 'Henüz ölçülmedi', last: 'Son ölçüm', notices: 'Güncel duyurular',
     next: 'Sonraki güncelleme', overdue: 'Güncelleme gecikti', refresh: 'Durumu yenile', fallback: 'Bağımsız durum duyurusu',
     pending: 'Çeviri bekleniyor', inherited: 'Bağımlı hizmette kesinti', report: 'Bildirilen etki',
     recovery: 'Düzelme kontrolleri', region: 'Bölge', missing: 'Ölçüm bekleniyor', lowVolume: 'Yetersiz trafik',

@@ -120,6 +120,7 @@ export function editor(
       <div>${select('plan', tr('Service plan', 'Hizmet paketi'), offers, value('plan', d.plan), 'id="app-plan" aria-describedby="plan-hint"')}
       <small id="plan-hint">${tr('Changes the limits shown below. No automatic payment.', 'Aşağıdaki kullanım sınırlarını belirler. Otomatik ödeme alınmaz.')}</small></div>
     </div>
+    <noscript>${hidden('previousPrimary', primary)}</noscript>
     <details class="language-options"${locales.some((l) => l !== primary && selected(l)) ? ' open' : ''}>
       <summary>${tr('Additional languages', 'Ek diller')} <span>${tr('Optional', 'İsteğe bağlı')}</span></summary>
       <p>${tr(

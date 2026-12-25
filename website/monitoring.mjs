@@ -26,7 +26,7 @@ export function monitoringQuestions(t, urls) {
         'Bugünü veya son 7, 30 ya da 90 günü UTC üzerinden inceleyin. Erişilebilirlik, ölçülebilen sürenin kesintisiz geçen kısmıdır. Kısmi aksamalar erişilebilir sayılır. Kapsam, sürenin ne kadarının ölçüldüğünü gösterir. Bilinmeyen dakikalar geçmişte görünür ve erişilebilirlik hesabına katılmaz.')],
     ['connection', t('How can I fix a connection?', 'Bağlantıyı nasıl düzeltebilirim?'),
       t('Open Monitoring → Connections. Check the address and expected response, or the series and region. Edit the request and follow its test result. The existing source stays in place until a replacement passes review and becomes active.',
-        'İzleme → Bağlantılar bölümünü açın. Adresi ve beklenen yanıtı ya da trafik serisini ve bölgeyi kontrol edin. Talebi düzenleyip test sonucunu izleyin. Yeni bağlantı onaylanıp etkinleşene kadar mevcut kaynak korunur.')],
+        'İzleme → Bağlantılar bölümünü açın. Adresi ve beklenen yanıtı ya da trafik serisini ve bölgeyi kontrol edin. Talebi düzenleyip test sonucunu izleyin. Yeni bağlantı onaylanıp etkinleşene kadar mevcut kaynak korunur.')+' '+monitoringAccess(t,urls)],
     ['visibility', t('Which measurements can visitors see?', 'Ziyaretçiler hangi ölçümleri görebilir?'),
       t('Visitors can see service status and history. Daily percentages appear only with separate approval and enough measurements. Endpoint addresses, traffic counts and certificate details stay private.',
         'Ziyaretçiler hizmet durumunu ve geçmişi görebilir. Günlük yüzdeler yalnızca ayrıca onaylanan hizmetlerde yeterli veri varsa gösterilir. Kontrol adresleri, istek sayıları ve sertifika ayrıntıları gizli kalır.')],

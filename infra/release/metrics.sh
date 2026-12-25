@@ -22,9 +22,11 @@ printf 'uptimefinch_last_backup_seconds %s\n' "$last" >> "$tmp"
 # Only an independent restoration check may write this root-owned receipt.
 verified=0
 receipt=/etc/uptimefinch/control/verified-checkpoint
-if [[ -f $receipt && ! -L $receipt && $(stat -c '%u:%a' "$receipt") == 0:600 ]]; then
-  if read -r revision epoch extra < "$receipt" && [[ $revision == "$expected" && $epoch =~ ^[1-9][0-9]{8,9}$ && -z $extra ]] &&
-     (( epoch <= last && epoch <= $(date +%s) )); then verified=$epoch; fi
+if [[ -f $receipt && ! -L $receipt && $(stat -c '%u:%a:%h:%s' "$receipt") =~ ^0:600:1:5[12]$ &&
+      $expected =~ ^[a-f0-9]{40}$ ]] && read -r revision epoch extra < "$receipt" &&
+   [[ $revision == "$expected" && $epoch =~ ^[1-9][0-9]{8,9}$ && -z $extra &&
+      $(wc -l < "$receipt") == 1 && $(cat "$receipt") == "$revision $epoch" ]] && (( epoch <= last && epoch <= $(date +%s) )); then
+  verified=$epoch
 fi
 printf 'uptimefinch_verified_checkpoint_seconds %s\n' "$verified" >> "$tmp"
 chmod 0644 "$tmp"

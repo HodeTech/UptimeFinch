@@ -1,5 +1,6 @@
+import { reader } from '../src/release/public.ts';
 import { rotation } from '../src/release/monitoring/rotation.ts';
-import { mkdtempSync, writeFileSync, rmSync, chmodSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, rmSync, symlinkSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { totpCode } from '../src/lib/crypto.ts';
 import test from 'node:test';
@@ -9,7 +10,7 @@ import type { Channel } from '../src/collector/channel.ts';
 import { approvedEndpoint } from '../src/collector/http.ts';
 import { classify } from '../src/collector/sample.ts';
 import { type Store, day, minute } from '../src/release/core.ts';
-import { validateTargets } from '../src/release/monitoring/sources.ts';
+import { validateSources, validateTargets } from '../src/release/monitoring/sources.ts';
 import { observations } from '../src/release/monitoring/intake.ts';
 import { sourceWork } from '../src/release/monitoring/sources.ts';
 import { dailyRates, validateDisclosures } from '../src/release/monitoring/disclosure.ts';
@@ -59,6 +60,10 @@ test('Field checks need a matching assignment and keep TLS metadata private', as
   assert.equal(await check('a'), 'stored');
   assert.equal(await check('a'), 'idle');
   assert.equal(await check('b'), 'stored');
+  validateSources(store.db.raw, store.config.secret, { monitoring: settings, hosts: [] });
+  assert.throws(() =>
+    validateSources(store.db.raw, store.config.secret, { monitoring: settings, hosts: ['gateway.example.com'] })
+  );
   assert.equal(calls, 2);
   assert.equal(count('observation'), 2);
   const screen = await (await user.get('/sources?id=p&lang=tr&days=7')).text();
@@ -70,10 +75,7 @@ test('Field checks need a matching assignment and keep TLS metadata private', as
   assert.ok(!JSON.stringify(projection(store, p.page, p.binding, ['en', 'tr'], 'team')).includes(ready.url));
   assert.ok(!JSON.stringify(projection(store, p.page, p.binding, ['en', 'tr'], 'team')).includes('certificate'));
   advance(minute);
-  await assert.rejects(
-    collect({ ...p, marker: 'other' }, 'a', pin, local(store, west), sample, store.clock),
-    /403/u
-  );
+  await assert.rejects(collect({ ...p, marker: 'other' }, 'a', pin, local(store, west), sample, store.clock), /403/u);
   await assert.rejects(collect(p, 'b', pin, local(store, west), sample, store.clock), /region/u);
   store.onHold = () => true;
   await assert.rejects(check('a'), /503/u);
@@ -83,15 +85,7 @@ test('Field checks need a matching assignment and keep TLS metadata private', as
 test('Plain HTTP needs operator opt-in. The original HTTPS contract and protected targets stay strict', async (t) => {
   const { settings } = await intakeFixture(t);
   const target = settings.targets[0]!;
-  for (const address of [
-    '127.0.0.1',
-    '169.254.169.254',
-    '::1',
-    '10.0.0.1',
-    '0.0.0.0',
-    '192.168.1.2',
-    '203.0.113.3',
-  ])
+  for (const address of ['127.0.0.1', '169.254.169.254', '::1', '10.0.0.1', '0.0.0.0', '192.168.1.2', '203.0.113.3'])
     assert.throws(() => approvedEndpoint(target, address));
   for (const url of [
     'https://gateway.example.com/?id=1',
@@ -143,7 +137,7 @@ test('External source enrollment requires two matching diagnostic results. Neith
   );
   assert.equal((await user.post('/sources', { ...fields, action: 'submit' })).status, 303);
   assert.equal(sourceWork(store), 'idle');
-  const sample = async () => ({ result: 'pass' as const, durationMs: 83 });
+  const sample = async () => ({ result: 'pass' as const, durationMs: 6500 });
   advance(minute);
   assert.equal(await collect(old, 'a', pin, local(store, west), sample, store.clock), 'stored');
   assert.equal(await collect(next, 'a', pin, local(store, west), sample, store.clock), 'diagnostic');
@@ -172,6 +166,10 @@ test('An exporter counts completed requests once and excludes invalid input from
   const event = counter.close(true, store.now);
   assert.throws(() => counter.record('ok', start));
   assert.throws(() => counter.close(true, store.now));
+  const partial = new TrafficMinute(target, start);
+  partial.record('ok', start);
+  assert.ok(Object.values(partial.close(false, store.now).counts).every((n) => n === 0));
+  store.db.run('UPDATE source_registration SET ends=? WHERE revision=?', [start + minute, r.revision]);
   const send = () => exportTraffic(target, event, local(store, token), store.now);
   assert.equal(await send(), 'stored');
   assert.equal(await send(), 'duplicate');
@@ -259,10 +257,38 @@ test('Service-day approval is scoped, expires at read time and never discloses r
   assert.equal(row.rates?.success, '95.238%');
   assert.ok(!JSON.stringify(s.data.days).includes('attempts'));
   assert.ok(screened(s));
+  const dir = mkdtempSync(tmpdir() + '/uf-rates-');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(dir + '/' + s.host + '.json', JSON.stringify({ ...s, page: 'p' + '3'.repeat(32) }));
+  let now = row.rates!.until - 100;
+  const app = reader(dir, () => now, [s.host]);
+  const url = 'https://' + s.host + '/';
+  const before = await app.request(url);
+  assert.match(await before.text(), /95\.238%/u);
+  now += 100;
+  const after = await app.request(url, { headers: { 'if-none-match': before.headers.get('etag')! } });
+  assert.equal(after.status, 200);
+  assert.doesNotMatch(await after.text(), /95\.238%/u);
   const query = new URLSearchParams({ service: r.key, view: 'measured' });
   assert.match(history(s, 'en', store.now, query).body, /95\.238%/u);
   assert.match(measurements(s, 'tr', present(s, store.now), store.now), /%95,238/u);
   assert.doesNotMatch(history(s, 'en', approval.expires, query).body, /95\.238%/u);
+  const partial = structuredClone(s);
+  const dayRow = partial.data.days.find((d) => d.key === r.key)!;
+  delete dayRow.rates!.uptime;
+  dayRow.rates!.degraded = 7;
+  const translations = {
+    en: 'Insufficient data',
+    tr: 'Yetersiz veri',
+    de: 'Zu wenig Daten',
+    fr: 'Données insuffisantes',
+    es: 'Datos insuficientes',
+  };
+  for (const l of ['en', 'tr', 'de', 'fr', 'es'] as const) {
+    const body = history(partial, l, store.now, query).body;
+    assert.ok(body.includes(translations[l]), l);
+    assert.ok(body.includes('7 ' + { tr: 'dk', de: 'Min.', en: 'min', es: 'min', fr: 'min' }[l]), l);
+  }
   settings.publicDays = [{ ...approval, version: 2 }];
   assert.ok(snapshot().data.days.every((d) => !d.rates));
   settings.publicDays = [approval];
@@ -296,7 +322,7 @@ test('Credential rotation keeps the roster fixed, accepts overlap and closes on 
   const fresh = issue(scope.page, scope.binding);
   fresh.grant.certificate = west.grant.certificate;
   save([...settings.grants, fresh.grant]);
-  const rotate = rotation(settings, file);
+  const rotate = rotation(settings, file, process.getuid!());
   assert.equal(rotate(), 'rotated');
   assert.equal(rotate(), 'idle');
   assert.equal(settings.grants.length, 3);
@@ -309,10 +335,21 @@ test('Credential rotation keeps the roster fixed, accepts overlap and closes on 
   assert.throws(rotate);
   assert.equal(settings.grants.length, 0);
   save([fresh.grant]);
+  chmodSync(file, 0o650);
+  assert.throws(rotate);
   chmodSync(file, 0o644);
   assert.throws(rotate);
   assert.equal(store.config.monitoring!.grants.length, 0);
   chmodSync(file, 0o600);
+  assert.throws(rotation({ ...settings, grants: [fresh.grant] }, file, process.getuid!() + 1));
+  writeFileSync(file, Buffer.alloc(524289));
+  assert.throws(rotate);
+  rmSync(file);
+  assert.throws(rotate);
+  save([fresh.grant]);
+  const link = dir + '/link';
+  symlinkSync(file, link);
+  assert.throws(rotation({ ...settings, grants: [fresh.grant] }, link, process.getuid!()));
   assert.equal(rotate(), 'rotated');
 });
 
@@ -405,4 +442,32 @@ test('A missing region, a silent collector and an expired grant are different fr
   assert.match(await read(), /No recent data/u);
   advance(11 * minute);
   assert.match(await read(), /Authorization required/u);
+});
+
+test('An early timer retries only the authorization at the minute boundary within clock tolerance', async (t) => {
+  const { settings, west } = await intakeFixture(t);
+  const target = settings.targets[0]!;
+  let requests = 0,
+    probes = 0;
+  const check = async () => {
+    probes++;
+    return { result: 'pass' as const, durationMs: 30 };
+  };
+  const channel: Channel = {
+    producer: west.grant.producer,
+    async submit(path, body) {
+      requests++;
+      if (path === '/v1/observations') return { state: 'stored', id: (body as { id: string }).id };
+      return requests === 1 ? { now: startAt - 1, start: false } : { now: startAt, start: true, enabled: true };
+    },
+  };
+  const run = () => collect(target, 'a', pin, channel, check, () => startAt + 2000);
+  assert.equal(await run(), 'stored');
+  assert.deepEqual([requests, probes], [3, 1]);
+  channel.submit = async () => {
+    requests++;
+    return { now: startAt - 3001, start: false };
+  };
+  assert.equal(await run(), 'missed');
+  assert.deepEqual([requests, probes], [4, 1]);
 });

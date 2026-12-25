@@ -4,13 +4,19 @@ import { validateGrants } from './intake-grants.ts';
 import type { MachineGrant, MonitoringSettings } from './types.ts';
 
 function scope(g: MachineGrant) {
-  return JSON.stringify([g.page, g.binding, g.producer, g.certificate, ...g.series.toSorted()]);
+  return JSON.stringify([
+    g.page,
+    g.binding,
+    g.producer,
+    g.certificate,
+    ...g.series.toSorted((a, b) => a.localeCompare(b)),
+  ]);
 }
 
 // A root-managed, atomically replaced file may rotate bearer hashes only.
 // Keep the deployment roster immutable. Never fall back to an old credential
 // after a read failure, explicit revocation or partial file.
-export function rotation(settings: MonitoringSettings, file = '/etc/uptimefinch/monitoring/grants.json') {
+export function rotation(settings: MonitoringSettings, file = '/etc/uptimefinch/monitoring/grants.json', owner = 0) {
   if (settings.mode !== 'external' || !settings.rotateGrants) throw new Error('Rotation disabled');
   validateGrants(settings.grants);
   const allowed = new Set(settings.grants.filter((g) => g.revoked === undefined).map(scope));
@@ -25,8 +31,9 @@ export function rotation(settings: MonitoringSettings, file = '/etc/uptimefinch/
         if (
           !stat.isFile() ||
           stat.size > 524288 ||
-          (stat.mode & 0o027) !== 0 ||
-          (stat.uid !== 0 && stat.uid !== process.getuid?.())
+          (stat.mode & 0o7137) !== 0 ||
+          stat.nlink !== 1 ||
+          stat.uid !== owner
         )
           throw new Error('Invalid grant file');
         content = readFileSync(fd, 'utf8');

@@ -76,7 +76,7 @@ footer nav { justify-content: center }
 .signals { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:2rem 4%; margin-block:clamp(2rem,4vw,3.5rem) 2rem }
 .signals > div { border-top:1px solid var(--line); padding-top:1.6rem }
 .signals .icon { color:var(--pine); width:1.7rem; height:1.7rem; margin-bottom:1rem }
-.signals a { text-decoration:none }
+.signals a { text-decoration:underline; text-underline-offset:.24em; text-decoration-thickness:1px }
 .signals a:hover, .answers details:target summary { text-decoration:underline; text-underline-offset:.24em }
 .signals a span { font-size:.85em; color:var(--pine) }
 .signals p, .monitoring-methods h2+p { margin-top:.75rem; max-width:42ch; line-height:1.65 }

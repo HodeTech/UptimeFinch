@@ -142,6 +142,10 @@ function applicationIssue(c: Context, key: string, fileKey: string) {
       'Use a subdomain of your product domain, such as status.example.com.',
       'Ürününüzün alan adına bağlı bir adres girin. Örneğin status.example.com.'
     ),
+    candidate: tr(
+      'The complete application exceeds 90,000 bytes. Shorten service names or reduce translations.',
+      'Başvurunun tamamı 90.000 baytı aşıyor. Hizmet adlarını kısaltın veya çeviri sayısını azaltın.'
+    ),
     components: tr(
       'Check that at least one service remains and that the plan limit and dependencies are respected.',
       'En az bir hizmet bırakın. Paket sınırını ve hizmet bağımlılıklarını kontrol edin.'
@@ -165,10 +169,10 @@ function applicationIssue(c: Context, key: string, fileKey: string) {
 async function applicant(c: Context, store: Store) {
   const actor = account(c, store, 'management');
   check(!staffDomain(store, actor.id), 403);
-  store.limit('application', actor.id, 120, minute);
   const multi = c.req.header('content-type')?.startsWith('multipart/');
-  const f = multi ? await multipart(c) : await body(c, 160000);
+  const f = multi ? await multipart(c) : await body(c, 320 * 1024);
   const user = account(c, store, 'management', f);
+  store.limit('application', user.id, 120, minute);
   const action = field(f, 'action'),
     id = field(f, 'id');
   if (action === 'create') {
@@ -206,6 +210,14 @@ async function applicant(c: Context, store: Store) {
       }
       const current: Candidate = basis ?? JSON.parse(a.candidate);
       const rows = formRows(f, current.manifest.components.length + 1);
+      const previous = f.get('previousPrimary');
+      if (
+        previous &&
+        previous !== f.get('primary') &&
+        ['en', 'tr', 'de', 'es', 'fr'].includes(previous) &&
+        f.get('show_' + f.get('primary')) === 'on'
+      )
+        f.set('show_' + previous, 'on');
       if (action === 'add' || action === 'translate') {
         check(f.has('rows'), 400);
         exact(f, [...editorKeys(rows), 'manifest']);

@@ -257,7 +257,12 @@ function screen(c: Context, store: Store, a: Actor, draft?: URLSearchParams) {
     html += link(c, path + '?after=' + [last.state, last.proposed, last.id].join('/'), tr('Next', 'Sonraki'));
   }
   if (cursor) html += link(c, path, tr('First page', 'İlk sayfa'));
-  if (eligible.length) {
+  const stale = draft && platforms.find((p) => p.busy && p.domain === draft.get('domain'));
+  if (stale) {
+    html += `<section class="work-panel"><h2>${tr('Your unsent draft', 'Gönderilmemiş taslağınız')} · ${esc(stale.domain)}</h2>
+    <p>${tr('Review the pending change before trying again. Copy any text you want to keep.', 'Tekrar denemeden önce bekleyen değişikliği inceleyin. Saklamak istediğiniz metni kopyalayın.')}</p>
+    <label>${tr('Draft details', 'Taslak bilgileri')}<textarea readonly rows="10">${esc(['title', 'issuer', 'entry', 'certificate', 'evidence', 'report', 'attachment'].map((k) => retained(k, 16000)).join('\n'))}</textarea></label></section>`;
+  } else if (eligible.length) {
     if (!rows.length && !cursor)
       html += `<p class="work-notice">${tr('No private pages yet. Prepare the test SAML metadata and review digest before you begin.', 'Henüz özel sayfa yok. Başlamadan önce test ortamının SAML bilgilerini ve inceleme özetini hazırlayın.')}</p>`;
     html += proposal();
@@ -282,7 +287,7 @@ export function restrictedRoutes(management: Hono, admin: Hono, store: Store) {
     app.get(path, (c) => c.html(screen(c, store, user(c))));
     app.post(path, async (c) => {
       user(c);
-      const f = await body(c, 128 * 1024);
+      const f = await body(c, portal === 'management' ? 448 * 1024 : 128 * 1024);
       const actor = user(c, f);
       try {
         await command(store, actor, f);

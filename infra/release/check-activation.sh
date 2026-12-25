@@ -16,7 +16,8 @@ target = staff.with_name("production.json")
 staff.write_text(json.dumps([{
     "identity": "operator", "certificate": "a"*64,
     "email": "operator@example.test", "name": "Operator",
-    "roles": ["review", "support", "integrations", "sales", "operations"]
+    "roles": ["review", "support", "integrations", "sales", "operations", "terms", "custody"],
+    "monitorDomains": ["example.org"], "supportDomains": ["example.org"], "reviewDomains": ["example.org"]
 }, {"identity": "peer", "certificate": "b"*64, "email": "reviewer@example.test", "name": "Reviewer", "roles": ["review"]}]))
 staff.chmod(0o644)
 with patch("sys.stdin.isatty", return_value=True), patch("getpass.getpass", return_value="re_" + secrets.token_urlsafe(32)):
@@ -143,9 +144,27 @@ if [[ ${1:-} == shared ]]; then
   [[ ! -e /tmp/services && -f /var/lib/uf-public/unrelated ]]
   rm /var/lib/uf-public/unrelated
   mkdir /var/lib/uf-writer
+  touch /tmp/fail
+  if send; then exit 1; fi
+  [[ -f $control/hold && -e /tmp/services && ! -L /opt/uptimefinch/current ]]
+  rm -f /tmp/fail
   echo partial > /var/lib/uf-writer/platform.sqlite
   if send; then exit 1; fi
+  printf '%s %s\n' "$sha" "$digest" > /tmp/retry
+  chmod 600 /tmp/retry
+  ln -s /tmp/retry "$control/reconciled-init"
+  echo state >/var/lib/uf-writer/restricted.sqlite
+  echo state >/var/lib/uf-customer-ledger/continuity.sqlite
+  echo state >/var/lib/uf-journal/revocations.sqlite
+  if send; then exit 1; fi
+  mv -Tf /tmp/retry "$control/reconciled-init"
+  touch /var/lib/uf-public/stale
+  if send; then exit 1; fi
+  rm /var/lib/uf-public/stale
   mv /var/lib/uf-writer/platform.sqlite /tmp/quarantine
+  ln -s /tmp/quarantine /var/lib/uf-writer/platform.sqlite
+  if send; then exit 1; fi
+  mv -Tf /tmp/quarantine /var/lib/uf-writer/platform.sqlite
   grep -qxF 'import /etc/uptimefinch/sites/approved.caddy' /fixture/uptimefinch.caddy
   send
   [[ -f $control/hold && -s $control/deploying && -f /opt/uptimefinch/current/PROFILE ]]
@@ -159,7 +178,29 @@ if [[ ${1:-} == shared ]]; then
   rm "$control/hold"
   confirm
   [[ -f $control/hold && -f $control/enrolled && ! -e $control/initialize-customer-ledger ]]
-  echo 'Held profile selection and empty shared startup passed.'
+  [[ ! -e $control/reconciled-init ]]
+  mkdir -p /var/lib/uf-backup /tmp/export
+  receipt=$control/verified-checkpoint
+  now=$(date +%s)
+  touch -d "@$now" /var/lib/uf-backup/last-success
+  expect_metric() {
+    TEXTFILE_DIRECTORY=/tmp/export bash /fixture/metrics.sh 2>/dev/null
+    grep -qxF "uptimefinch_verified_checkpoint_seconds $1" /tmp/export/uptimefinch.prom
+  }
+  expect_metric 0
+  printf '%s %s\n' "$sha" "$now" >/tmp/receipt
+  chmod 600 /tmp/receipt
+  ln -s /tmp/receipt "$receipt"
+  expect_metric 0
+  mv -Tf /tmp/receipt "$receipt"
+  expect_metric "$now"
+  echo "$sha $((now-3700))" > "$receipt"
+  expect_metric "$((now-3700))"
+  echo "$sha $((now+3700))" > "$receipt"
+  expect_metric 0
+  echo "wrong $now" > "$receipt"
+  expect_metric 0
+  echo 'Held profile, reconciled startup and checkpoint metrics passed.'
   exit 0
 fi
 mv /etc/uptimefinch/{production,pilot}.json

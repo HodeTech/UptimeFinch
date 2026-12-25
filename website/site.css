@@ -452,50 +452,9 @@ blockquote span { display: block; font: 400 1.05rem/1.6 "DM Sans",sans-serif; le
   .legend span { gap: .23rem }
 }
 
-.manual-demo [data-kind=resolved] { --signal:#276e58;--soft:#e4f1ea;--text:#235b48 }
-.manual-demo [data-kind=incident] { --signal:#ae4b35;--soft:#faece6;--text:#933522 }
-.manual-demo [data-kind=maintenance] { --signal:#9d691e;--soft:#fff2d8;--text:#7f4f0a }
-.manual-demo [data-kind=none] { --signal:#a2ada6;--text:var(--muted) }
-.manual-demo .report .explanation {max-width:52ch}
-.manual-demo .service {margin:0;padding-block:.9rem;border-bottom:1px solid var(--line)}
-.manual-demo .days {display:flex;align-items:end;gap:clamp(2px,.4vw,6px);margin:1.2rem 0 0;padding:0;list-style:none}
-.manual-demo .days li {flex:1;height:1.6rem}
-.manual-demo .legend span::before {flex:none;width:.75rem;height:.95rem}
-.manual-demo .days li, .manual-demo .legend span::before {
-  background:var(--signal);border-radius:2px;box-sizing:border-box;
-}
-.manual-demo .days [data-kind=none] {height:.3rem;background:#d5dfd9}
-.manual-demo .days [data-kind=maintenance], .manual-demo .legend [data-kind=maintenance]::before {
-  background:transparent;border-block:.2rem solid var(--signal)
-}
-.manual-demo .days [data-kind=resolved], .manual-demo .legend [data-kind=resolved]::before {
-  height:.65rem;border-radius:1rem
-}
 @media (forced-colors: active) {
   .scenarios [aria-pressed="true"], .pills [aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -3px }
-  .manual-demo .days li, .manual-demo .legend span::before {background:CanvasText}
-  .manual-demo .days [data-kind=none] {background:none;border-bottom:1px solid GrayText}
-  .manual-demo .days [data-kind=maintenance], .manual-demo .legend [data-kind=maintenance]::before {
-    background:none;border-color:CanvasText
-  }
 }
-.manual-demo .calendar-note {font-size:.85rem;color:var(--muted);margin-top:.45rem}
-.manual-demo .scale {display:flex;flex-wrap:wrap;gap:.6rem;margin-top:.7rem;line-height:1.5}
-@media(max-width:42rem) {
-  .manual-demo .row {flex-wrap:wrap;gap:.3rem}
-  .manual-demo .report div:nth-child(2) {padding-right:0}
-  .manual-demo .follow {position:static;width:auto;margin-top:.7rem;font-size:.88rem;padding:0 .85rem;gap:.4rem}
-  .manual-demo .scenarios {grid-template-columns:repeat(3,minmax(0,1fr))}
-  .manual-demo .scenarios button {padding-inline:.25rem;font-size:.84rem;overflow-wrap:anywhere}
-  .manual-demo .legend {justify-content:start}
-}
-
-@media(max-width:42rem) {
-  .manual-demo {display:flex;flex-direction:column}
-  .manual-demo .controls {order:-1;border-radius:1rem 1rem 0 0;border-top:none;border-bottom:1px solid var(--line)}
-  .manual-demo .scenarios:lang(en) {grid-template-columns:1.4fr 1fr 1fr}
-}
-
 
 /* Keep the desktop illustration below enlarged headlines. */
 @media (min-width: 42.01rem) {
@@ -524,8 +483,6 @@ blockquote span { display: block; font: 400 1.05rem/1.6 "DM Sans",sans-serif; le
   .mast .actions { width: 100%; margin: 0 }
   .mast .account-link { order: 1; width: 100% }
   .hero h1, .hero h1:lang(tr) { font-size: 2rem }
-  .manual-demo .scenarios, .manual-demo .scenarios:lang(en) { grid-template-columns: 1fr }
-  .manual-demo .report { grid-template-columns: minmax(0,1fr) }
   .desk, .note { padding: .5rem }
   .steps summary, .faq summary { gap: .35rem }
   .steps p { padding-inline: 0 }

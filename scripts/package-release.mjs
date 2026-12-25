@@ -110,11 +110,10 @@ for (const f of files) {
     throw new Error('Unexpected preview marker in ' + path);
   if (
     shared &&
-    ((path === 'writer.mjs' && /qualification\.sqlite|api\.resend\.com/u.test(content.toString())) ||
+    ((path.endsWith('.mjs') && /qualification\.sqlite|api\.resend\.com/u.test(content.toString())) ||
       (path.startsWith('site/') &&
-        (path.endsWith('preview.js') ||
-          (path.endsWith('.html') &&
-            /#demo|data-kind=|\/signup|action="\/contact|\.example\./iu.test(content.toString())))))
+        /\.(?:html|js)$/u.test(path) &&
+        /#demo|data-kind=|\/signup|action="\/contact|\.example\./iu.test(content.toString())))
   )
     throw new Error('Unexpected shared-host dependency in ' + path);
   manifest.push(createHash('sha256').update(content).digest('hex') + '  ' + path);

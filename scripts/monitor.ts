@@ -13,7 +13,7 @@ interface Job extends Identity {
 }
 async function main() {
   const [command, file] = process.argv.slice(2);
-  if (!file || !file.startsWith('/')) throw new Error();
+  if (!file || !file.startsWith('/')) throw new Error('Expected an absolute settings path');
   const settings = parseStrictJson(readFileSync(file, 'utf8'), 131072, 10);
   if (command === 'gateway') {
     const s = settings as Identity & { listen: string; socket: string };
@@ -28,44 +28,56 @@ async function main() {
       !s.socket.startsWith('/') ||
       !s.socket.endsWith('/observations.sock')
     )
-      throw new Error();
-    gateway(s, s.socket).listen(443, s.listen);
+      throw new Error('Invalid gateway configuration');
+    const server = gateway(s, s.socket);
+    server.on('error', fail);
+    server.listen(443, s.listen);
     return;
   }
   if (command === 'traffic') {
     const s = settings as Job;
-    if (s.target.source.kind !== 'traffic') throw new Error();
+    if (s.target.source.kind !== 'traffic') throw new Error('Expected a traffic source');
     let input = '';
     process.stdin.setEncoding('utf8');
     for await (const chunk of process.stdin) {
       input += chunk;
-      if (input.length > 8192) throw new Error();
+      if (input.length > 8192) throw new Error('Excessive traffic payload');
     }
-    const result = await exportTraffic(
-      s.target,
-      parseStrictJson(input, 8192, 8),
-      channel(s, s.target.source.producer)
-    );
+    const result = await exportTraffic(s.target, parseStrictJson(input, 8192, 8), channel(s, s.target.source.producer));
     console.log(result);
-    if (result === 'inactive') process.exitCode = 2;
+    if (result !== 'stored' && result !== 'duplicate') process.exitCode = 2;
     return;
   }
   if (command !== 'check' || !Array.isArray(settings) || !settings.length || settings.length > 20)
-    throw new Error();
+    throw new Error('Invalid job list');
   const jobs = settings as Job[];
-  if (new Set(jobs.map((j) => j.region)).size !== 1) throw new Error();
+  if (new Set(jobs.map((j) => j.region)).size !== 1) throw new Error('Mixed regions');
+  const jobsPerProducer = new Map<string, number>();
+  for (const job of jobs) {
+    const source = job.target.source;
+    if (source.kind !== 'probe') throw new Error('Expected a probe');
+    const producer = source.producers[job.region];
+    const count = (jobsPerProducer.get(producer) ?? 0) + 1;
+    if (count > 12) throw new Error('Producer burst budget exceeded');
+    jobsPerProducer.set(producer, count);
+  }
   const results = await Promise.allSettled(
     jobs.map(async (j) => {
       const s = j.target.source;
-      if (s.kind !== 'probe' || !['a', 'b'].includes(j.region)) throw new Error();
+      if (s.kind !== 'probe' || !['a', 'b'].includes(j.region)) throw new Error('Invalid probe');
       return collect(j.target, j.region, j.address, channel(j, s.producers[j.region]));
     })
   );
-  const failed = results.filter((r) => r.status === 'rejected' || r.value === 'missed').length;
-  console.log(JSON.stringify({ jobs: jobs.length, failed }));
+  const failed = results.filter(
+    (r) => r.status === 'rejected' || (r.value !== 'stored' && r.value !== 'duplicate')
+  ).length;
+  const diagnostic = results.filter((r) => r.status === 'fulfilled' && r.value === 'diagnostic').length;
+  const idle = results.filter((r) => r.status === 'fulfilled' && r.value === 'idle').length;
+  console.log(JSON.stringify({ jobs: jobs.length, failed, diagnostic, idle }));
   if (failed) process.exitCode = 1;
 }
-main().catch(() => {
+function fail() {
   console.error('Monitoring task failed. Check scope, time, private channel and credentials.');
   process.exitCode = 1;
-});
+}
+await main().catch(fail);

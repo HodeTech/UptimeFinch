@@ -12,6 +12,10 @@ groups:
       - alert: UptimeFinchRecoveryUnverified
         expr: time() - uptimefinch_verified_checkpoint_seconds > 3600 or absent(uptimefinch_verified_checkpoint_seconds)
         labels: {severity: critical}
+      - alert: UptimeFinchContinuityPaused
+        expr: uptimefinch_writer_continuity_paused > 0
+        for: 1m
+        labels: {severity: critical}
       - alert: UptimeFinchMaintenanceHeld
         expr: uptimefinch_writer_maintenance_held > 0
         for: 1m

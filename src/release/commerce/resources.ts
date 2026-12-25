@@ -2,6 +2,7 @@ import type { Context } from 'hono';
 import { PLANS, type Plan } from '../../domain/plans.ts';
 import { randomToken } from '../../lib/crypto.ts';
 import { check, confirmAction, field, form, hidden, input, link, t, type Actor, type Store } from '../core.ts';
+import { poolUsage, reservedUsage } from '../monitoring/capacity.ts';
 import { meter } from '../management-ui.ts';
 import { acceptedUsage, period, usage } from '../subscribers/ledger.ts';
 import { seats } from '../team/authority.ts';
@@ -15,8 +16,7 @@ function inventory(store: Store, scope: Access) {
   const totals = db.get<{
     pages: number;
     components: number;
-    checks: number;
-    series: number;
+    organization: string | null;
     subscribers: number;
     assets: number;
     localTargets: number;
@@ -41,17 +41,22 @@ function inventory(store: Store, scope: Access) {
  UNION ALL SELECT r.domain,json_extract(j.value,'$.source.kind') FROM reserved r,json_each(r.manifest,'$.components') j)
  SELECT (SELECT count(*) FROM live)+(SELECT count(*) FROM reserved)+(SELECT slots FROM private) pages,
  max((SELECT coalesce(max(components),0) FROM live),(SELECT coalesce(max(json_array_length(manifest,'$.components')),0) FROM reserved)) components,
- (SELECT count(*) FROM sources WHERE kind='probe') checks,(SELECT count(*) FROM sources WHERE kind='traffic') series,
+ (SELECT organization FROM admission_workspace WHERE domain=?) organization,
  (SELECT count(*) FROM sources WHERE kind='probe' AND domain=?) localTargets,
  (SELECT count(*) FROM enrollment e JOIN live l ON e.page=l.id AND e.binding=l.binding WHERE l.domain=? AND e.withdrawn IS NULL) subscribers,
  (SELECT coalesce(sum(length(small)+length(large)),0) FROM brand_asset WHERE domain=?) assets,
  (SELECT slots FROM private) privatePages`,
-    [pool, pool, domain, pool, now, now, now, domain, domain, domain]
+    [pool, pool, domain, pool, now, now, now, domain, domain, domain, domain]
   )!;
+  const { organization, ...counts } = totals;
+  const live = poolUsage(store, pool, now);
+  const reserved = organization ? reservedUsage(store, organization) : { checks: 0, series: 0 };
   const people = seats(store, domain),
     mail = usage(store, domain, plan);
   return {
-    ...totals,
+    ...counts,
+    checks: live.checks + reserved.checks,
+    series: live.series + reserved.series,
     staff: people.used + people.reserved,
     email: mail.accepted + mail.reserved,
     accepted: mail.accepted,

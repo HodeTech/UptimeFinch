@@ -63,9 +63,7 @@ export function channel(files: Identity & { bearer: string }, producer: string):
               try {
                 if (!res.complete || (res.statusCode ?? 503) >= 500) throw new TransientDeliveryError();
                 if (![200, 202].includes(res.statusCode ?? 0)) throw new Error('Intake unavailable');
-                resolve(
-                  parseStrictJson(Buffer.concat(chunks).toString('utf8'), 2048, 4) as Record<string, unknown>
-                );
+                resolve(parseStrictJson(Buffer.concat(chunks).toString('utf8'), 2048, 4) as Record<string, unknown>);
               } catch (e) {
                 reject(e);
               }
@@ -101,12 +99,12 @@ export function gateway(files: Identity, socketPath: string) {
       const peer = req.socket as TLSSocket;
       const h = req.headers;
       const length = Number(h['content-length']);
-      const path = req.url;
+      const path = req.url === '/v1/checks' ? '/v1/checks' : '/v1/observations';
       if (
         !peer.authorized ||
         req.method !== 'POST' ||
         h.host !== host ||
-        (path !== '/v1/checks' && path !== '/v1/observations') ||
+        req.url !== path ||
         ['origin', 'cookie', 'sec-fetch-site', 'transfer-encoding', 'content-encoding', 'x-uf-client'].some(
           (k) => k in h
         ) ||

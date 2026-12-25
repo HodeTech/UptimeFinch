@@ -1,3 +1,5 @@
+import { PROBE_RESULTS, type ProbeResult } from '../../domain/m1/types.ts';
+import { PROBE_MAX_DURATION_MS, REVISION_ADMISSION_MS } from '../../domain/m1/slot.ts';
 import { fingerprint } from '../../collector/target.ts';
 import { AppError } from '../../lib/errors.ts';
 import { minuteStartOf } from '../../domain/time.ts';
@@ -8,8 +10,7 @@ import type { MachineGrant } from './types.ts';
 
 interface Result {
   at: number;
-  passed: boolean;
-  duration: number;
+  result: ProbeResult;
 }
 interface Certificate {
   slot: number;
@@ -17,7 +18,7 @@ interface Certificate {
 }
 interface State {
   jobs: Map<string, Result>;
-  claims: Map<string, number>;
+  claims: Map<string, { at: number; job: string | undefined }>;
   certificates: Map<string, Certificate>;
 }
 // A restart discards diagnostics and certificate hints. Neither can contribute
@@ -40,16 +41,20 @@ export function certificate(store: Store, revision: string, region: string, slot
   const map = state(store).certificates;
   const key = revision + '/' + region;
   const old = map.get(key);
-  if (until !== undefined && (!old || slot >= old.slot)) remember(map, key, { slot, until });
+  if (until !== undefined && (!old || slot >= old.slot)) {
+    remember(map, key, { slot, until });
+    return until;
+  }
   return old?.slot === slot ? old.until : undefined;
 }
 
+const claimWindow = 90000;
+export const resultWindow = claimWindow + PROBE_MAX_DURATION_MS + 5000;
 export function diagnosticResult(store: Store, id: string, regions: string[]) {
   for (const region of regions) {
     const result = state(store).jobs.get(id + '/' + region);
-    if (!result || result.at > store.now || store.now - result.at > 90000) return 'unavailable';
-    if (result.duration > 5000) return 'limits';
-    if (!result.passed) return 'mismatch';
+    if (!result || result.at > store.now || store.now - result.at > resultWindow) return 'unavailable';
+    if (result.result !== 'pass') return result.result;
   }
   return 'matched';
 }
@@ -78,7 +83,17 @@ export function fieldCheck(store: Store, grant: MachineGrant, input: unknown) {
   const draft = store.db.get<{ id: string; submitted: number; candidate: string }>(
     `SELECT id,submitted,candidate FROM source_draft WHERE page=? AND binding=? AND key=? AND target=?
       AND state='queued' AND effective>? AND marker=? AND owner=? AND submitted BETWEEN ? AND ?`,
-    [page, binding, key, source.targetRevision, now, target.marker, target.owner, now - 90000, now]
+    [
+      page,
+      binding,
+      key,
+      source.targetRevision,
+      now,
+      target.marker,
+      target.owner,
+      now - (body.job === undefined || source.kind === 'traffic' ? claimWindow : resultWindow),
+      now,
+    ]
   );
   const candidate = draft && parseDraft(draft.candidate);
   const pending =
@@ -94,23 +109,40 @@ export function fieldCheck(store: Store, grant: MachineGrant, input: unknown) {
       : undefined;
   const cache = state(store);
   if (body.job !== undefined) {
-    requireScope(pending && pending.id === body.job && Object.keys(body).length === 5);
-    if (source.kind === 'probe')
-      requireScope((cache.claims.get(body.target + '/' + region) ?? -1) >= pending.submitted);
+    requireScope(
+      pending && pending.id === body.job && Object.keys(body).length === (body.result === undefined ? 5 : 6)
+    );
+    if (source.kind === 'probe') requireScope(cache.claims.get(body.target + '/' + region)?.job === pending.id);
     const duration = body.duration;
+    const result = body.result ?? (body.passed ? 'pass' : 'response');
+    requireScope(
+      (body.result === undefined || (source.kind === 'probe' && body.result === result)) &&
+        PROBE_RESULTS.includes(result as ProbeResult) &&
+        body.passed === (result === 'pass')
+    );
     requireScope(
       typeof body.passed === 'boolean' &&
         typeof duration === 'number' &&
         Number.isSafeInteger(duration) &&
         duration >= 0 &&
-        duration <= 8000 &&
+        duration <= PROBE_MAX_DURATION_MS &&
         grantedThrough(store, page, binding, producer, source.series, pending.submitted) > now
     );
-    remember(cache.jobs, pending.id + '/' + region, { at: now, passed: body.passed, duration });
+    remember(cache.jobs, pending.id + '/' + region, { at: now, result: result as ProbeResult });
     return { received: true };
   }
-  requireScope(Object.keys(body).length === 2);
-  const slot = minuteStartOf(now);
+  let slot = minuteStartOf(now);
+  if (source.kind === 'traffic' && body.start !== undefined) {
+    requireScope(
+      Object.keys(body).length === 3 &&
+        typeof body.start === 'number' &&
+        Number.isSafeInteger(body.start) &&
+        minuteStartOf(body.start) === body.start &&
+        body.start + 60000 <= now &&
+        now - body.start <= REVISION_ADMISSION_MS + 120000
+    );
+    slot = body.start;
+  } else requireScope(Object.keys(body).length === 2);
   const registration = registrations(store, page, binding, slot).find(
     (r) => r.key === key && r.source.targetRevision === source.targetRevision
   );
@@ -121,7 +153,7 @@ export function fieldCheck(store: Store, grant: MachineGrant, input: unknown) {
   const start =
     (job || enabled) &&
     now - slot <= 10000 &&
-    (cache.claims.get(id) ?? -1) < slot &&
+    (cache.claims.get(id)?.at ?? -1) < slot &&
     (!enabled ||
       !store.db.get('SELECT 1 FROM observation WHERE page=? AND binding=? AND series=? AND region=? AND slot=?', [
         page,
@@ -130,6 +162,6 @@ export function fieldCheck(store: Store, grant: MachineGrant, input: unknown) {
         region,
         slot,
       ]));
-  if (start) remember(cache.claims, id, now);
+  if (start) remember(cache.claims, id, { at: now, job });
   return { now, job, enabled, start: !!start };
 }

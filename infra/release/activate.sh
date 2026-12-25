@@ -25,7 +25,7 @@ control=/etc/uptimefinch/control
 }
 if [[ $mode == confirm ]]; then
   [[ $prior == "$dest" && -f $pending && $(cat "$pending") == "$rev $digest" ]]
-  [[ -s /var/lib/uf-writer/platform.sqlite ]]
+  [[ -f /var/lib/uf-writer/platform.sqlite && ! -L /var/lib/uf-writer/platform.sqlite && -s /var/lib/uf-writer/platform.sqlite ]]
   if [[ ! -f $control/enrolled || -f $prior/PROFILE ]]; then touch "$hold"; fi
   if [[ -f $prior/PROFILE ]]; then
     for db in /var/lib/uf-writer/restricted.sqlite /var/lib/uf-journal/revocations.sqlite /var/lib/uf-customer-ledger/continuity.sqlite; do
@@ -68,11 +68,18 @@ if [[ -f $scratch/bundle/PROFILE ]]; then
   if [[ -z $prior ]]; then
     [[ -f $control/initialize && -f $control/initialize-customer-ledger && ! -e $control/enrolled ]]
     # Retry only an explicitly reconciled, interrupted first boot of the same sealed package.
-    if [[ -f $control/reconciled-init ]]; then
-      [[ $(stat -c '%u:%a' "$control/reconciled-init") == 0:600 &&
-        $(cat "$control/reconciled-init") == "$rev $digest" &&
-        -s /var/lib/uf-writer/platform.sqlite && -s /var/lib/uf-writer/restricted.sqlite && -s /var/lib/uf-customer-ledger/continuity.sqlite &&
-        -s /var/lib/uf-journal/revocations.sqlite ]]
+    if [[ -e $control/reconciled-init || -L $control/reconciled-init ]]; then
+      [[ -f $control/reconciled-init && ! -L $control/reconciled-init &&
+        $(stat -c '%u:%a' "$control/reconciled-init") == 0:600 &&
+        $(cat "$control/reconciled-init") == "$rev $digest" ]]
+      for dir in /var/lib/uf-{writer,public,customer-ledger,journal}; do
+        [[ -d $dir && ! -L $dir ]]
+      done
+      first=$(find /var/lib/uf-public -mindepth 1 -print -quit)
+      [[ -z $first ]]
+      for db in /var/lib/uf-writer/{platform,restricted}.sqlite /var/lib/uf-customer-ledger/continuity.sqlite /var/lib/uf-journal/revocations.sqlite; do
+        [[ -f $db && ! -L $db && -s $db ]]
+      done
     else
       for dir in /var/lib/uf-{writer,public,customer-ledger,journal}; do
         [[ ! -L $dir ]]

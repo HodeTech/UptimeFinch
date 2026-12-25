@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mkdtempSync, rmSync, writeFileSync, copyFileSync } from 'node:fs';
@@ -69,6 +70,18 @@ test('Independent bulletin checks both signatures, correction, no stale return, 
   assert.doesNotMatch(read(4000).body, /delayed/);
   const correction = { ...initial, revision: 2, previous: head.hash, action: 'correct', en: 'A only', tr: 'Sadece A' };
   assert.throws(() => publish({ ...correction, previous: initial.previous }));
+  const interrupted = spawnSync(process.execPath, [
+    '--input-type=module',
+    '-e',
+    `
+    import {DatabaseSync} from 'node:sqlite';
+    const db=new DatabaseSync(process.argv[1]);
+    db.exec("PRAGMA cache_size=1; BEGIN IMMEDIATE; UPDATE receipt SET digest='bad' WHERE revision=1; CREATE TABLE spill(n); INSERT INTO spill VALUES(zeroblob(65536))");
+    process.exit(3);`,
+    policy.witness,
+  ]);
+  assert.equal(interrupted.status, 3);
+  assert.equal(read().status, 503);
   const update = publish(correction);
   assert.throws(() => publish(initial));
   assert.throws(() => publish({ ...correction, en: 'Something else' }));
@@ -89,6 +102,8 @@ test('Independent bulletin checks both signatures, correction, no stale return, 
   assert.throws(() => publish(back));
   const db = new DatabaseSync(file);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM audit').get()?.n, 4);
+  db.exec('DELETE FROM audit WHERE revision=1');
+  assert.equal(read().status, 503);
   db.exec('DELETE FROM current');
   db.close();
   assert.equal(read().status, 503);
@@ -138,11 +153,11 @@ test('restore replays the exact approved chain without lowering the independent 
   const replay = (data: object) => apply(fresh, policy, approve(data), () => 4200, true);
   assert.throws(() => replay(next));
   assert.throws(() => replay({ ...initial, tr: 'başka' }));
-  replay(initial);
+  assert.equal(replay(initial).caughtUp, false);
   replay(next);
   assert.equal(render(policy, fresh, scope.host, '/tr', () => 4250).status, 503);
   assert.throws(() => replay({ ...last, updated: 4100 }));
-  replay(last);
+  assert.equal(replay(last).caughtUp, true);
   assert.equal(render(policy, fresh, scope.host, '/tr', () => 4250).status, 410);
   assert.equal(render(policy, file, scope.host, '/tr', () => 4250).status, 410);
 });

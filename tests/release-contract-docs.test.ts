@@ -26,6 +26,7 @@ test('platform and journal upgrade baselines are append-only', () => {
         '96b68151cd68d597a104c411244ca3b0aeb66bf16703b52f61dbbe2e3acfd3df',
         '0bc79ebcbcb42c23471804d0811a030d2887b3cdcd53fee576d24985faff0a57',
         '4bcda2e32a8a04c74587b6955af43a7c03bcafa3859b02f82051b2877b831c14',
+        '338467f1029b5f226da6d44d289c51e2351f8f468b454ca0a9d45be702a50fbc',
       ],
     ],
     [
@@ -38,6 +39,7 @@ test('platform and journal upgrade baselines are append-only', () => {
       ],
     ],
   ] as const) {
+    assert.equal(migrations.length, start + expected.length - 1);
     expected.forEach((digest, offset) =>
       assert.equal(sha256Hex(JSON.stringify(migrations.slice(0, start + offset))), digest)
     );

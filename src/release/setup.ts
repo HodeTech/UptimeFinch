@@ -240,7 +240,7 @@ function start(
   const changeLanguage = (mode: 'preview' | 'import') => `<span class="native-language">
     ${mode === 'import' ? hidden('expanded', 1) : ''}
     ${error && localeFields.get('retry') === mode ? hidden('retry', mode) : ''}
-    <button type="submit" class="secondary" name="action" value="translate" formnovalidate formaction="/setup?lang=${tr('tr', 'en')}">${tr('Türkçe', 'English')}</button>
+    <button type="submit" class="secondary" name="action" value="translate" formnovalidate lang="${tr('tr', 'en')}" formaction="/setup?lang=${tr('tr', 'en')}">${tr('Türkçe', 'English')}</button>
   </span>`;
   const upload = `<label hidden>${tr('Select a UTF-8 file or paste below • 32 KiB', 'UTF-8 dosyası seçin veya aşağıya yapıştırın • 32 KiB')}<input id="upload" type="file" accept=".json,application/json"></label><label>${tr('JSON contents', 'JSON içeriği')}<textarea id="contents" rows="8" name="document" ${isImport && !correction?.status ? 'aria-invalid="true" aria-describedby="setup-error"' : ''} required maxlength="32768">${esc(draft ?? '')}</textarea></label>`;
   return c.html(
@@ -680,9 +680,7 @@ export function setup(management: Hono, admin: Hono, store: Store) {
             tr('Review your application', 'Başvurunuzu inceleyin'),
             `<p class="eyebrow">${tr('Step 4 of 4 · Review', 'Adım 4 / 4 · Önizleme')}</p> <p>${tr('After submission we will show the DNS records. Your page stays private until two reviewers approve it.', 'Başvuruyu gönderdiğinizde DNS kayıtlarını göreceksiniz. İki yetkili onaylayana kadar sayfanız yayımlanmaz.')}</p>` +
               details(c, s) +
-              (problem
-                ? '<p id="connection-error" role="alert" tabindex="-1" autofocus>' + problem + '</p>'
-                : '') +
+              (problem ? '<p id="connection-error" role="alert" tabindex="-1" autofocus>' + problem + '</p>' : '') +
               `<form id="setup-review" method="post" action="${esc(url(c, '/setup'))}">` +
               hidden('csrf', user.csrf) +
               hidden('id', id) +
@@ -695,7 +693,7 @@ export function setup(management: Hono, admin: Hono, store: Store) {
               '</form>',
             user,
             false,
-            `<button form="setup-review" formaction="/setup?lang=${tr('tr', 'en')}" name="action" class="secondary" value="import" formnovalidate>${tr('Türkçe', 'English')}</button>`
+            `<button form="setup-review" lang="${tr('tr', 'en')}" formaction="/setup?lang=${tr('tr', 'en')}" name="action" class="secondary" value="import" formnovalidate>${tr('Türkçe', 'English')}</button>`
           ),
           problem ? 422 : 200
         );
