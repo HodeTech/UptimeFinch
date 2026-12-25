@@ -1,17 +1,19 @@
 # UptimeFinch hangi özellikleri sunuyor?
 
-**25 Aralık 2026 · İstanbul · PR #8’in tabanı `origin/Master` · `f2869b2` · [PR #7 ve doğrulama sonuçları](../evidence/phase05-commerce.md#merge-and-verification).** İlk beş faz tamamlandı. 40 geliştirme işinin 29’u Master dalına alındı (%72,5). [Faz 06’da](../roadmap/current.md#delivery-phases) yerel hazırlık ve dört inceleme turu tamamlandı. 11 kabul maddesi açık. Özel CX33 kurulumunun son kayıtlı sürümü `87787ee`.
+**25 Aralık 2026 · İstanbul · Master `abb25c7` · [PR #8 ve doğrulama sonuçları](../evidence/pr-8-remediation.md#merge-and-verification).** İlk beş faz ve Faz 06’nın yerel hazırlıkları Master’a alındı. [Yol haritasındaki](../roadmap/current.md#delivery-phases) 40 sonucun 29’u tamamlandı (%72,5). Kalan 11 madde gerçek ortam kanıtı ve sorumlu onayı gerektiriyor. PR #8 sunucuya dağıtılmadı. Özel CX33 kurulumunun son kayıtlı sürümü `87787ee`.
 
-[PR 8 incelemesi](../evidence/pr-8-remediation.md) otomatik izleme, başvuru, ekip ve portföy ekranlarında yerel olarak doğrulanan değişiklikleri kapsıyor. Paylaşımlı kurulumda müşteri erişimi, canlı izleme ve e-posta gönderimi kapalı.
+**Sıradaki iş · [F06-01](../roadmap/phase06-continuity-and-production-acceptance.md#f06-01--choose-the-runtime-from-measurements).** Mevcut paylaşımlı CX33’ün kapasitesini diğer altyapı seçenekleriyle karşılaştıracağız. Ek maliyet oluşturmadan pilotun yalıtımını, bağımsız yedekten geri dönüş imkânını ve nöbet düzenini doğrulamak gerekiyor. Paylaşımlı pakette müşteri erişimi, canlı izleme ve e-posta gönderimi kapalı.
 
-## Başvuru ve havale onayı · 25 Aralık 2026 · development
+**[Kalite ve kabul](../roadmap/current.md#acceptance-register).** Birleştirilen sürümde 806 uygulama testi ve 18 site testi geçti. PR #8 ve Master için SonarCloud kalite koşulları sağlandı. PR’ın LCOV raporunda ölçülen satırların %95,58’i çalıştırıldı. Kapsam raporunun SonarCloud’a aktarımını doğrulamak, açık bulguları değerlendirmek ve kullanıcı kabul testini tamamlamak gerekiyor.
+
+## Başvuru ve havale onayı · 25 Aralık 2026 · Master
 
 - **Başvurular** içinde bilgileri kontrol edip kaydettikten sonra **Ödeme ve başvuru** adımına geçin. İlk ay için kuponunuzu girip **Kuponu uygula** düğmesine basın. İndirimi ve toplamı kontrol edip başvuruyu gönderin.
 - Kupon yoksa seçtiğiniz paketin aylık ücreti geçerlidir. Tutar sıfırsa başvurunuz doğrudan kurulum incelemesine gider. Kalan tutar için yalnızca havale veya SWIFT kullanılır. Banka bilgileri görünmüyorsa para göndermeyin.
 - **Platform Yönetimi → Başvurular → Havale onayları** ekranında yalnızca yetkili finans görevlisi veya admin hesaba geçen tutarı doğrulayabilir. Teknik inceleme ve yayına açma ayrı işlemlerdir.
 - Yerel sürümde ilk ay, özel çalışma alanı hazır olduğunda başlayan 15 günlük denemeyi izler. Otomatik yenileme yoktur. Özel Scale kullanım kodu onay sonrasında **Paket ve faturalama** ekranında kullanılır. [Yerel kontroller ve sınırlar](portal-experience.md#application-checkout-and-workforce-menus).
 
-## Platform yönetimi · 25 Aralık 2026 · development
+## Platform yönetimi · 25 Aralık 2026 · Master
 
 - **Portföy** içinde platformu seçerek paketi, hizmetin ne zaman sona ereceğini, durum sayfalarını ve kullanımı birlikte görebilirsiniz. Kurulumu tamamlamadıysanız çalışma alanına, sayfa açıksa doğrudan yönetimine geçebilirsiniz.
 - **Paket ve faturalama** içinde tahmini fiyatı ve kullanım sınırlarını inceleyebilirsiniz. Scale platform sahibi kuponun getireceği yeni bitiş tarihini görüp ayrıca onaylar. Bu Scale sponsorluğu için ödeme alınmaz ve otomatik yenileme yapılmaz.
@@ -20,22 +22,22 @@
 - **Özel sayfalar** bölümünde yetkili olduğunuz uygun Scale platformunu seçip test ortamının SAML bilgilerini incelemeye gönderebilirsiniz. Mevcut sayfanın değiştirilmesi onaylandığında eski erişim izinleri sona erer.
 - **Veri aktarımı** bölümünde yayıncı geçmiş kayıtları yapıştırabilir veya JSON dosyasını açabilir. Dosya seçmek içeriği göndermez. Önizlemeden sonra ikinci bir yayıncı onay verir. Dışa aktarımı sayfa sahibi ister ve ayrı bir gizlilik sorumlusu onaylar.
 
-[Yerel inceleme sonuçları](portal-experience.md#platform-management--25-december-2026) yalnızca geliştirme sürümünü kapsar. Canlı kontroller ve e-posta gönderimi kapalıdır.
+[Yerel inceleme sonuçları](portal-experience.md#platform-management--25-december-2026) Master paketinin yalıtılmış ortamda denenmesine dayanır. Canlı kontroller ve e-posta gönderimi kapalıdır.
 
-## Ekip yönetimi · 25 Aralık 2026 · development
+## Ekip yönetimi · 25 Aralık 2026 · Master
 
 - Yönetim Paneli’nde **Ekip erişimi** bölümünden platformu seçin. Tek bir durum sayfası için Genel bakış bölümündeki **Ekip erişimi** bağlantısını kullanın. Yöneticiler üyeleri e-posta adresiyle arayabilir, sayfa ve role göre süzebilir. Üyeler kendi rollerini ve davetlerini görür.
 - Yeni üyeden kendi hesabındaki **Hesap kodum** bölümünden kodunu paylaşmasını isteyin. **Üye davet et** ile kapsamı ve rolleri seçin. Mevcut üyede **Yönet → Rol ekle** yolunu izleyin. Tüm platformu seçerseniz yetkiler ileride açılacak sayfalarda da geçerli olur.
 - **İstekler** bölümünden onayı takip edin. Onaydan sonra alıcı **Davetlerim** bölümünden kabul eder. Davet e-postası gönderilmez. Tek sayfada yalnızca o sayfaya verilen roller kaldırılabilir. Platformdan gelen bir rol için **Tüm rolleri gör** bağlantısını kullanın.
 - **Görevler** bölümünde eksik yönetici, kurtarma sorumlusu ve yayıncı görevlerini kontrol edin. Rol değiştirirken erişimin sürmesi için önce yeni rolün kabul edilmesini bekleyin. Son onayla kaldırma hemen uygulanır ve kişinin açık oturumları kapanır.
 
-## Hizmet başvurusu ve dil yönetimi · 25 Aralık 2026 · development
+## Hizmet başvurusu ve dil yönetimi · 25 Aralık 2026 · Master
 
 - Başvurular bölümünde sayfa bilgilerini girin. İlk hizmetin adını yazıp **Elle güncelleme** ile başlayabilirsiniz. Her yeni hizmet için izleme yöntemini ayrı seçin. Kurulumu daha sonra İzleme bölümünde değiştirebilirsiniz.
 - Panel dili ile ziyaretçi dilleri ayrıdır. Ziyaretçiler için tek dil yeterlidir. Ek dil seçtiğinizde hizmet adını çevirebilir veya ana dildeki adı kullanabilirsiniz. Duyurular seçtiğiniz tüm dillerde hazırlanır.
 - Önizlemeyi kontrol edip **Kaydet ve ödemeye geç** seçeneğine basın. Dördüncü adımda varsa kuponunuzu uygulayın, tutarı kontrol edip başvuruyu gönderin. Tutar sıfırsa kurulum incelemesi hemen başlar. Kalan tutar varsa havale veya SWIFT onayı beklenir. Başvuru kaydı, otomatik kontrol veya yayın başlatmaz. [Yerel doğrulama ve kapsam](portal-experience.md#service-applications-and-languages--25-december-2026)
 
-## Hizmet izleme · 25 Aralık 2026 · development
+## Hizmet izleme · 25 Aralık 2026 · Master
 
 [Yerel doğrulama](../evidence/service-monitoring.md) · [İşletim rehberi](../runbooks/service-monitoring.md)
 
@@ -52,7 +54,7 @@
 
 [Beş iş iki adımda ve dört inceleme turunda tamamlandı](../evidence/phase05-commerce.md#scope-and-reviews). 752 test, 18 statik sayfa kontrolü ve 125 otomatik erişilebilirlik taraması geçti. Master paketi doğrulandı. Dağıtım atlandı. Kupon ve hesap özeti akışları sentetik verilerle doğrulandı. Gerçek müşterilere kupon verilmedi. Ödeme sağlayıcısı bağlanmadı ve tahsilat açılmadı.
 
-**[Kabul için bekleyenler](../roadmap/current.md#acceptance-register).** PR #7’nin SonarCloud kalite kapısı geçti. Birleştirme sonrasında Master analizi başarısız oldu. PR’ın kapsam raporuna göre testler, ölçülen tüm satırların %95,58’ini çalıştırdı. SonarCloud’a aktarım atlandı ve araç yeni kod için %0 gösterdi. Başarılı bir Master analizi, kapsam aktarımının doğrulanması, 67 yeni bulgunun değerlendirilmesi ve kullanıcı kabul testi bekliyor.
+[Faz 05’in ilk kapsamı](../decisions/19-zero-charge-agreements.md) ücretsiz kullanım ve ticari kayıtlarla sınırlıydı. PR #8 ile [ilk ay indirimi ve havale onayı](../decisions/22-application-transfers.md) eklendi. Kartla ödeme kapalı.
 
 - Finans yetkilisi Admin Portalı’nda **Paket ve faturalama** bölümünden onaylı Scale platformunu seçer. Bütçe referansını ve süreyi girerek tek kullanımlık bir kod oluşturur. Relavium ve LearnStack için ayrı kodlar, kullanım kayıtları ve bitiş tarihleri gerekir.
 - Platform sahibi Yönetim Paneli’nde **Paket ve faturalama → Ücretsiz Scale erişimi** bölümünü açar. Kodu girer, alan adını, sıfır tutarı ve bitiş tarihini kontrol ederek onaylar. Sayfanın daha önce herkese açılmış olması gerekmez. Deneme başlangıcı değişmez. Ödeme planlanmaz ve süre kendiliğinden uzamaz.
@@ -99,7 +101,7 @@
 
 Davetli ekipler UptimeFinch pilotunda kendi alan adlarında beş dilde hizmet duyurusu yayımlayabiliyor. Kesinti tespiti ve ölçüm geçmişi yerelde doğrulandı. Canlı izleme ve abone e-postaları için ayrı kabul gerekiyor. Ücretli, kendi kendine satın alınabilir bir hizmet olarak genel satışa hazır değil.
 
-Tablolar [Master’daki site](../../website/release.mjs), [yayın paketi](../../scripts/package-release.mjs) ve [tarayıcı kontrolleri](../../scripts/check-release.ts) temelinde hazırlandı. PR #3, #4, #5, #6 ve #7 kapsamındaki özellikler için özel kurulumda ayrıca doğrulama gerekiyor. [Kabul kaydı](../roadmap/current.md#acceptance-register) bu adımları geliştirme işlerinden ayrı izliyor.
+Tablolar [Master’daki site](../../website/release.mjs), [yayın paketi](../../scripts/package-release.mjs) ve [tarayıcı kontrolleri](../../scripts/check-release.ts) temelinde hazırlandı. PR #3–#8 kapsamındaki özellikler için özel kurulumda ayrıca doğrulama gerekiyor. [Kabul kaydı](../roadmap/current.md#acceptance-register) bu adımları geliştirme işlerinden ayrı izliyor.
 
 ## Master · Fiyat ekranında bugün gösterilebilecekler
 
@@ -115,7 +117,7 @@ Tablolar [Master’daki site](../../website/release.mjs), [yayın paketi](../../
 
 Davetli pilotta ilk sayfa için iki onay tamamlanınca deneme başlar. Faz 04 başvurularında 360 saatlik deneme, onaylanan özel çalışma alanına erişim doğrulanınca başlar. Aynı platform alan adındaki sayfalar paketi ve süreyi paylaşır. Yeni başvurularda [ekip sınırı](../decisions/18-customer-operations.md) doğrulanmış kuruluşun ortak üye havuzuna uygulanır. Yeni sayfa açmak denemeyi yenilemez. Adres işletmeci tarafından kabul edilmeli ve DNS doğrulamasını geçmelidir. Örneğin iki ayrı adres için iki sayfa gerekir. Sahibi dahil dört kişilik bir ekip tek sayfa için bile en az Team paketine ihtiyaç duyar.
 
-**Development · 25 Aralık 2026.** Paket seçimi aracı sayfa sayısı, toplam ekip, tek sayfadaki en yüksek hizmet sayısı, HTTP/HTTPS hedefleri ve trafik serileriyle en küçük uygun paketi bulur. Yalnızca elle güncelleme için son iki alana sıfır girilebilir. Scale sınırı aşılırsa özel teklife yönlendirir. Dil değiştirince sayılar korunur. Kapalı CX33 sürümünde yalnızca karşılaştırma bulunur. Fiyatlar tahminidir.
+**Master · 25 Aralık 2026.** Paket seçimi aracı sayfa sayısı, toplam ekip, tek sayfadaki en yüksek hizmet sayısı, HTTP/HTTPS hedefleri ve trafik serileriyle en küçük uygun paketi bulur. Yalnızca elle güncelleme için son iki alana sıfır girilebilir. Scale sınırı aşılırsa özel teklife yönlendirir. Dil değiştirince sayılar korunur. Kapalı CX33 sürümünde yalnızca karşılaştırma bulunur. Fiyatlar tahminidir.
 
 [Site fiyatları](../../website/offers.mjs) · [Paket hesaplayıcı](../../website/pricing.mjs) · [Uygulama sınırları](../../src/domain/plans.ts) · [Sayfa ve ekip yönetimi](../../src/release/workspaces.ts)
 
@@ -149,7 +151,7 @@ Davetli pilotta ilk sayfa için iki onay tamamlanınca deneme başlar. Faz 04 ba
 | [Ölçüm ve inceleme](../evidence/phase02-monitoring.md) | Kaynak önizleme, bağımsız onay, ölçüm geçmişi ve görevli ekibe özel inceleme kayıtları. Süre uzatıldığında bekleyen geçerli ölçümler işlenir. Sözleşme dışındaki dakikalar için alarm üretilmez. | Canlı gözlem noktaları, dış veri kaynağı doğrulaması ve gerçek görevli ekiple prova bekliyor. |
 | [Ziyaretçi sayfası](../../src/release/public.ts) | EN, TR, DE, FR, ES arasından müşteri seçim yapar. Varsayılan dil seçilenlerden biridir. Yeni yayında tüm seçili dillerin metni gerekir. Eşzamanlı olaylar, diğer etkilenen hizmetler, tarih ve duyuru bağlantıları JavaScript olmadan okunur. | Çeviriyi müşteri sağlar. Son yayın tarihiyle biten 30 günlük şeritte boş bir gün ölçüm veya kesintisiz çalışma kanıtı sayılmaz. Abonelik ve tercih yönetimi yerel pakette doğrulandı. Canlı abone gönderimi kapalı. JSON güncelleme akışı için dış istemciyle doğrulama bekliyor. |
 | [Admin Portalı](../../src/release/navigation.ts) | Yetkiye göre başvurular, deneme süresi, DNS, kampanyalar ve sistem sağlığı izlenir. Doğrulanmış destek taleplerinde atama, karşılıklı yazışma, iç not ve kapatma sınandı. | Çalışanın ayrı cihaz sertifikası ve ön kayıtlı doğrulayıcısı olmalı. Gerçek destek ekibiyle kabul ve finans işlemleri bekliyor. |
-| [Deneme ve kampanyalar](../../src/release/promotions.ts) | Aynı alan adı veya doğrulanmış müşteri ve platform ikilisi için ikinci deneme engellenir. E-posta, tarih, toplam kullanım, farklı hesap ve hesap başına limitler var. Ek gün hakkı veya ilk aya özel indirim kaydı oluşturulabilir. | Kimlik eşleştirmesini işletmeci doğrular. Platform başına bir kampanya uygulanır. Ek gün hizmet süresini uzatır. Deneme süresini değiştirmek için iki yetkilinin onayı gerekir. Master paketinde gerçek ödeme ve otomatik yenileme yok. Süreli ücretsiz Scale erişimi için her platforma ayrı bir [özel kupon](../evidence/phase05-commerce.md#offers-and-service) gerekir. |
+| [Deneme ve kampanyalar](../../src/release/promotions.ts) | Aynı alan adı veya doğrulanmış müşteri ve platform ikilisi için ikinci deneme engellenir. E-posta, tarih, toplam kullanım, farklı hesap ve hesap başına limitler var. Ek gün hakkı veya ilk aya özel indirim kaydı oluşturulabilir. | Kimlik eşleştirmesini işletmeci doğrular. Platform başına bir kampanya uygulanır. Ek gün hizmet süresini uzatır. Deneme süresini değiştirmek için iki yetkilinin onayı gerekir. İlk ay için havale onayı ayrı yürütülür. Kartla ödeme ve otomatik yenileme yok. Süreli ücretsiz Scale erişimi için her platforma ayrı bir [özel kupon](../evidence/phase05-commerce.md#offers-and-service) gerekir. |
 | [İşletim](../runbooks/cx33-production.md) | Platform veritabanı için tek SQLite yazıcısı, ayrı okuma süreci, bağımsız abonelikten çıkış ve silme hizmeti, yayın kopyaları, günlükler, metrikler, tanılama, yedekleme ve geri dönüş araçları var. | Tek sunucu kaybına karşı bağımsız hizmet sürekliliği, dış izleme ve gerçek ortamda yedekten dönüş kanıtı gerekiyor. |
 
 ## Ürün kararı ve öncelikler

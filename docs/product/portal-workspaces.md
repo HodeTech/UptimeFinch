@@ -2,9 +2,9 @@
 
 **Target screen and authorization specification · 2026-12-20.** Follow the [applicant journey](customer-journey.md) for pre-approval access, [commercial portals](../architecture/commercial-portals.md) for trust boundaries and [verification cases](../evidence/verification.md#commercial-journey-cases) for acceptance. The [installed pilot](../reviews/helsinki-uat-2026-12-20.md) predates these capabilities. The package summary below identifies the implemented subset.
 
-**Development · 25 December 2026.** See [checkout and the workforce menus](../reviews/portal-experience.md#application-checkout-and-workforce-menus) for current local screens. Approve transfers in Applications and review initial coverage in Plans and billing.
+**Master `abb25c7` · 25 December 2026.** See [checkout and the workforce menus](../reviews/portal-experience.md#application-checkout-and-workforce-menus) for current local screens. Approve transfers in Applications and review initial coverage in Plans and billing.
 
-**Master `f2869b2` · 23 December 2026.** See [commercial access](../reference/access.md#commercial-access) and the [Phase 05 package](../evidence/phase05-commerce.md#merge-and-verification) for implemented controls. Plans and billing covers private Scale codes, acknowledged estimates, term requests and authorized statements. Only authorized finance staff can see internal costs. Invoice, provider and payment controls below remain future scope.
+**Phase 05 baseline · `f2869b2` · 23 December 2026.** See [commercial access](../reference/access.md#commercial-access) and the [Phase 05 package](../evidence/phase05-commerce.md#merge-and-verification) for implemented controls. Plans and billing covers private Scale codes, acknowledged estimates, term requests and authorized statements. Only authorized finance staff can see internal costs. Invoice, provider and card processing controls below remain future scope.
 
 ## Shared interaction design
 
@@ -80,7 +80,7 @@ Lead with a page preview for a new customer, active incidents for an on-duty res
 
 ### Managing a platform in the local package
 
-**25 December 2026 · development.** Start in [Portfolio](../../src/release/operations/portfolio.ts). Choose the platform by domain. The overview shows the current term, page verification, publication state and usage. The time zone stays with the platform when opening its plan and reviewing a coupon. Expand the term history for trial limits and UTC references. Closing a platform has a separate review step.
+**25 December 2026 · Master.** Start in [Portfolio](../../src/release/operations/portfolio.ts). Choose the platform by domain. The overview shows the current term, page verification, publication state and usage. The time zone stays with the platform when opening its plan and reviewing a coupon. Expand the term history for trial limits and UTC references. Closing a platform has a separate review step.
 
 | Task | Where to start | When the next action is unavailable |
 | --- | --- | --- |
@@ -118,7 +118,7 @@ Reserve seats atomically per organization for active identities and pending invi
 
 ### Managing a team in the local package
 
-**25 December 2026 · development.** See [access boundaries](../reference/access.md#team-directory-and-invitations) and [local verification](../reviews/portal-experience.md#team-management--25-december-2026).
+**25 December 2026 · Master.** See [access boundaries](../reference/access.md#team-directory-and-invitations) and [local verification](../reviews/portal-experience.md#team-management--25-december-2026).
 
 1. In **Team access**, choose a platform. A single managed platform opens directly when the inbox is empty. For a specific status page, follow **Team access** from Overview or **Team** from its workspace.
 2. **Members** groups roles by person. Search by address, or filter by page and role. A page shows its own assignments and roles inherited from the platform. Open **See all roles** to manage wider grants.

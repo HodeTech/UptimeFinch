@@ -12,6 +12,8 @@ On 23 December 2026 UTC, [PR 6](phase04-operations.md#merge-and-verification) me
 
 Later on 23 December 2026 UTC, [PR 7](phase05-commerce.md#merge-and-verification) merged Phase 05 at `f2869b2` under the [no-payment decision](../decisions/19-zero-charge-agreements.md). The PR quality gate passed. Master validation and packaging passed. The separate Master SonarCloud analysis failed and deployment was skipped.
 
+On 25 December 2026 UTC, [PR 8](pr-8-remediation.md#merge-and-verification) merged Phase 06 preparation, service monitoring and application checkout at `abb25c7`. Validation, packaging, monthly monitoring history and both SonarCloud quality gates passed. The Master workflow produced a pilot archive and skipped deployment. The separate shared CX33 profile was checked in isolation.
+
 The last recorded private installation remains [PR 2](https://github.com/HodeTech/UptimeFinch/pull/2) at `87787ee`. The [owner review follow-up](pr-2-remediation.md) defines registration and eligibility for that release. See [current product capabilities and gaps](../reviews/product-capabilities-tr.md) for the scope of the merged package.
 
 ## Procedure

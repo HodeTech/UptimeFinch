@@ -15,7 +15,7 @@ Open the printed path and select **Paketleri gör**. The Turkish cards and calcu
 
 ## The experience in one view
 
-The development package follows [application checkout v1](../reference/contracts.md#application-checkout-v1) from 25 December 2026. The historical prototype above predates checkout.
+Master `abb25c7` follows [application checkout v1](../reference/contracts.md#application-checkout-v1) from 25 December 2026. The historical prototype above predates checkout.
 
 ```mermaid
 flowchart TD

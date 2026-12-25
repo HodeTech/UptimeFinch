@@ -14,7 +14,7 @@
 | `f2869b2` · [Master analysis](https://github.com/HodeTech/UptimeFinch/runs/158941900640) | GitHub marked the check cancelled. SonarCloud reported a failed analysis without a cause or annotations. |
 | Local verification | On the PR head the coverage run passed 752 tests, the production build packaged 70 files and the isolated Docker checks passed. On the merge, `npm run check` passed type checking, lint and all 752 tests with none skipped. |
 
-[P1-UAT](../roadmap/current.md#acceptance-register) remains blocked. The SonarCloud administrator should inspect the failed task, confirm a successful Master analysis and verify [PR coverage import](../runbooks/journey.md#quality-and-release-evidence). Review the reported issues and record owner UAT separately.
+[P1-UAT](../roadmap/current.md#acceptance-register) was blocked at this revision. The [subsequent PR 8 merge](pr-8-remediation.md#merge-and-verification) passed Master analysis. [PR coverage import](../runbooks/journey.md#quality-and-release-evidence), issue triage and owner UAT remain open.
 
 The last recorded private CX33 installation is `87787ee`. Before any activation, qualify the [existing store transition](../runbooks/cx33-production.md#existing-stores-before-helper-installation) and the [customer checkpoint](../runbooks/cx33-production.md#customer-checkpoint-and-reconciliation) in isolation. [F06-01](../roadmap/phase06-continuity-and-production-acceptance.md#f06-01--choose-the-runtime-from-measurements) is the next engineering decision.
 

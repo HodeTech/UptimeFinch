@@ -4,17 +4,16 @@
 
 **Through 25 December 2026, Istanbul.** This is the completion record. Each section identifies the environment and evidence. Local implementation, a private deployment and an accepted commercial release are separate outcomes. For future entries add the date, phase task ID, result, revision, two reviews, verification scope and link to the evidence. Record the implementation once even if several acceptance decisions use it.
 
-## Application checkout and workforce navigation · 25 December 2026, Istanbul
+## PR 8 · Phase 06 preparation, monitoring and applications · 25 December 2026, Istanbul
 
-**Local development only.** [Checkout v1](../reference/contracts.md#application-checkout-v1) adds first-month coupons and scoped manual transfer approval before technical review. [Eleven workforce destinations and verification](../reviews/portal-experience.md#application-checkout-and-workforce-menus) · [v20 rehearsal](../runbooks/cx33-production.md#application-checkout-rehearsal). No hosted opening or bank transaction.
+**Complete and merged.** [PR 8](../evidence/pr-8-remediation.md#merge-and-verification) merged `71cf3f5` into Master at `abb25c7`. The [two deliveries and four independent reviews](../evidence/phase06-preparation.md#scope-and-reviews) started from `fdedd86` on 24 December in Istanbul.
 
-## Service monitoring and portals · 25 December 2026, Istanbul
+- [x] Prepare a clean, held shared CX33 profile, portals and recovery under [ADR-20](../decisions/20-shared-cx33-preparation.md) · `74f8554` → `546c6b0` → `9bf38fd`.
+- [x] Add independent bulletin, load and acceptance checks · `93ba9e4` → `8b34dac` → `adc4c42`.
+- [x] Connect [service monitoring](../evidence/service-monitoring.md) to service setup, status history and [website, team and platform workspaces](../reviews/portal-experience.md).
+- [x] Add [first-month coupons and manual transfer approval](../reference/contracts.md#application-checkout-v1), [eleven workforce destinations](../reviews/portal-experience.md#application-checkout-and-workforce-menus) and [v20 recovery checks](../runbooks/cx33-production.md#application-checkout-rehearsal).
 
-[Local monitoring](../evidence/service-monitoring.md), the [website, applications, team and platform workspaces](../reviews/portal-experience.md) and [review corrections](../evidence/pr-8-remediation.md) are on development. This changes neither the merged task count nor the external acceptance register.
-
-## Phase 06 · 24 December 2026, Istanbul
-
-**Local preparation on development.** From `fdedd86`, [ADR-20](../decisions/20-shared-cx33-preparation.md) and [two deliveries with four independent reviews](../evidence/phase06-preparation.md#scope-and-reviews) prepared the clean held profile through `9bf38fd` and independent publication, recovery, load and evidence tools through `adc4c42`. [F06-01 through F06-11](../evidence/phase06-preparation.md#remaining-decisions) retain their specific hosted or owner outcomes. No deployment, customer onboarding, provider or paid operation occurred.
+[F06-01 through F06-11](../evidence/phase06-preparation.md#remaining-decisions) require their own hosted evidence and owner decisions. No deployment, customer onboarding, bank transaction or provider activation occurred.
 
 ## Phase 05 · 23 December 2026
 
