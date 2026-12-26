@@ -2,7 +2,7 @@
 
 **For messaging operators.** Who can receive this update? Intersect the reviewed page audience with verified consent at publication and again just before each send. A queued job grants no authority. See [notification recovery](../runbooks/delivery.md).
 
-**22 December 2026 · Email work paused.** [HodeMail](../integrations/hodemail.md) is the planned service for account and subscriber mail. The release still uses Resend for account and operational mail. The gateway and callback below describe the local subscriber fixture. HodeMail integration and sender qualification remain pending.
+**26 December 2026 · Local integration.** [HodeConnect](../integrations/hodeconnect.md) supports three opt-in flows. The existing Resend route and isolated subscriber gateway remain separate. Subscriber contracts and hosted qualification are pending.
 
 ## Enrollment
 

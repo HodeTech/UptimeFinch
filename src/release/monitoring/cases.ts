@@ -1,3 +1,4 @@
+import { impact as notifyImpact } from '../hodeconnect/intent.ts';
 import { endorse, endorsedBy } from '../operations/endorsement.ts';
 import { compareIdentifiers } from '../../domain/identifiers.ts';
 import { dependencyDeadlines, liveDisplay } from './history.ts';
@@ -79,6 +80,9 @@ function attach(store: Store, r: Registration, slot: number, symptom: Symptom, r
   reviewer=NULL,credential=NULL,reference=NULL,requested=NULL WHERE id=?`,
       [evidence, impact, slot, last.id]
     );
+    if (symptom==='impact' && (result.raw.state==='down'||result.raw.state==='degraded') &&
+        JSON.parse(last.impact).state!==result.raw.state)
+      notifyImpact(store,last.id,last.generation,result.raw.state,slot);
     return;
   }
   const reopen = last?.closed != null && last.disposition !== 'scope-ended' && now - last.closed <= windowMs;
@@ -105,6 +109,8 @@ function attach(store: Store, r: Registration, slot: number, symptom: Symptom, r
         [...key, now, now + windowMs, last?.id ?? null, evidence, evidence, slot, impact]
       )!;
   signal(store, r, reopen ? 'reopen' : 'open', current);
+  if (symptom==='impact' && (result.raw.state==='down'||result.raw.state==='degraded'))
+    notifyImpact(store,current.id,current.generation,result.raw.state,slot);
   store.event('measurement', reopen ? 'case_reopen' : 'case_open', String(current.id));
 }
 
@@ -366,6 +372,8 @@ function transition(store: Store, actor: Actor, cmd: Command, item: Detail) {
       ]
     );
     signal(store, item, 'transition-' + item.version + '-' + stage, item);
+    if(stage==='closed' && disposition==='recovered' && item.symptom==='impact')
+      notifyImpact(store,item.id,item.generation,'recovered',item.slot);
   }
   const reviewEvent = move ? 'dismiss_review' : 'dismiss_request';
   store.event(actor.id, reason ? reviewEvent : 'case_' + stage, String(cmd.id));

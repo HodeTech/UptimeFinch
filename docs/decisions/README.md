@@ -26,5 +26,6 @@
 | [ADR-20](20-shared-cx33-preparation.md) | Shared CX33 preparation, clean start and independent publication |
 | [ADR-21](21-service-monitoring.md) | Regional checks, product counters and reviewed service-day percentages |
 | [ADR-22](22-application-transfers.md) | Application prices, percentage coupons and manual transfer approval |
+| [ADR-23](23-hodeconnect.md) | Scoped HodeConnect transport, eligibility, recovery and cutover |
 
 Use a successor for changed accepted decisions. Follow the [implementation workflow](../roadmap/current.md#implementation-and-review) and link validation evidence from the [completion record](../roadmap/completed-works.md).

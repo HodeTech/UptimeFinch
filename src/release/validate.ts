@@ -296,6 +296,23 @@ try {
       const address = key.open(scope + String(row.id), String(row.sealed));
       check(key.hash('address/' + String(row.page), address.toLowerCase()) === row.lookup);
     }
+  if (revision >= 21) {
+    check(!db.prepare(`SELECT 1 FROM hc_outbox WHERE (state='pending')<>(payload IS NOT NULL)
+      OR (message IS NOT NULL AND payload IS NOT NULL) OR (lookup AND attempts=0)
+      OR (uncertain AND firstTry IS NULL) OR expires<=created OR purpose NOT IN ('accounts','alerts','billing')`).get());
+    for (const row of db.prepare('SELECT * FROM hc_outbox WHERE authority IS NOT NULL OR payload IS NOT NULL').iterate()) {
+      const auth = JSON.parse(key.open('hc-auth/' + row.id, String(row.authority)));
+      check(auth.kind === row.purpose);
+      if (row.payload) {
+        const sealed = JSON.parse(key.open('hc-body/' + row.id, String(row.payload)));
+        const data = JSON.parse(sealed.body);
+        const {organization, project, application, environment, profile} = data.sender;
+        check([organization,project,application,environment].join('/') === row.scope && profile === row.purpose &&
+          data.reference === row.id && key.hash('hc-recipient', data.to.address) === row.recipient &&
+          Date.parse(data.expiresAt) === row.expires && /^[\w-]{32}$/u.test(sealed.key));
+      }
+    }
+  }
   check(!db.prepare('SELECT count(*) FROM events HAVING count(*)<>max(seq)-min(seq)+1').get());
   for (const [scope, sql] of [
     ['factor/', "SELECT id,factor AS sealed FROM principals WHERE portal='management'"],

@@ -1,0 +1,75 @@
+{
+  "accounts": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "code",
+      "validMinutes"
+    ],
+    "properties": {
+      "code": {
+        "type": "string",
+        "pattern": "^[0-9]{6}$(?![\\s\\S])",
+        "writeOnly": true
+      },
+      "validMinutes": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10
+      }
+    }
+  },
+  "alerts": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "monitor",
+      "state",
+      "incidentId"
+    ],
+    "properties": {
+      "monitor": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 80,
+        "pattern": "^[^\\u0000-\\u001f\\u007f<>]+$(?![\\s\\S])"
+      },
+      "state": {
+        "type": "string",
+        "enum": [
+          "degraded",
+          "down",
+          "recovered"
+        ]
+      },
+      "incidentId": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{1,96}$(?![\\s\\S])"
+      }
+    }
+  },
+  "billing": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "plan",
+      "renewalDate",
+      "accountPage"
+    ],
+    "properties": {
+      "plan": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 80,
+        "pattern": "^[^\\u0000-\\u001f\\u007f<>]+$(?![\\s\\S])"
+      },
+      "renewalDate": {
+        "type": "string",
+        "format": "date"
+      },
+      "accountPage": {
+        "const": "billing"
+      }
+    }
+  }
+}

@@ -137,3 +137,15 @@ tests:
       - eval_time: 5m
         alertname: UptimeFinchRecoveryUnverified
         exp_alerts: *absent
+  - interval: 1m
+    input_series:
+      - series: 'uptimefinch_writer_hodeconnect_attention{instance="east"}'
+        values: '0 1 1 0'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: UptimeFinchMailIntegration
+        exp_alerts:
+          - exp_labels: {instance: east, severity: critical}
+      - eval_time: 3m
+        alertname: UptimeFinchMailIntegration
+        exp_alerts: []

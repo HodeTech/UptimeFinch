@@ -1,0 +1,14 @@
+{
+  "accounts": {
+    "tr-TR": { "subject": "UptimeFinch giriş kodunuz", "body": "Tek kullanımlık giriş kodunuz {{code}}. Bu kod isteğinizden itibaren 10 dakika geçerlidir. Kodu kimseyle paylaşmayın. Giriş yapmayı siz istemediyseniz bu iletiyi yok sayın." },
+    "en-US": { "subject": "Your UptimeFinch sign-in code", "body": "Your one-time sign-in code is {{code}}. It expires 10 minutes after your request. Keep it private. If you did not request a code, ignore this email." }
+  },
+  "alerts": {
+    "tr-TR": { "subject": "UptimeFinch hizmet durumu değişti", "body": "{{monitor}} için son durum: {{state}}. Olay numarası {{incidentId}}. Güncel ölçümleri ve müdahale adımlarını yönetici panelinde inceleyin." },
+    "en-US": { "subject": "UptimeFinch service status changed", "body": "The latest status for {{monitor}} is {{state}}. Incident reference {{incidentId}}. Review current measurements and response steps in the admin portal." }
+  },
+  "billing": {
+    "tr-TR": { "subject": "UptimeFinch hizmet süreniz yakında doluyor", "body": "{{plan}} paketinizin bitiş tarihi {{renewalDate}} (UTC). Otomatik yenileme veya tahsilat yapılmaz. Hizmetin devamı için paket ve faturalama ayarlarınızı inceleyin. {{billingUrl}}" },
+    "en-US": { "subject": "Your UptimeFinch service term ends soon", "body": "Your {{plan}} term ends on {{renewalDate}} (UTC). There is no automatic renewal or charge. Review your plan and billing settings to continue service. {{billingUrl}}" }
+  }
+}

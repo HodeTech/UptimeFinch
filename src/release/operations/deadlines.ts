@@ -1,3 +1,4 @@
+import { renewal } from '../hodeconnect/intent.ts';
 import { randomToken } from '../../lib/crypto.ts';
 import { currentSession, freshActor } from '../accounts/sessions.ts';
 import { check, day, minute, type Actor, type Store } from '../core.ts';
@@ -138,22 +139,33 @@ export function confirmTerm(store: Store, actor: Actor, domain: string, id: stri
   });
 }
 
-// Only the local qualification outbox consumes these notices. A later revision
+// A confirmed checkout extends service beyond the trial. Never ask its owner
+// to renew at the earlier trial boundary or treat a promotion as paid service.
+function reminderDeadline(store: Store, row: Term) {
+  if (row.until === row.effectiveEnd) return row.effectiveEnd;
+  if (store.config.hodeConnect?.billing?.mode === 'send' && store.db.get(
+    'SELECT 1 FROM admission_period WHERE domain=? AND deadline=?', [row.domain, row.until]
+  )) return row.until;
+  return 0;
+}
+
+// Only an opted-in billing route receives eligible milestones. A later revision
 // supersedes a pending milestone but never repeats one already recorded.
 export function reminders(store: Store, domain: string) {
   const { db } = store;
   const row = term(store, domain);
   db.run('DELETE FROM term_reminder WHERE domain=?', [domain]);
+  const end = reminderDeadline(store, row);
   if (
-    row.until !== row.effectiveEnd ||
+    !end ||
     row.benefit === 'days' ||
     row.benefit === 'sponsor' ||
     row.retired !== null ||
-    row.effectiveEnd <= store.now
+    end <= store.now
   )
     return;
   for (const days of [7, 3, 1]) {
-    const due = row.effectiveEnd - days * day;
+    const due = end - days * day;
     db.run(
       `INSERT INTO term_reminder SELECT ?,?,?,? WHERE NOT EXISTS(
      SELECT 1 FROM term_notice WHERE domain=? AND reference=?)`,
@@ -176,7 +188,8 @@ export function reminderWork(store: Store) {
       job.milestone,
     ]);
     const row = term(store, job.domain);
-    const left = row.effectiveEnd - store.now;
+    const end = reminderDeadline(store, row);
+    const left = end - store.now;
     const previous = job.milestone === 7 ? 3 : job.milestone === 3 ? 1 : 0;
     if (
       row.retired !== null ||
@@ -185,7 +198,7 @@ export function reminderWork(store: Store) {
       row.version !== job.version ||
       left <= previous * day ||
       left > job.milestone * day ||
-      job.due !== row.effectiveEnd - job.milestone * day
+      job.due !== end - job.milestone * day
     )
       return 'obsolete';
     const reference = 'days/' + job.milestone;
@@ -199,6 +212,7 @@ export function reminderWork(store: Store) {
       ]).changes
     )
       return 'obsolete';
+    if (end !== row.effectiveEnd) renewal(store, row, job.milestone);
     store.event('writer', 'term_reminder', job.domain);
     return 'recorded';
   });

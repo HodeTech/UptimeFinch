@@ -1,6 +1,6 @@
 # UptimeFinch by HodeTech
 
-**Email hold · 22 December 2026, Istanbul.** [Owner decision](docs/reviews/owner.md#email-delivery--22-december-2026) and [HodeMail handoff](docs/integrations/hodemail.md). Keep provider integration, migration, qualification with a provider and real notices paused. Subscriber exercises use an isolated synthetic sink. Preserve existing account mail settings.
+**Email · 26 December 2026, Istanbul.** [Owner direction](docs/reviews/owner.md#hodeconnect-integration) and [HodeConnect handoff](docs/integrations/hodeconnect.md). Local integration and isolated synthetic testing are authorized. Preserve installed settings. Keep external provisioning, live notices, private cutover and provider qualification paused. Subscriber exercises use an isolated synthetic sink.
 
 UptimeFinch is a shared service for checking product health and communicating incidents. Its first page is intended for `status.relavium.ai`. A developer should be able to see that one model family is failing while the gateway and other families work. LearnStack tests the same idea with a disrupted classroom and working learning resources.
 

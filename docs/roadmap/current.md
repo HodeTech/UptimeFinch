@@ -4,7 +4,7 @@
 
 [End-to-end phase review](../evidence/phase-model-review.md) · [Completed work](completed-works.md) · [Deferred findings](deferred-tasks.md) · [Feature inventory in Turkish](../reviews/product-capabilities-tr.md) · [Verification cases](../evidence/verification.md) · [Release procedure](../runbooks/release.md)
 
-**Phase 01 · Complete and merged.** [Subscriptions and notifications](../evidence/pr-3-remediation.md#merge-and-verification) passed isolated checks. Real delivery awaits HodeMail.
+**Phase 01 · Complete and merged.** [Subscriptions and notifications](../evidence/pr-3-remediation.md#merge-and-verification) passed isolated checks. Real delivery awaits HodeConnect contract extensions and sender qualification.
 
 **Phase 02 · Complete and merged.** The [monitoring and history package](../evidence/phase02-monitoring.md#scope-and-reviews) still needs live observation, named consumer acceptance and separate approval for public uptime percentages.
 
@@ -27,7 +27,7 @@
 | Task | Owner | State | Next verification |
 | --- | --- | --- | --- |
 | F06-01 | Platform | Baseline started | Verify continuity of the 72-hour window and reconcile the deployment record. Compare hosted runtimes, region and measured headroom. Verify pilot isolation, independent restore capacity, costs and duty coverage. |
-| F06-02 | Release | Awaiting hosted evidence | Verify existing state and isolated rollback, then two 72-hour host windows. Mail migration paused. |
+| F06-02 | Release | Awaiting hosted evidence | Verify existing state and isolated rollback, then two 72-hour host windows. HodeConnect hosted cutover pending. |
 | F06-03 | Reliability | Awaiting hosted evidence | Obtain [two-network evidence](../runbooks/independent-bulletin.md#binding-worksheet). |
 | F06-04 | Incident lead | Awaiting hosted evidence | Prove independent custody, correction and return in a timed drill. |
 | F06-05 | Operations | Awaiting hosted evidence | Verify alerts, off-site restore, saturation and neighbor impact. |
@@ -38,7 +38,7 @@
 | F06-10 | Finance | Blocked | Require separate paid pilot approval after settlement evidence. |
 | F06-11 | Product | Planned | Preserve per-offer holds and verify scope before any extension. |
 
-**22 December · Messaging and Identity · Email work paused.** The [owner decision](../reviews/owner.md#email-delivery--22-december-2026) selects HodeMail. Keep the existing Resend paths unchanged until migration. Resume under F06-02 when the owner reopens the work and the [contract gaps](../integrations/hodemail.md) have a reviewed disposition. F06-06 owns separate sender qualification. Independent engineering can proceed.
+**26 December · Messaging and Identity.** [Local HodeConnect integration](../integrations/hodeconnect.md) resumes under F06-02. Schema v21 adds an encrypted outbox and event checkpoints. The [owner direction](../reviews/owner.md#hodeconnect-integration) keeps live sending and cutover separate. F06-06 owns sender qualification.
 
 ## Where we stand
 
@@ -112,14 +112,14 @@ Carry each ID forward unchanged. The last column gives the implementation input 
 | P3-TRANSPORT | Open | Authenticated handoff, isolated workers and outside observers | [F02-02](phase02-monitoring-history-and-api.md#f02-02--operate-two-independent-observers-and-authenticated-intake) with [F04-03](phase04-customer-and-support-operations.md#f04-03--review-prove-ownership-and-activate-exactly-once) · Integration |
 | P3-REVIEW | Open | Participant remediation and activation J06–J07 | [F04-03](phase04-customer-and-support-operations.md#f04-03--review-prove-ownership-and-activate-exactly-once) · Operations |
 | P4-CONTROL | Open | Real domain custody, privileged recovery, grants and J08–J09 | [F06-03](phase06-continuity-and-production-acceptance.md#f06-03--deliver-independent-public-reads) with [F04-04](phase04-customer-and-support-operations.md#f04-04--manage-invitations-and-roles) · Identity |
-| P4-INCIDENT | Blocked | [HodeMail subscriber delivery](../integrations/hodemail.md#qualification-and-reversal) pending. Repeat J10 with multi-service maintenance, publication and confirmed preferences. | [F03-05](phase03-branding-and-publishing.md#f03-05--schedule-maintenance) with [F01-05](phase01-subscriptions-and-notifications.md#f01-05--provider-feedback-quotas-and-reconciliation) · Communications |
+| P4-INCIDENT | Blocked | [HodeConnect subscriber delivery](../integrations/hodeconnect.md#qualification-and-reversal) pending. Repeat J10 with multi-service maintenance, publication and confirmed preferences. | [F03-05](phase03-branding-and-publishing.md#f03-05--schedule-maintenance) with [F01-05](phase01-subscriptions-and-notifications.md#f01-05--provider-feedback-quotas-and-reconciliation) · Communications |
 | P4-USABILITY | Open | Hosted EN/TR participants, degraded paths and assistive technology | [F06-06](phase06-continuity-and-production-acceptance.md#f06-06--hosted-qualification) · Design |
 | P5-OPS | Open | Authorized portfolios, support and provider-independent J11–J13 | [F04-07](phase04-customer-and-support-operations.md#f04-07--resolve-support-cases-across-both-portals) with [F05-04](phase05-billing-and-commercial-operations.md#f05-04--deliver-customer-and-finance-screens) · Operations |
 | P5-FINANCE | Open | External invoice documents, settlement and reconciliation | [F06-09](phase06-continuity-and-production-acceptance.md#f06-09--provider-sandbox-and-external-reconciliation) · Finance |
 | P5-EXIT | Open | Assisted migration, ownership recovery, consent transfer and exit J14 | [F04-08](phase04-customer-and-support-operations.md#f04-08--migrate-export-and-leave-safely) · Privacy |
 | P6-RUNTIME | In progress | Staging impact, reversal, assurance, isolation, cost and R02/R11/R12 | [F06-02](phase06-continuity-and-production-acceptance.md#f06-02--integrate-the-chosen-store-deployment-and-recovery-boundaries) with [F06-05](phase06-continuity-and-production-acceptance.md#f06-05--prove-diagnostics-backup-load-and-recovery) · Platform |
 | P6-CONTINUITY | In progress | Independent reader, bulletin, duty coverage and R01/R03–R07/R09/R10 | [F06-04](phase06-continuity-and-production-acceptance.md#f06-04--publish-an-independent-backup-status-page) with [F06-06](phase06-continuity-and-production-acceptance.md#f06-06--hosted-qualification) · Reliability |
-| P6-PRIVACY | Blocked | [HodeMail sender evidence](../integrations/hodemail.md#qualification-and-reversal) pending. Review processor approval, both senders and R08. | [F06-06](phase06-continuity-and-production-acceptance.md#f06-06--hosted-qualification) with [F01-05](phase01-subscriptions-and-notifications.md#f01-05--provider-feedback-quotas-and-reconciliation) · Privacy |
+| P6-PRIVACY | Blocked | [HodeConnect sender evidence](../integrations/hodeconnect.md#qualification-and-reversal) pending. Review processor approval, both senders and R08. | [F06-06](phase06-continuity-and-production-acceptance.md#f06-06--hosted-qualification) with [F01-05](phase01-subscriptions-and-notifications.md#f01-05--provider-feedback-quotas-and-reconciliation) · Privacy |
 | P6-RELAVIUM | Open | Funded Scale, actual paired revisions, H1–H7, opening and first period | [F06-07](phase06-continuity-and-production-acceptance.md#f06-07--relavium-first) · Relavium owner |
 | P6-LEARNSTACK | Open | Separate funding, approved cohort, R13, opening, first period and J15 | [F06-08](phase06-continuity-and-production-acceptance.md#f06-08--learnstack-second) · LearnStack owner |
 | P7-PROVIDER | Open | Seller and provider contract, authoritative sandbox lifecycle and rollback | [F06-09](phase06-continuity-and-production-acceptance.md#f06-09--provider-sandbox-and-external-reconciliation) · Finance |

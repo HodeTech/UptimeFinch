@@ -1,3 +1,4 @@
+import { mailHealth } from './hodeconnect/monitor.ts';
 import { observedCutoff } from '../domain/m1/slot.ts';
 import { controls, decisions } from './subscribers/operations.ts';
 import type { Hono } from 'hono';
@@ -59,7 +60,7 @@ export function gauges(store: Store) {
       now - 4 * 60000,
     ]
   )!;
-  return counts;
+  return { ...counts, ...mailHealth(store) };
 }
 function priorities(values: Record<string, number>, tr: ReturnType<typeof t>) {
   const items: string[] = [];
@@ -91,6 +92,11 @@ function priorities(values: Record<string, number>, tr: ReturnType<typeof t>) {
         'İzleme gecikti. Değerlendirme sürecini ve son tamamlanan dakikayı kontrol edin.'
       )
     );
+  if (values.hodeconnect_attention)
+    items.push(tr(
+      'Email needs attention. Check HodeConnect credentials, the event reader and unresolved messages before resuming.',
+      'E-posta gönderimini yeniden açmadan önce HodeConnect kimliklerini, olay takibini ve sonucu belirsiz iletileri kontrol edin.'
+    ));
   if (values.missing_probe_series)
     items.push(
       tr(
@@ -160,6 +166,7 @@ export function diagnostics(admin: Hono, store: Store, m: Telemetry) {
       subscriber_reconcile_seconds: tr('Oldest unresolved submission (s)', 'En eski belirsiz gönderim (sn)'),
       slot_retention_lag_seconds: tr('Minute retention delay (s)', 'Dakika kaydı temizleme gecikmesi (sn)'),
       observation_retention_lag_seconds: tr('Observation retention delay (s)', 'Ölçüm temizleme gecikmesi (sn)'),
+      hodeconnect_attention: tr('HodeConnect needs attention', 'HodeConnect kontrolü gerekli'),
       mail_queued: tr('Queued messages', 'Sıradaki e-postalar'),
       mail_retrying: tr('Retrying messages', 'Yeniden denenen e-postalar'),
       mail_unconfirmed: tr('Unconfirmed messages', 'Teslimi belirsiz e-postalar'),

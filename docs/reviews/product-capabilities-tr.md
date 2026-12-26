@@ -78,7 +78,7 @@
 - Ziyaretçi etkin diller arasında geçiş yapabilir. Ekibin eksik çevirileri tamamlaması gerekir. Dili kaldırılan abonenin yeni dil seçimi beklenir.
 - Birden fazla hizmeti etkileyen olay, düzeltme ve yeniden açılma sonrasında aynı bağlantıdan izlenebilir. Bildirilen etki, ölçülen süreyi değiştirmez.
 - Launch’ta yazar önizlemeden sonra metni gönderir. Yayın yetkisi varsa kendisi de yayımlayabilir. Team ve Scale’de şablon kullanılabilir. Onay ve yayın için yazardan farklı bir yayıncı gerekir. Gönderim kararı, onaylanan metne ve alıcı kapsamına bağlıdır.
-- Planlı bakım ayrı görünür. Bitiş saati geldiğinde ekip sonucu doğrular. Gecikmiş bir başlangıç bildirimi gönderilmez. [Gerçek e-posta çalışmaları](../integrations/hodemail.md) beklemede.
+- Planlı bakım ayrı görünür. Bitiş saati geldiğinde ekip sonucu doğrular. Gecikmiş bir başlangıç bildirimi gönderilmez. [Gerçek e-posta çalışmaları](../integrations/hodeconnect.md) beklemede.
 
 ## Faz 02 · Master paketinde doğrulanan özellikler
 
@@ -97,7 +97,7 @@
 
 [Faz 01’in beş geliştirme işi](../roadmap/phase01-subscriptions-and-notifications.md) tamamlandı. Sayfaya veya belirli hizmetlere abone olma, doğrulama, tercih yönetimi, çıkış ve silme istekleri beş dilde kullanılabiliyor. İki müşterili provada yazıcı durduğunda da abonelikten çıkış ve doğru durum sayfasına dönüş çalıştı. Prova yalnızca sentetik adresler ve yerel test sunucusuyla yapıldı.
 
-[22 Aralık kararı](owner.md#email-delivery--22-december-2026) uyarınca gerçek abone gönderimleri kapalı. Resend kullanan mevcut hesap ve işletim e-postalarının taşınması ve abone gönderimleri [HodeMail](../integrations/hodemail.md) hazır olduğunda, ayrı onayla ele alınacak.
+[22 Aralık kararı](owner.md#email-delivery--22-december-2026) uyarınca gerçek abone gönderimleri kapalı. [HodeConnect](../integrations/hodeconnect.md) ile giriş, ekip durum bildirimi ve paket süresi hatırlatması yerel ortamda sınandı. Kayıt, kurtarma, başvuru, destek ve abone iletilerinde yeni sözleşmeler gerekiyor. Mevcut kurulum değişmedi.
 
 Davetli ekipler UptimeFinch pilotunda kendi alan adlarında beş dilde hizmet duyurusu yayımlayabiliyor. Kesinti tespiti ve ölçüm geçmişi yerelde doğrulandı. Canlı izleme ve abone e-postaları için ayrı kabul gerekiyor. Ücretli, kendi kendine satın alınabilir bir hizmet olarak genel satışa hazır değil.
 
@@ -160,7 +160,7 @@ Güncel iş sırası, kabul ölçütleri ve bağımlılıklar [altı fazlı plan
 
 **26 Aralık · [Yerel doğrulama](../evidence/phase06-execution.md).** `development` dalında kapasite ölçümü, izleme alarmları ve yönetici tanılama ekranı güncellendi. Başvuruya kapatılan paketler site ve portal seçeneklerinden birlikte kaldırılabiliyor. Tüm paketler kapandığında kullanıcı, kaydedemediği bilgileri klavyeyle seçip kopyalayabiliyor. Önceden gönderilmiş siparişler ve yetkili havale incelemesi korunuyor. Bu sürümde başvuru paketlerinden hiçbiri ayrıca kapatılmadı. Paylaşımlı kurulum paketi bakım kilidiyle çalışıyor. Önceki test ortamı üretim kurulumundan ayrı değerlendiriliyor.
 
-**Paylaşımlı CX33 için hazırlık.** [Yerel paket](../evidence/phase06-preparation.md) boş veritabanlarıyla ve bakım kilidiyle başlar. Site ve portallar örnek veri sunmaz. Giriş, başvuru ve gerçek gönderim kapalıdır. Bağımsız duyuru, yedek ve kurtarma araçları yerel olarak doğrulandı. Sırada mevcut kurulumun, kaynakların ve bağımsız yedek alanının ek maliyet oluşturmadan yeterli olup olmadığını doğrulamak var. Ödeme sağlayıcısı bağlantısı ve tahsilat kapsam dışında. E-posta çalışmaları HodeMail kararı gereği bekliyor.
+**Paylaşımlı CX33 için hazırlık.** [Yerel paket](../evidence/phase06-preparation.md) boş veritabanlarıyla ve bakım kilidiyle başlar. Site ve portallar örnek veri sunmaz. Giriş, başvuru ve gerçek gönderim kapalıdır. Bağımsız duyuru, yedek ve kurtarma araçları yerel olarak doğrulandı. Sırada mevcut kurulumun, kaynakların ve bağımsız yedek alanının ek maliyet oluşturmadan yeterli olup olmadığını doğrulamak var. Ödeme sağlayıcısı bağlantısı ve tahsilat kapsam dışında. HodeConnect ile canlı gönderim ayrı onay bekliyor.
 
 1. **Abonelik ve bildirimler.** Pakette [abonelik onayı](../../src/release/subscribers/consent.ts), [gönderim ve kota takibi](../../src/release/subscribers/ledger.ts) ile bağımsız çıkış tamamlandı. Gerçek teslimat, sağlayıcı geri bildirimleri ve gizlilik kabulü bekliyor.
 2. **Ölçüm, arşiv ve süreklilik.** Faz 02 paketinde 90 günlük ölçüm görünümü ile paket bazlı duyuru arşivi doğrulandı. Team ve Scale için 365 gün yalnızca kapsamı onaylı saklama kuralıyla mümkün. Canlı ölçüm, bakım takviminin sunucuda doğrulanması ve bağımsız yedek yayın için kabul koşulları sürüyor.

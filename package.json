@@ -40,7 +40,9 @@
     "build:applications": "node website/build.mjs --release --applications",
     "build:production": "node website/build.mjs --release && node --import tsx scripts/package-release.mjs",
     "bench:continuity": "node --disable-warning=ExperimentalWarning --import tsx --test tests/continuity-benchmark.mjs",
-    "bench:archive": "node --disable-warning=ExperimentalWarning --import tsx --test tests/release-archive-benchmark.mjs"
+    "bench:archive": "node --disable-warning=ExperimentalWarning --import tsx --test tests/release-archive-benchmark.mjs",
+    "check:hodeconnect": "node --disable-warning=ExperimentalWarning --import tsx scripts/check-hodeconnect.mjs",
+    "mail:templates": "node --disable-warning=ExperimentalWarning --import tsx scripts/hodeconnect-templates.mjs"
   },
   "dependencies": {
     "@cf-wasm/photon": "0.4.2",

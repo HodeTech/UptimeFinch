@@ -78,6 +78,11 @@ def quarantine(db):
                    "AND NOT EXISTS(SELECT 1 FROM sponsorship WHERE offer=sponsor_offer.id)")
     if db.execute("SELECT 1 FROM schema_migrations WHERE version=20").fetchone():
         db.execute("DELETE FROM admission_discount")
+    if db.execute("SELECT 1 FROM schema_migrations WHERE version=21").fetchone():
+        db.execute("UPDATE hc_feed SET phase='status',generation=generation+1,version=version+1,"
+                   "cursor=NULL,through='',polled=NULL")
+        db.execute("UPDATE hc_outbox SET epoch=epoch+1,lease=0,revision=0,cancel=1,payload=NULL,"
+                   "state=CASE WHEN message IS NULL THEN 'review' ELSE state END,reason='restore'")
     db.execute("DELETE FROM sessions")
     db.execute("DELETE FROM challenges")
     db.execute("DELETE FROM approvals WHERE page IN (SELECT id FROM pages WHERE state!='active')")
@@ -125,6 +130,8 @@ def approve(db, digest):
              "migration_export WHERE revoked=0 AND redeemed IS NULL",
              "migration_batch WHERE state='staged' OR body IS NOT NULL"),
         20: ("admission_discount",),
+        21: ("hc_feed WHERE phase<>'status' OR cursor IS NOT NULL OR through<>''",
+             "hc_outbox WHERE cancel<>1 OR payload IS NOT NULL OR state='pending' OR revision<>0"),
     }
     version = db.execute("SELECT max(version) FROM schema_migrations").fetchone()[0]
     for since, tables in checks.items():

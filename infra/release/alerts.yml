@@ -14,6 +14,10 @@ groups:
           or on(instance,job) (up{job="uptimefinch"} == 0)
         for: 2m
         labels: {severity: critical}
+      - alert: UptimeFinchMailIntegration
+        expr: uptimefinch_writer_hodeconnect_attention > 0
+        for: 30s
+        labels: {severity: critical}
       - alert: UptimeFinchBackupLate
         expr: |
           absent(uptimefinch:target) or

@@ -6,7 +6,7 @@ For the hosted commercial candidate, use the [deployment and hosting plan](comme
 
 [ADR-13](../decisions/13-production-runtime.md) proposes a portable writer for comparison with the edge design below. The [production design](production.md) retains independent public reading and emergency publication across both options.
 
-**Mail direction · 22 December 2026.** [HodeMail](../integrations/hodemail.md) is the planned service for account and subscriber mail. Integration is paused. The diagrams show the proposed boundary. The [current release](../reference/delivery.md#release-package) retains its existing transports.
+**Mail direction · 26 December 2026.** [HodeConnect](../integrations/hodeconnect.md) is available for isolated integration. Existing installations retain their configured routes. The diagrams show the proposed hosted boundary.
 
 ## Context
 
@@ -24,7 +24,7 @@ flowchart LR
     E --> S
     S --> R[Public reader]
     S --> Q[Delivery workers]
-    Q --> M[HodeMail planned]
+    Q --> M[HodeConnect planned]
     V[Visitor] --> R
     O --> F[Emergency bulletin]
     V --> F
@@ -54,7 +54,7 @@ flowchart TB
     A --> X
     B --> X
     Id[Independent staff identity] --> H
-    L --> HM[HodeMail planned]
+    L --> HM[HodeConnect planned]
     HM -->|Delivery events| L
     T --> Z[Encrypted archive]
     Pub[Recovery publisher] --> F[Private S3 origin and CloudFront]
@@ -62,7 +62,7 @@ flowchart TB
     G --> F
 ```
 
-Deploy independently versioned readers, intake, staff/subscriber endpoints and jobs. The public reader can access only its page's sanitized bucket and host mapping. Subscription submissions route to a separate tightly scoped handler. Jobs can share an artifact while retaining separate grants. Split production bindings from staging, including queues, object stores, callback identities and backups. No product database login. A scoped consumer reads HodeMail events and reconciles delivery independently of the public reader. Keep the public reader and consent handler on separate routes with distinct bindings. The recovery publisher has no permission to alter archive or production state.
+Deploy independently versioned readers, intake, staff/subscriber endpoints and jobs. The public reader can access only its page's sanitized bucket and host mapping. Subscription submissions route to a separate tightly scoped handler. Jobs can share an artifact while retaining separate grants. Split production bindings from staging, including queues, object stores, callback identities and backups. No product database login. A scoped consumer reads HodeConnect events and reconciles delivery independently of the public reader. Keep the public reader and consent handler on separate routes with distinct bindings. The recovery publisher has no permission to alter archive or production state.
 
 ## Write and publish
 

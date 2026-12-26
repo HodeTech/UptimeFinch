@@ -1,0 +1,58 @@
+# UptimeFinch and HodeConnect
+
+**26 December 2026 · Local integration only.** [Owner direction](../reviews/owner.md#hodeconnect-integration) · [ADR-23](../decisions/23-hodeconnect.md) · [Delivery boundaries](../reference/delivery.md). HodeConnect is the current name. The existing installation and [held shared profile](../runbooks/shared-cx33.md) remain unchanged.
+
+## Identity and responsibilities
+
+UptimeFinch development from `3ca9d8a` · F06-02 · Messaging and Identity. Reviewed HodeConnect `cd65a7c12da12970957f9f1398d9579675fc0d19`, its integration index and all thirteen guides under `docs/integrations`, REST v1 OpenAPI 0.7.0, template management API, example catalogs, Node client and integration fixtures. The [client](../../src/release/hodeconnect/client.ts) is product-owned. [Variable definitions](../../src/release/hodeconnect/variables.json) are the resolved OpenAPI shapes at that revision. Run the paired check again on any revision change.
+
+| Boundary | Decision |
+| --- | --- |
+| Scope and application | Separate applications under `hodetech/uptimefinch`, one per profile and environment. The local sink uses development only. Platform owns actual registrations, address, approved brand, quotas, private DNS, pinned destination and workload bindings. Private references pending. |
+| Portal writer | [Business event](../../src/release/hodeconnect/intent.ts) and encrypted outbox commit together. Only the writer calls the private API. Browser clients, external collectors and public readers have no transport credential. |
+| Operator and budget | Messaging on duty, Identity backup, Privacy for recipient decisions and Finance for limits. Named rotation, independent escalation channel, expected production volume, acceptable cost and first cohort pending. No production allowance inferred from a synthetic run. |
+| Content | Product and local language owners review subject, text, HTML, domains, mobile layout and assistive technology. Release owner pins exact content per environment. Editor credentials stay outside the writer. |
+
+## Supported flows
+
+Run `npm run mail:templates` to generate development draft inputs, separate contract requests and a local review page under `artifacts/hodeconnect`. The [copy](../../src/release/hodeconnect/templates.json) uses one occurrence of each required placeholder per language. The [builder](../../scripts/hodeconnect-templates.mjs) has no network path. The previews are illustrative. Only the HodeConnect engine renders actual mail.
+
+| Trigger and recipient | Mapping and time | Recheck and cancellation |
+| --- | --- | --- |
+| Explicit management or workforce login | `accounts / sign-in-code / 1`, request language. Six new decimal digits including leading zeroes, validMinutes 10, original ten-minute challenge. Deduplicate by challenge. | Eligibility, local access, device, factor binding and current proof. Replacement invalidates prior code. Five email attempts and recipient limits. The separate authenticator remains mandatory. No code conversion. |
+| Measured impairment, changed impact or confirmed recovery | `alerts / monitor-change / 1`. Operations staff with explicit `alertLocale` en or tr and current monitor domain. Opaque service label, state down, degraded or recovered and case-generation reference. Deduplicate per recipient, service, observation and transition. Maximum 15 minutes. | Recheck binding, active source, staff credential, domain and latest state. Supersede older work. Coverage gaps and false alert closure cannot imply recovery. Preserve the independent workforce inbox. |
+| Service period ending after checkout | `billing / renewal-reminder / 2` at 7, 3 and 1 days remaining, in the application language. Authenticated owner, plan from catalog, ISO date on the UTC contract calendar, accountPage billing. The platform derives the approved management origin plus /billing. | Deduplicate per domain and milestone. Require matching active owner, term revision, plan, period and workspace. Exclude trial-only, sponsored or extended terms. Expire before the next window, at most 24 hours. No automatic charge. Customer operations still require separate qualification. |
+
+All three use tr-TR and en-US, a single recipient and a random reference. No copies, custom headers, free subject, reply profile, external scheduling or provider choice. For example, a sign-in retry reuses the original request and message identity. A missing Turkish edition stops the profile. The adapter never substitutes English or another delivery path.
+
+## Additional contract requests
+
+The generated `contract-requests.json` is a platform handoff. Keep these purposes closed on v1 until schema, validation, derived links, render engine, discovery, permissions, feedback, cancellation and rollback are qualified. Never send the request document to the messages endpoint.
+
+- **Registration and recovery** each need a distinct purpose, eight decimal digits, one server challenge, ten minutes and no session authority. Synthetic code `01234567` must retain its first zero. Reject a numeric code, a replaced proof or a login template used for recovery. Keep existing [access](../../src/release/access.ts) behavior.
+- **Decisions, application receipts, private workspace readiness, owner and team invitations, support replies, term correction and staff inquiries** require separate transactional purposes. Derive portalUrl from an approved portal origin and an opaque authorized record. Recheck owner, assignment, membership, duty, current revision and expiry. Cap at 23 hours or earlier business deadline. Reject free URLs, unapproved recipients, forwarded inquiry text, attachments and customer data. Keep existing [account letters](../../src/release/mail.ts) and portal-only records on their own routes.
+- **Subscribers** require confirmation, incident, maintenance, correction and resolution in EN/TR/DE/FR/ES. Use [reviewed fields and scoped proofs](../../src/release/subscribers/worker.ts). Product, affected services, stage, publication time and update come only from the approved, readable revision in the selected language. Derive page and report URLs from the current verified host and private actions from the controlled origin. Preserve confirmation for 24 hours and the two-hour notice cutoff. Reject missing translations, raw links, cross-generation proofs and notices missing one-click withdrawal headers. Keep consent, suppression, deletion and reservations in the [existing ledger](../../src/release/subscribers/ledger.ts). Neither HTTP 202 nor the queue admission timestamp proves billable provider acceptance. Require a provider receipt identifier and UTC acceptance time before migration.
+
+## Configuration and operation
+
+Default is no `hodeConnect` entry. The existing invitation installation retains its Resend key for unchanged purposes. No additional Resend account or key is needed for the paired exercise. Shared maintenance rejects HodeConnect. Do not put a HodeConnect token in mailKey. No production settings are supplied here.
+
+For an isolated disposable writer, a sample fragment for one scope follows. The origin and base content are fixtures. A private configuration instead requires the platform-assigned HTTPS DNS origin, a matching private IPv4 pin in `ip`, and the exact staging or production scope. Select `address` only when discovery requires a choice. Confirm any alternate publication through the catalog. The standard publisher and editor remain separate.
+
+```json
+{"hodeConnect":{"accounts":{"mode":"send","scope":"hodetech/uptimefinch/accounts/development","origin":"https://127.0.0.1:3100","content":{"id":"uf-accounts-1","version":1}}}}
+```
+
+1. Platform supplies separate `messages.write`, `events.read`, `messages.read` and `messages.cancel` tokens with matching mTLS identities. Install the read-only files under the writer's systemd credentials directory with IDs `hc-<profile>-<right>-<suffix>`. Suffixes are `token` (43 base64url characters without newline), `ca.pem`, `client.pem`, `client-key.pem` and `expires` (binding end in UTC). Require owner-only files, certificates valid at most 24 hours, TLS 1.3, a dedicated product peer, private DNS and correct clock. Never use the staff VPN or management keys. Stage and rotate the complete bundle together before the earliest expiry. Recheck the revoked bundle and all four single rights.
+2. Keep new traffic closed. Run the platform's two-step, panel-initiated check per right from the product network. Record receipts privately. Normal discovery cannot qualify it. Verify one exact publication per language, schema and sender identity. Verify budget, limits and independent alarm delivery before opening one approved cohort.
+3. The [worker](../../src/release/hodeconnect/worker.ts) uses bounded five-second calls, six admission attempts, one scope at a time, persisted exponential delays, jitter, and Retry-After floors. A lease fences old writers. Unknown admissions keep their frozen bytes and opaque key. After expiry allow at most one exact lookup while the key is valid. Never create fresh work to resolve uncertainty. Cancel known queued messages by ID. Track late cancellations by status. A known unknown outcome goes to review.
+4. The [consumer](../../src/release/hodeconnect/feed.ts) checkpoints complete pages of 50 including empty pages. It buffers early events by message, records the highest revision and preserves suppression independently. Check the authorized diagnostics and [alert](../../infra/release/alerts.yml). Escalate unknown results immediately, queue age above 30 seconds for login or 300 seconds otherwise, three missed ten-second polls, identity lifetime below an hour, unmatched events and recovery holds. Use only aggregate metrics, sanitized request IDs and operation names.
+5. Remove encrypted requests on known admission or final refusal. Clean untouched expired work in batches. Uncertain payloads have at most one extra day for lookup. Keep mapped outcomes 31 days after expiry and processed events eight days. Protect unresolved evidence, encrypted authority and suppression for restricted reconciliation. Privacy must approve the retention window and independent suppression continuity before live use.
+
+## Qualification and reversal
+
+Use `npm run check:hodeconnect -- /path/to/built-checkout` with local Docker image postgres:18, OpenSSL and the pinned build. The exercise creates and removes an isolated database, uses the real local REST server, ephemeral TLS and the sink. It never edits the sibling project. Run `node --import tsx --test tests/release-hodeconnect.test.ts` for application-level failure paths.
+
+Set the affected profile to `drain` to refuse new work and cancel eligible queued work while retaining event and status access. Reconcile old jobs on the original route. Never migrate a pending submission to another provider. Freeze unconfirmed dispatch on mismatch. After a cursor gap read every known status, then replay from the oldest retained page. After restore advance generation, reset the revision floor and invalidate previous dispatch authority. Hold until independent comparison of old and new suppression, outstanding work and all effects. Preserve the [subscriber journal](../runbooks/delivery.md#sender-and-checkpoint-decisions) separately. Reversal requires a matching pre-upgrade checkpoint and compatible binaries, with old jobs reconciled before resumption.
+
+**Hosted decision · Hold.** No customer traffic, deployed identity, network check, real sender, feedback route, cost, provider, private pilot or backup qualification is implied. F06-06 still requires independent R08, J02 and J10 evidence.

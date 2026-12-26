@@ -300,6 +300,7 @@ try {
   assert.equal(commercial.prepare("SELECT name FROM schema_migrations WHERE version=18").get().name, 'commercial-integrity');
   assert.equal(commercial.prepare("SELECT name FROM schema_migrations WHERE version=19").get().name, 'monitoring-requests');
   assert.equal(commercial.prepare("SELECT name FROM schema_migrations WHERE version=20").get().name, 'application-checkout');
+  assert.equal(commercial.prepare("SELECT name FROM schema_migrations WHERE version=21").get().name, 'hodeconnect-outbox');
   commercial.close();
   const result = validate();
   assert.equal(result.status, 0, result.stderr);

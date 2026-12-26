@@ -272,7 +272,7 @@ function detail(c: Context, store: Store, user: Actor, row: Term, zone: string, 
     if (reminders.length)
       dates +=
         '<section><h2>' +
-        tr('Trial reminders', 'Deneme hatırlatmaları') +
+        tr('Service term reminders', 'Hizmet süresi hatırlatmaları') +
         '</h2>' +
         reminders
           .map(

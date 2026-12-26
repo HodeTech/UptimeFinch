@@ -42,7 +42,7 @@
 | F04-01–04 | Realm-bound accounts, assisted and self-service applications, private placement, team grants and ownership transfer | `4fd60d8` → `6f64599` → `877999f` |
 | F04-05–08 | Separate Scale staff and reader SAML, deadlines, cases, history, exports and fenced retirement | `f968613` → `2208c50` → `f8a3b24` |
 
-All 14 review threads closed. The [review fixes](../evidence/pr-6-remediation.md) and final [merge checks](../evidence/phase04-operations.md#merge-and-verification) cover interrupted activation, withdrawal, scoped queues and the legacy upgrade path. All 713 tests passed. [F05-01](phase05-billing-and-commercial-operations.md#f05-01--approve-and-version-the-catalog) was the next planned task at handoff. R15 and hosted acceptance remain open. The [email hold](../integrations/hodemail.md) continues.
+All 14 review threads closed. The [review fixes](../evidence/pr-6-remediation.md) and final [merge checks](../evidence/phase04-operations.md#merge-and-verification) cover interrupted activation, withdrawal, scoped queues and the legacy upgrade path. All 713 tests passed. [F05-01](phase05-billing-and-commercial-operations.md#f05-01--approve-and-version-the-catalog) was the next planned task at handoff. R15 and hosted acceptance remain open. The [email hold](../integrations/hodeconnect.md) continues.
 
 ## Phase 03 · 22 December 2026
 

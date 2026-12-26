@@ -13,7 +13,7 @@
 | [Master validation](https://github.com/HodeTech/UptimeFinch/actions/runs/50938316778) | Passed on `d42c9f1`. All 326 application tests, 15 site tests, EN/TR journeys, 72 accessibility scans, Linux unit checks and the isolated 65-file archive rehearsal passed. The workflow saved `release-50938316778-1` and skipped deployment. |
 | [Master analysis](https://github.com/HodeTech/UptimeFinch/runs/157249492307) | GitHub marked the check cancelled. The SonarCloud task failed at 00:49:58 UTC because the analysis of 49,904 lines plus existing organizational usage of 7,484 would exceed the 50,000-line limit. The [Master dashboard](https://sonarcloud.io/dashboard?id=HodeTech_StatusTide&branch=Master) still showed `87787ee` at review time. |
 
-**Release decision.** Keep the private installation at its last recorded revision `87787ee`. The release owner retains authority over promotion. No host was inspected or changed. The package rehearsal used synthetic recipients and intercepted transport. The [HodeMail hold](../integrations/hodemail.md), sender qualification and independent recovery requirements still apply.
+**Release decision.** Keep the private installation at its last recorded revision `87787ee`. The release owner retains authority over promotion. No host was inspected or changed. The package rehearsal used synthetic recipients and intercepted transport. The [HodeConnect hold](../integrations/hodeconnect.md), sender qualification and independent recovery requirements still apply.
 
 ### Remaining P1-UAT evidence
 
@@ -35,7 +35,7 @@ The attached review compared Master `87787ee` with development `5d8b645`. Initia
 | H-9, H-10 | Exercise the Unix socket and invalid responses, settings and identity constraints in [transport tests](../../tests/release-gateway.test.ts). Writer and validator reject qualification outside a disposable environment. |
 | H-11 | [Recovery fixture](../../infra/release/check-recovery.sh) and [approved runtime](../../infra/release/check-restored.mjs) cover malformed state, independent withdrawal, lost authority, usage recovery, scoped deletion and late complaint matching. |
 
-The review also covered invisible revisions, inherited labels, browser contexts, retention clocks, authenticated feedback during holds, scoped review queues, asset revalidation, calendar accessibility and localized error recovery. Existing service claims remain manual and invitation-only. The HodeMail handoff remains paused.
+The review also covered invisible revisions, inherited labels, browser contexts, retention clocks, authenticated feedback during holds, scoped review queues, asset revalidation, calendar accessibility and localized error recovery. Existing service claims remain manual and invitation-only. The HodeConnect handoff remains paused.
 
 ## Pre-merge rehearsal results
 

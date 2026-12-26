@@ -1,3 +1,4 @@
+import { signIn } from './hodeconnect/intent.ts';
 import { acceptOwner, accepting, pendingOwner } from './admissions/entry.ts';
 import { issue, localAllowed, locked } from './accounts/sessions.ts';
 import { recoveryProof, finishRecovery, canRecover } from './accounts/recovery.ts';
@@ -35,6 +36,7 @@ import {
 
 type Portal = 'admin' | 'management';
 interface Challenge {
+  digits: 6 | 8;
   portal: Portal;
   email: string;
   plan: Plan | null;
@@ -254,7 +256,10 @@ function verifyScreen(c: Context, portal: Portal, row: Challenge, key?: string, 
     'If the address is eligible, a code will arrive shortly. It expires in 10 minutes.',
     'Adres uygunsa kodunuz kısa süre içinde ulaşır. Kod 10 dakika geçerlidir.'
   );
-  if (c.get('qualifyingAccounts') && !row.enrollment) {
+  if (row.digits === 6 && !row.enrollment) {
+    help = tr('If eligible, you will receive a six-digit code. It expires in 10 minutes. Only the latest code works.',
+      'Adres uygunsa altı haneli bir kod alacaksınız. Kod 10 dakika geçerlidir. Yalnızca son kodu kullanın.');
+  } else if (c.get('qualifyingAccounts') && !row.enrollment) {
     const [user, domain] = row.email.split('@');
     const destination = escapeHtml(user!.slice(0, 1) + '…@' + domain);
     help =
@@ -282,7 +287,7 @@ function verifyScreen(c: Context, portal: Portal, row: Challenge, key?: string, 
       'Google Authenticator’daki ekip hesabınızın altı haneli kodunu girin. İlk kurulum için yöneticinizin ayrıca ilettiği kurulum anahtarını girin veya QR kodunu okutun. Kod elinize ulaşmadıysa yöneticinizden cihaz kaydı isteyin.'
     );
   }
-  const digits = row.enrollment ? 6 : 8;
+  const digits = row.enrollment ? 6 : row.digits;
   const title = row.enrollment
     ? tr('Two-step verification', 'İki adımlı doğrulama')
     : tr('Check your email', 'E-postanızı kontrol edin');
@@ -429,10 +434,17 @@ export function access(app: Hono, store: Store, portal: Portal) {
         fields: f,
       });
     }
+    const accountRoute = !offer && !recover ? store.config.hodeConnect?.accounts : undefined;
+    if (accountRoute?.mode === 'drain') {
+      c.header('Retry-After','60');
+      return c.text(t(c)('Sign-in is paused. Try again later.', 'Giriş duraklatıldı. Lütfen daha sonra tekrar deneyin.'),503);
+    }
+    const connected = accountRoute?.mode === 'send';
     const nonce = randomToken(),
       digest = sha256Hex(nonce),
-      code = String(randomInt(10000000, 100000000));
+      code = connected ? String(randomInt(1000000)).padStart(6, '0') : String(randomInt(10000000, 100000000));
     const row: Challenge = {
+      digits: connected ? 6 : 8,
       portal,
       email: to,
       plan: offer || intent ? plan(offer || intent) : null,
@@ -458,13 +470,13 @@ export function access(app: Hono, store: Store, portal: Portal) {
       if (!store.config.operations)
         db.run('DELETE FROM challenges WHERE digest=?', [sha256Hex(getCookie(c, binding) ?? '')]);
       db.run(
-        'INSERT INTO challenges(digest,portal,email,plan,register,ticket,proof,expires) VALUES (?,?,?,?,?,?,?,?)',
-        [digest, portal, to, row.plan, row.register, row.ticket, allowed ? row.proof : '', row.expires]
+        'INSERT INTO challenges(digest,portal,email,plan,register,ticket,proof,expires,digits) VALUES (?,?,?,?,?,?,?,?,?)',
+        [digest, portal, to, row.plan, row.register, row.ticket, allowed ? row.proof : '', row.expires, row.digits]
       );
       if (allowed) {
         try {
           db.transaction(() => {
-            if (store.config.operations) store.limit('access-resend-' + portal, to, 1, minute);
+            if (store.config.operations || connected) store.limit('access-resend-' + portal, to, 1, minute);
             store.limit('access-recipient-' + portal, to, 5);
             store.limit('access-mail-' + portal, 'mail', staff ? 20 : 100, minute);
           });
@@ -473,8 +485,13 @@ export function access(app: Hono, store: Store, portal: Portal) {
           db.run("UPDATE challenges SET proof='' WHERE digest=?", [digest]);
           return;
         }
-        if (store.config.operations)
+        if (store.config.operations || connected || store.config.hodeConnect?.accounts)
           db.run('DELETE FROM challenges WHERE portal=? AND email=? AND digest<>?', [portal, to, digest]);
+        if (connected) {
+          if (!signIn(store, digest, portal, to, code, lang(c), row.expires))
+            db.run("UPDATE challenges SET proof='' WHERE digest=?", [digest]);
+          return;
+        }
         store.enqueue(
           'access',
           to,
@@ -521,7 +538,7 @@ export function access(app: Hono, store: Store, portal: Portal) {
       'SELECT * FROM principals WHERE portal=? AND email=?',
       [portal, row.email]
     );
-    if (store.config.operations) {
+    if (store.config.operations || (row.digits===6 && !row.enrollment)) {
       check(row.attempts <= 5, 401);
       store.limit('account-proof-' + portal, row.email, 20);
     }

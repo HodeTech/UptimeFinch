@@ -6,7 +6,7 @@
 
 **Complete · 5/5 · 22 December 2026 UTC.** All five engineering checks passed with intercepted transport. [PR 3 merged into Master at `d42c9f1`](../evidence/pr-3-remediation.md#merge-and-verification). [Initial verification](../evidence/phase01-subscriptions.md) · [ADR-15](../decisions/15-subscriber-delivery.md) · [Packaged interface](../reference/delivery.md#release-package).
 
-**22 December · Provider work paused.** [HodeMail migration](../integrations/hodemail.md) is planned for existing Resend account mail and future subscriber delivery. P4-INCIDENT and P6-PRIVACY are blocked pending sender evidence. Track the separate P1-UAT requirements in the [acceptance register](current.md#acceptance-register).
+**22 December · Provider work paused.** [HodeConnect migration](../integrations/hodeconnect.md) is planned for existing Resend account mail and future subscriber delivery. P4-INCIDENT and P6-PRIVACY are blocked pending sender evidence. Track the separate P1-UAT requirements in the [acceptance register](current.md#acceptance-register).
 
 **Starting point at `6b5ea4a`.** The packaged [reader](../../src/release/public.ts) displays manual updates. [Account mail](../../src/release/mail.ts) handles access and operations. The separate [consent](../../src/services/consent.ts), [delivery](../../src/services/delivery.ts) and [suppression](../../src/services/suppression.ts) implementations supply reusable behavior and tests. Integrate production paths through [the release build](../../scripts/package-release.mjs). Keep local identities, sinks and fixtures outside it.
 

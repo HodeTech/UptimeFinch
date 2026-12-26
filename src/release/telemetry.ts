@@ -202,6 +202,12 @@ export class Telemetry {
       }
     });
   }
+  mail(profile: string, operation: string, status: number, ms: number, requestId?: string) {
+    const trace:Trace={id:randomUUID(),parent:current()?.id,effects:[]};
+    if(requestId && /^req_[\w-]{1,92}$/u.test(requestId))trace.effects.push(requestId);
+    const name='hc_'+profile+'_'+operation.replace('.', '_');
+    this.finish(trace,name,performance.now()-ms,status||503);
+  }
   dashboard() {
     return {
       rows: Array.from(this.rows, ([name, r]) => ({

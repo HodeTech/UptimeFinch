@@ -47,6 +47,9 @@ import { escapeHtml as esc } from '../web/html.ts';
 import { portalHead } from '../web/portal.ts';
 import { mountPortalAssets } from '../web/portal-assets.ts';
 
+import { mailSchema } from './hodeconnect/schema.ts';
+import { validateRoutes, type Routes } from './hodeconnect/catalog.ts';
+
 export const origins = {
   site: 'https://uptimefinch.com',
   management: 'https://management.uptimefinch.com',
@@ -88,6 +91,7 @@ export interface Staff {
   factor: string;
   roles: Duty[];
   monitorDomains?: string[];
+  alertLocale?: 'en' | 'tr';
   financeDomains?: string[];
   supportDomains?: string[];
   reviewDomains?: string[];
@@ -131,6 +135,10 @@ export function productionSettings(settings: Settings & { mailKey?: string }) {
         )
     );
   const { staff, mailKey, from, subscribers: s } = settings;
+  if (settings.hodeConnect !== undefined) {
+    check(!shared);
+    validateRoutes(settings.hodeConnect, process.env.UF_DISPOSABLE === '1');
+  }
   if (settings.monitoring !== undefined) {
     const m = settings.monitoring;
     check(m && !m.observer && !shared);
@@ -180,6 +188,7 @@ export function device(c: Context, person: Staff) {
 }
 export interface Settings {
   profile?: 'shared-cx33';
+  hodeConnect?: Routes;
   transfer?: { beneficiary: string; bank: string; iban: string; swift: string };
   operations?: boolean;
   accounts?: AccountSettings;
@@ -297,6 +306,7 @@ export const migrationsForRelease = [
   { version: 18, name: 'commercial-integrity', sql: integritySchema },
   { version: 19, name: 'monitoring-requests', sql: monitoringRequestSchema },
   { version: 20, name: 'application-checkout', sql: paymentSchema },
+  { version: 21, name: 'hodeconnect-outbox', sql: mailSchema },
 ];
 export const schemaFingerprint = sha256Hex(JSON.stringify(migrationsForRelease));
 function validateInvitations(invitations: readonly Invitation[], staff: readonly Staff[]) {
@@ -361,6 +371,7 @@ export class Store {
       check(
         email(s.email) === s.email &&
           clean(s.name, 80) &&
+          (s.alertLocale === undefined || (['en','tr'].includes(s.alertLocale) && s.roles.includes('operations') && s.monitorDomains?.length)) &&
           /^[A-Z2-7]{32}$/u.test(s.factor) &&
           Array.isArray(s.roles) &&
           s.roles.length &&
