@@ -14,7 +14,7 @@ Later on 23 December 2026 UTC, [PR 7](phase05-commerce.md#merge-and-verification
 
 On 25 December 2026 UTC, [PR 8](pr-8-remediation.md#merge-and-verification) merged Phase 06 preparation, service monitoring and application checkout at `abb25c7`. Validation, packaging, monthly monitoring history and both SonarCloud quality gates passed. The Master workflow produced a pilot archive and skipped deployment. The separate shared CX33 profile was checked in isolation.
 
-The last recorded private installation remains [PR 2](https://github.com/HodeTech/UptimeFinch/pull/2) at `87787ee`. The [owner review follow-up](pr-2-remediation.md) defines registration and eligibility for that release. See [current product capabilities and gaps](../reviews/product-capabilities-tr.md) for the scope of the merged package.
+Prior reviews identified [PR 2](https://github.com/HodeTech/UptimeFinch/pull/2) at `87787ee` as the private installation. The [26 December placement review](phase06-execution.md#external-evidence-and-next-actions) leaves that deployment unverified. The [owner review follow-up](pr-2-remediation.md) defines registration and eligibility for that release. See [current product capabilities and gaps](../reviews/product-capabilities-tr.md) for the scope of the merged package.
 
 ## Procedure
 
@@ -104,7 +104,7 @@ Round two at d523a5c. Two fresh reviewers found no actionable regressions. Compa
 
 ## S5 · Post-merge experience review · 2026-12-21
 
-The private CX33 environment remains on Master `87787ee`. The development candidate restores the website scenes, interactive examples and searchable FAQ. It also changes plan selection, the bilingual management guide, setup, review, publishing and the five-language reader. Staff authentication uses the device and separately issued setup material. Only a new customer enrollment reveals its QR in the portal.
+This review assumed the private CX33 environment ran Master `87787ee`. See the [later placement review](phase06-execution.md#external-evidence-and-next-actions). The development candidate restores the website scenes, interactive examples and searchable FAQ. It also changes plan selection, the bilingual management guide, setup, review, publishing and the five-language reader. Staff authentication uses the device and separately issued setup material. Only a new customer enrollment reveals its QR in the portal.
 
 The first review covered native interactions, plan limits, draft preservation, accessible event links and the difference between measurement and manual communication. The second covered incomplete JSON examples, switching language with errors or unsaved input, chapter selection, mobile controls and incident visibility. Run the browser and packaging checks against the clean candidate before promotion. Owner UAT and release approval remain separate.
 

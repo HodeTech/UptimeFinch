@@ -10,7 +10,7 @@ UptimeFinch is a shared service for checking product health and communicating in
 
 **29 of 40 roadmap outcomes complete (72.5%).** Phases 01–05 are complete. [Phase 06 local preparation](docs/evidence/phase06-preparation.md) is merged, including a [held shared CX33 package](docs/runbooks/shared-cx33.md) with no demo data, collection or sending. All 11 external outcomes remain open.
 
-**Next · [F06-01](docs/roadmap/phase06-continuity-and-production-acceptance.md#f06-01--choose-the-runtime-from-measurements).** Verify the existing shared CX33 and compare runtime options without incremental spending. The last recorded private installation is `87787ee`. Follow the [upgrade procedure](docs/runbooks/cx33-production.md#existing-stores-before-helper-installation) before any separately approved rollout.
+**In progress · [F06-01](docs/roadmap/phase06-continuity-and-production-acceptance.md#f06-01--choose-the-runtime-from-measurements).** The [read-only baseline](docs/evidence/phase06-execution.md#external-evidence-and-next-actions) started on 26 December. Verify the installation history and compare runtime options without incremental spending. The PR 2 merge alone cannot establish a deployed revision. Follow the [upgrade procedure](docs/runbooks/cx33-production.md#existing-stores-before-helper-installation) before any separately approved rollout.
 
 **CX33 pilot.** [Implementation and review log](docs/evidence/master-release.md) · [Deployment and Relavium onboarding](docs/runbooks/cx33-production.md) · [Capacity and purchasing report](docs/research/cx33-production.md). Subscriber delivery is disabled by default. See the [acceptance register](docs/roadmap/current.md#acceptance-register) before promotion.
 

@@ -25,13 +25,17 @@ Two independent reviewers examined each delivery in each round. Code review supp
 
 ## External evidence and next actions
 
-The owner confirmed the shared target for read-only measurements. Three connections timed out before a session was established. No capacity samples, installed revision or service state were observed. No remote changes occurred. Platform needs an accessible approved route before beginning the first 72-hour window. Keep host details and raw measurements outside Git.
+**26 December 2026 UTC · F06-01 started.** After the initial timeouts the owner supplied the private access procedure and authorized read-only measurement. The operator verified the target and began the first [72-hour baseline](../runbooks/shared-cx33.md#continuous-sampling). The operator used the system Python interpreter to stream aggregate Linux counters to a private workstation file. The project's shared CX33 validator checked the format. A separate local simulation exercised 865 samples over a simulated 72 hours. Only the uninterrupted host window counts toward F06-01. No software was installed and no services were changed. Keep the connection procedure, inventory and raw measurements outside Git.
 
-With no external receipts supplied, both `npm run --silent journey:evidence` and its `--summary` view exited 2. All 95 observations remain outstanding across six stages. The [19 decisions](../roadmap/current.md#acceptance-register) and [R14–R16](verification.md#expanded-scope) retain their existing dispositions. A passing report still requires independent review.
+**Deployment history requires reconciliation.** Older records describe `87787ee` as installed. The [PR 2 merge](master-release.md#current-review) establishes repository history. It does not verify the active production revision on the reviewed target. Treat the [historic test environment](../reviews/helsinki-uat-2026-12-20.md) separately. Check the release and rollback records with the host owner before selecting a clean installation or migration. Preserve all existing workloads. Never import test stores into production.
+
+The initial observation cannot establish sustained headroom. Check the complete window, coverage of peak traffic and backups, and the remaining independent placement evidence before trial authorization. An interrupted window requires a fresh run.
+
+With no completed acceptance receipts supplied, both `npm run --silent journey:evidence` and its `--summary` view exited 2. All 95 observations remain outstanding across six stages. The [19 decisions](../roadmap/current.md#acceptance-register) and [R14–R16](verification.md#expanded-scope) retain their existing dispositions. A passing report still requires independent review.
 
 | Task | Outstanding | Accountable next action |
 | --- | ---: | --- |
-| F06-01 | 2 | Platform and host owner verify existing state, backup custody, on-call capacity and the [matched comparison](../runbooks/production-comparison.md) within zero additional spend. |
+| F06-01 | 2 | Platform and host owner review the full baseline, deployment lineage, backup custody, on-call capacity and the [matched comparison](../runbooks/production-comparison.md) within zero additional spend. |
 | F06-02 | 3 | Release obtains a change window, proves installation, isolation and reversal, and compares the baseline with a separate authorized 72-hour co-tenancy trial. |
 | F06-03 | 5 | Reliability obtains two independent outside networks for binding, expiry, denial, transfer and withdrawal. |
 | F06-04 | 2 | Incident lead proves separate credentials, correction and return with outside [bulletin readback](../runbooks/independent-bulletin.md) within 15 minutes of loss. |

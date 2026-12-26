@@ -6,7 +6,7 @@
 
 ## Phase 06 follow-up · 26 December 2026, Istanbul
 
-[Local execution and acceptance record](../evidence/phase06-execution.md) on `development`. The 11 external outcomes remain open. No remote session was established.
+[Local execution and acceptance record](../evidence/phase06-execution.md) on `development`. A subsequent read-only inspection started the first 72-hour baseline. The 11 external outcomes remain open.
 
 - [x] Add continuous capacity sampling, host and source alarms and bilingual diagnostics with two review rounds · `a3a40be` → `b3783f1` → `01ab6c9` / `c825311`.
 - [x] Check prerequisites and plan availability, preserve existing orders and unsaved input, and exercise compiled holds in two review rounds · `48d66e2` → `318ceab` → `77bf2d9` / `b82c6da`.
@@ -35,7 +35,7 @@
 
 ## Phase 04 · 23 December 2026
 
-**Complete and merged · F04-01 through F04-08.** [PR 6](../evidence/phase04-operations.md#merge-and-verification) merged `d6776c3` into Master at `e1bb87d`. [Evidence and limits](../evidence/phase04-operations.md) · [ADR-18](../decisions/18-customer-operations.md). The checks used synthetic issuers, customers and staff. The last recorded private pilot revision is `87787ee`.
+**Complete and merged · F04-01 through F04-08.** [PR 6](../evidence/phase04-operations.md#merge-and-verification) merged `d6776c3` into Master at `e1bb87d`. [Evidence and limits](../evidence/phase04-operations.md) · [ADR-18](../decisions/18-customer-operations.md). The checks used synthetic issuers, customers and staff. Earlier pilot records referenced `87787ee`. See the [placement follow-up](../evidence/phase06-execution.md#external-evidence-and-next-actions).
 
 | Tasks | Verified outcome | Implementation and two review fixes |
 | --- | --- | --- |
@@ -90,7 +90,7 @@ The initial two-tenant run recorded two challenges, two applicable notices and o
 | Delivered | Result and scope | Evidence |
 | --- | --- | --- |
 | S5–S6 · 21 Dec | Merged in PR 3. Restored full-scene artwork, finder and comparison, preserved offer across enrollment, improved guide, setup, portal navigation, concurrent reports and accessible history. Approval state follows the current reviewer and revision. | [S5](../evidence/master-release.md#s5--post-merge-experience-review--2026-12-21) through `a3f2283`. [S6](../evidence/master-release.md#s6--pricing-portals-and-service-history--2026-12-21) `c8ba6cf` → `f33d6af` → `cb73af1`. 271 tests, 13 website tests, 42 automated accessibility scans and 156 layout checks locally. |
-| PR 2 · 21 Dec | Merged into Master `87787ee`. Last recorded private CX33 installation. | [Review findings, both rounds and boundaries](../evidence/pr-2-remediation.md) · [Delivery record](../evidence/master-release.md) |
+| PR 2 · 21 Dec | Merged into Master `87787ee`. Deployment requires independent confirmation. | [Review findings, both rounds and boundaries](../evidence/pr-2-remediation.md) · [Delivery record](../evidence/master-release.md) |
 | S4 · 21 Dec | Reviewed complete Sonar report, resolved reported quality issues and improved package checks. The recorded quality gate at `d523a5c` applies to that revision. | [S4 assessment](../evidence/master-release.md#s4--full-sonarcloud-review-on-pr-2) |
 | S3 | Packaged reader and writer, Caddy and service configuration, controlled Master deployment workflow, diagnostics, alert rules, backup, recovery quarantine and rollback rehearsed locally. | [S3 evidence](../evidence/master-release.md#s3-working-record) |
 | S2 | Guided and strict JSON setup, DNS review, two approvals, domain-bound trial, roles, translations, manual announcements, corrections, page options, campaign grants and independent reader process. | [S2 evidence](../evidence/master-release.md#s2-working-record) |
