@@ -435,6 +435,11 @@ export function customer(
         ) + '</p>' + (unverified
           ? unsavedCopy(c, unverified.candidate, unverified.fields)
           : unsavedCopy(c, reviewed ?? d, fields)) +
+        (reviewed && !unverified
+          ? '<label>' + tr('Service manifest (JSON)', 'Hizmet tanımı (JSON)') +
+            '<textarea id="unsaved-manifest" readonly rows="10">' +
+            esc(JSON.stringify(reviewed.manifest, null, 2)) + '</textarea></label>'
+          : '') +
         link(c, path, tr('Back to applications', 'Başvurulara dön')));
     }
     if (a.digest && !fields && !reviewed && !error && c.req.query('edit') !== '1')

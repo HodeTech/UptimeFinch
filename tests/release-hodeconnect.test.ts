@@ -303,7 +303,8 @@ test('atomic page validation rolls back earlier effects, and cleanup removes exp
   assert.equal(current().payload, null);
 });
 test('only duty staff who opted in receive measured impact, revoked scope withholds and gaps produce no messages', async (t) => {
-  const { store, register, start, run, staff } = await arrangement(t);
+  const { store, register, start, run, staff, signIn } = await arrangement(t);
+  await signIn('admin', staff[1]!.email);
   const reg = register(traffic('checkout'));
   store.config.hodeConnect = { alerts: config('alerts') };
   staff[1]!.monitorDomains = ['example.com'];
@@ -527,8 +528,24 @@ test('delayed mail remains traceable for late complaints, failures raise a signa
   assert.equal(mailHealth(store).hc_accounts_recent_failures, 1);
   assert.ok(store.db.get('SELECT 1 FROM hc_stop'));
 });
-test('operations contact is a single non-forwarding notification per duty holder', async (t) => {
+test('roster-only staff may sign in but cannot receive operations or alert messages before enrollment', async (t) => {
   const { store, request } = release(t, true);
+  store.config.hodeConnect = { operations: config('operations'), accounts: config() };
+  const fields = {
+    subject: 'general',
+    plan: 'team',
+    email: 'owner@one.test',
+    website: '',
+    message: 'Anonymous inquiry text only',
+  };
+  assert.equal((await request('site', '/contact', fields)).status, 201);
+  assert.equal(store.db.get('SELECT 1 FROM hc_outbox'), undefined);
+  assert.equal((await request('admin', '/access', { email: 'bo@two.test' })).status, 200);
+  assert.ok(store.db.get("SELECT 1 FROM hc_outbox WHERE purpose='accounts'"));
+});
+test('operations contact is a single non-forwarding notification per duty holder', async (t) => {
+  const { store, request, signIn } = release(t, true);
+  await signIn('admin', 'bo@two.test');
   store.config.hodeConnect = { operations: config('operations') };
   const fields = {
     subject: 'general',
@@ -538,7 +555,7 @@ test('operations contact is a single non-forwarding notification per duty holder
     message: 'Anonymous inquiry text only',
   };
   for (let i = 0; i < 2; i++) assert.equal((await request('site', '/contact', fields)).status, 201);
-  assert.equal(store.db.get('SELECT 1 FROM letters'), undefined);
+  assert.equal(store.db.get("SELECT 1 FROM letters WHERE kind='contact'"), undefined);
   const jobs = store.db.all<Job>('SELECT * FROM hc_outbox');
   assert.equal(jobs.length, 1);
   const job = jobs[0]!;
@@ -663,7 +680,8 @@ test('connected registration cannot silently reuse a sign-in challenge or exceed
   assert.equal((await request('management', '/verify', undefined, verification)).status, 401);
 });
 test('a reclassified failure or expired watermark cannot authorize old alert text', async (t) => {
-  const { store, register, start, run, staff } = await arrangement(t);
+  const { store, register, start, run, staff, signIn } = await arrangement(t);
+  await signIn('admin', staff[1]!.email);
   const a = register(gateway);
   store.config.hodeConnect = { alerts: config('alerts') };
   staff[1]!.monitorDomains = ['example.com'];

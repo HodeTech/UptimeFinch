@@ -22,7 +22,8 @@ export type OperationAuthority = {
 };
 export function activeStaff(store: Store, to: string) {
   const p = store.db.get<{ id: string }>("SELECT id FROM principals WHERE portal='admin' AND email=?", [to]);
-  return !!store.person(to) && (!p || accountActive(store, p.id));
+  // Roster membership can bootstrap sign-in. Operational notices need a verified account too.
+  return !!store.person(to) && !!p && accountActive(store, p.id);
 }
 
 function send(

@@ -371,6 +371,7 @@ test('a paused or missing plan targets the plan control and preserves imported s
   const { manifest } = JSON.parse(before);
   manifest.components[0].labels.en = 'Imported label';
   manifest.components[0].key = 'imported';
+  manifest.page.productName = 'Imported product';
   env.store.rehearsalHolds = ['team'];
   for (const plan of ['team', '']) {
     for (const action of ['preview', 'import']) {
@@ -400,7 +401,14 @@ test('a paused or missing plan targets the plan control and preserves imported s
   assert.match(await invalid.text(), /href="#app-manifest"/);
   env.store.rehearsalHolds = ['launch', 'team', 'scale'];
   const full = await app.upload(JSON.stringify(manifest));
-  assert.match(await full.text(), /id="unsaved-copy"[^>]*>[^<]*Imported label/);
+  const paused = await full.text();
+  assert.match(paused, /id="unsaved-copy"[^>]*>[^<]*Imported label/);
+  const file = paused.match(/id="unsaved-manifest"[^>]*>([^<]*)<\/textarea>/u)![1]!;
+  assert.match(file, /Imported product/);
+  assert.match(file, /imported/);
+  assert.match(file, /dependsOn/);
+  assert.match(file, /titles/);
+  assert.doesNotMatch(file, /proofOfBasis|csrf|payment|digest/);
 });
 
 test('a full hold recovers only editable values from an invalid reviewed candidate', async (t) => {
@@ -433,6 +441,7 @@ test('a full hold recovers only editable values from an invalid reviewed candida
     const copy = html.match(/<textarea id="unsaved-copy"[^>]*>([^<]*)<\/textarea>/u)![1]!;
     for (const value of ['New &amp; unsaved','incorrect','Changed service','&lt;/textarea&gt;', 'https://example.test/new', 'Orman yeşili', 'Paket · Team'])
       assert.ok(copy.includes(value), value);
+    assert.doesNotMatch(html, /unsaved-manifest|private-owner|private-digest/);
     assert.doesNotMatch(copy, /private-owner|private-digest| · forest| · en\n/);
     assert.equal(app.get().candidate, before);
   }
