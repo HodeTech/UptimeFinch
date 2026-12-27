@@ -55,7 +55,7 @@ function fields(lang: Locale, v: Variables): Record<string, string> {
       typeof v.monitor === 'string' &&
         /^[a-zA-Z0-9 -]{1,80}$/u.test(v.monitor) &&
         typeof v.incidentId === 'string' &&
-        /^[0-9]+-[0-9]+$/u.test(v.incidentId) &&
+        /^\d+-\d+$/u.test(v.incidentId) &&
         typeof v.state === 'string' &&
         Object.hasOwn(states[lang], v.state)
     );
@@ -73,6 +73,23 @@ function fields(lang: Locale, v: Variables): Record<string, string> {
   }
   return {};
 }
+function destinationUrl(v: Variables, tr: boolean) {
+  // The portal root starts sign-in for readers opening a link outside a session.
+  const destination = v.kind === 'owner-invite' ? '/signup' : '/';
+  const origin = v.kind === 'staff-inquiry' || v.kind === 'monitor-change' ? origins.admin : origins.management;
+  const path = templateProfiles[v.kind] === 'accounts' ? undefined : new URL(destination, origin);
+  if (v.kind === 'owner-invite') {
+    check(typeof v.plan === 'string' && Object.hasOwn(PLANS, v.plan));
+    path!.searchParams.set('plan', v.plan);
+  }
+  path?.searchParams.set('lang', tr ? 'tr' : 'en');
+  return path?.href ?? '';
+}
+function actionLabel(kind: Variables['kind'], tr: boolean) {
+  if (kind === 'owner-invite') return tr ? 'Kaydı aç' : 'Open registration';
+  return tr ? 'Panele git' : 'Open portal';
+}
+
 // Direct content, with no user-controlled markup, links, headers or language fallback.
 export function render(lang: Locale, v: Variables) {
   check(v && Object.hasOwn(templates, v.kind) && Object.hasOwn(states, lang));
@@ -101,18 +118,8 @@ export function render(lang: Locale, v: Variables) {
       : value;
   });
   const tr = lang === 'tr-TR';
-  // The portal root starts sign-in for readers opening a link outside a session.
-  const destination = v.kind === 'owner-invite' ? '/signup' : '/';
-  const origin = v.kind === 'staff-inquiry' || v.kind === 'monitor-change' ? origins.admin : origins.management;
-  const path = templateProfiles[v.kind] === 'accounts' ? undefined : new URL(destination, origin);
-  if (v.kind === 'owner-invite') {
-    check(typeof v.plan === 'string' && Object.hasOwn(PLANS, v.plan));
-    path!.searchParams.set('plan', v.plan);
-  }
-  path?.searchParams.set('lang', tr ? 'tr' : 'en');
-  const url = path?.href ?? '';
-  const cta =
-    v.kind === 'owner-invite' ? (tr ? 'Kaydı aç' : 'Open registration') : tr ? 'Panele git' : 'Open portal';
+  const url = destinationUrl(v, tr);
+  const cta = actionLabel(v.kind, tr);
   const footer = tr
     ? 'Bu ileti size yanlışlıkla geldiyse içeriğini paylaşmadan UptimeFinch destek ekibine bildirin.'
     : 'If you received this email by mistake, contact UptimeFinch support without forwarding its contents.';

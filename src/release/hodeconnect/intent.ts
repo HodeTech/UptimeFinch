@@ -75,19 +75,21 @@ export function allowedAddress(store: Store, scope: string, to: string) {
   store.db.run('UPDATE hc_feed SET syntheticDrops=syntheticDrops+1 WHERE scope=?', [scope]);
   return false;
 }
-export function enqueue(
-  store: Store,
-  to: string,
-  language: Locale,
-  subject: string,
-  business: string,
-  authority: Authority,
-  variables: Variables,
-  deadline: number
-) {
+interface MailIntent {
+  to: string;
+  language: Locale;
+  subject: string;
+  business: string;
+  authority: Authority;
+  variables: Variables;
+  deadline: number;
+}
+
+export function enqueue(store: Store, intent: MailIntent) {
+  const { to, language, subject, business, authority, variables, deadline } = intent;
   const profile = authority.kind;
   const route = store.config.hodeConnect?.[profile];
-  if (!route || route.mode !== 'send' || store.onHold()) return;
+  if (route?.mode !== 'send' || store.onHold()) return;
   const now = store.now;
   const { minutes } = contracts[profile];
   const expires = Math.floor(Math.min(deadline, now + minutes * minute) / 1000) * 1000;
@@ -149,16 +151,19 @@ export function enqueue(
   );
   return id;
 }
-export function signIn(
-  store: Store,
-  digest: string,
-  portal: string,
-  to: string,
-  code: string,
-  lang: 'en' | 'tr',
-  expires: number,
-  codeKind: CodeKind
-) {
+interface AccessCode {
+  digest: string;
+  portal: string;
+  to: string;
+  code: string;
+  lang: 'en' | 'tr';
+  expires: number;
+  codeKind: CodeKind;
+}
+
+export function signIn(store: Store, challenge: AccessCode) {
+  const { digest, portal, to, code, lang, codeKind } = challenge;
+  let expires = challenge.expires;
   const staff = store.person(to);
   if (codeKind === 'recover-access') {
     const recovery = store.db.get<{ expires: number }>(
@@ -169,17 +174,17 @@ export function signIn(
     if (!recovery) return;
     expires = Math.min(expires, recovery.expires);
   }
-  return enqueue(
-    store,
+  return enqueue(store, {
     to,
-    locale(lang),
-    portal,
-    digest,
-    { kind: 'accounts', digest, portal, codeKind, credential: staff && store.credential(staff) },
-    { kind: codeKind, code },
-    expires
-  );
+    language: locale(lang),
+    subject: portal,
+    business: digest,
+    authority: { kind: 'accounts', digest, portal, codeKind, credential: staff && store.credential(staff) },
+    variables: { kind: codeKind, code },
+    deadline: expires,
+  });
 }
+const renewalMilestones = new Map([[7, 3], [3, 1]]);
 export function renewal(store: Store, row: Term, milestone: number) {
   if (store.config.hodeConnect?.billing?.mode !== 'send') return;
   const user = store.db.get<{ email: string; locale: 'en' | 'tr' }>(
@@ -188,13 +193,13 @@ export function renewal(store: Store, row: Term, milestone: number) {
     [row.domain, row.owner]
   );
   if (!user || !['en', 'tr'].includes(user.locale)) return;
-  return enqueue(
-    store,
-    user.email,
-    locale(user.locale),
-    row.domain,
-    'days/' + row.until + '/' + milestone,
-    {
+  const nextMilestone = renewalMilestones.get(milestone) ?? 0;
+  return enqueue(store, {
+    to: user.email,
+    language: locale(user.locale),
+    subject: row.domain,
+    business: 'days/' + row.until + '/' + milestone,
+    authority: {
       kind: 'billing',
       domain: row.domain,
       version: row.version,
@@ -202,13 +207,13 @@ export function renewal(store: Store, row: Term, milestone: number) {
       end: row.until,
       plan: row.plan,
     },
-    {
+    variables: {
       plan: PLANS[row.plan].name,
       renewalDate: new Date(row.until).toISOString().slice(0, 10),
       kind: 'renewal-reminder',
     },
-    row.until - (milestone === 7 ? 3 : milestone === 3 ? 1 : 0) * day
-  );
+    deadline: row.until - nextMilestone * day,
+  });
 }
 export function impact(
   store: Store,
@@ -237,77 +242,71 @@ export function impact(
     const monitor =
       (person.alertLocale === 'tr' ? 'Hizmet ' : 'Service ') + store.hash('hc-service', subject).slice(0, 10);
     const incidentId = id + '-' + generation;
-    enqueue(
-      store,
-      person.email,
-      locale(person.alertLocale),
+    enqueue(store, {
+      to: person.email,
+      language: locale(person.alertLocale),
       subject,
-      incidentId + '-' + slot + '-' + state,
-      { kind: 'alerts', id, generation, state, credential, slot },
-      { kind: 'monitor-change', monitor, state, incidentId },
-      state === 'recovered' ? store.now + 15 * minute : slot + 15 * minute
-    );
+      business: incidentId + '-' + slot + '-' + state,
+      authority: { kind: 'alerts', id, generation, state, credential, slot },
+      variables: { kind: 'monitor-change', monitor, state, incidentId },
+      deadline: state === 'recovered' ? store.now + 15 * minute : slot + 15 * minute,
+    });
   }
 }
-export function eligible(store: Store, job: Job) {
-  if (job.cancel || job.api !== 2 || !job.authority || blocked(store, job.scope, job.recipient)) return false;
-  const a = JSON.parse(store.open('hc-auth/' + job.id, job.authority)) as Authority;
-  const { db, now } = store;
-  if (a.kind !== job.purpose) return false;
-  const matches = (to: string) => store.hash('hc-recipient', to) === job.recipient;
-  if (a.kind === 'operations') {
-    const invited =
-      a.event === 'owner-invite' && job.payload
-        ? JSON.parse(JSON.parse(store.open('hc-body/' + job.id, job.payload)).body).to[0].address
-        : undefined;
-    return operationAllowed(store, a, matches, invited);
-  }
-  if (a.kind === 'accounts') {
-    const c = db.get<{
-      email: string;
-      principal: string | null;
-      register: number;
-      ticket: string;
-      plan: Term['plan'];
-    }>(
-      `SELECT c.email,c.register,c.ticket,c.plan,p.id principal FROM challenges c
-   LEFT JOIN principals p ON p.email=c.email AND p.portal=c.portal
-   WHERE c.digest=? AND c.portal=? AND c.expires>? AND c.digits=? AND c.attempts<5 AND c.proof<>''
-   AND c.enrollment IS NULL`,
-      [a.digest, a.portal, now, a.codeKind === 'sign-in-code' ? 6 : 8]
+type Matches = (to: string) => boolean;
+
+function registrationAllowed(store: Store, to: string, plan: Term['plan']) {
+  return accepting(store, plan) && (store.config.operations || !!store.config.customers?.some((u) => u.email === to));
+}
+type AccountAuthority = Extract<Authority, { kind: 'accounts' }>;
+function pendingChallenge(store: Store, a: AccountAuthority, now: number) {
+  return store.db.get<{
+    email: string;
+    principal: string | null;
+    register: number;
+    ticket: string;
+    plan: Term['plan'];
+  }>(
+    `SELECT c.email,c.register,c.ticket,c.plan,p.id principal FROM challenges c
+  LEFT JOIN principals p ON p.email=c.email AND p.portal=c.portal
+  WHERE c.digest=? AND c.portal=? AND c.expires>? AND c.digits=? AND c.attempts<5 AND c.proof<>''
+  AND c.enrollment IS NULL`,
+    [a.digest, a.portal, now, a.codeKind === 'sign-in-code' ? 6 : 8]
+  );
+}
+function accountAllowed(store: Store, a: AccountAuthority, matches: Matches, now: number) {
+  const c = pendingChallenge(store, a, now);
+  if (!c || !matches(c.email)) return false;
+  if (a.portal === 'management' && store.config.staff.some((s) => mailbox(s.email) === mailbox(c.email)))
+    return false;
+  const staff = store.person(c.email);
+  if (a.portal === 'admin' && (!staff || store.credential(staff) !== a.credential)) return false;
+  if (a.codeKind === 'recover-access')
+    return (
+      !!store.config.operations && c.ticket === 'recovery' && !!c.principal && canRecover(store, c.principal)
     );
-    if (!c || !matches(c.email)) return false;
-    if (a.portal === 'management' && store.config.staff.some((s) => mailbox(s.email) === mailbox(c.email)))
-      return false;
-    const staff = store.person(c.email);
-    if (a.portal === 'admin' && (!staff || store.credential(staff) !== a.credential)) return false;
-    if (a.codeKind === 'recover-access')
-      return (
-        !!store.config.operations && c.ticket === 'recovery' && !!c.principal && canRecover(store, c.principal)
-      );
-    if (c.ticket === 'recovery' || (c.principal && !localAllowed(store, c.principal))) return false;
-    if (a.codeKind === 'verify-account')
-      return (
-        !!c.register &&
-        !staff &&
-        accepting(store, c.plan) &&
-        (store.config.operations || !!store.config.customers?.some((u) => u.email === c.email))
-      );
-    if (c.register) return false;
-    return a.portal === 'admin' ? !!staff && store.credential(staff) === a.credential : !!c.principal && !staff;
-  }
-  if (a.kind === 'billing') {
-    const user = db.get<{ email: string }>(
-      `SELECT u.email FROM platforms p JOIN platform_term t USING(domain)
-   JOIN principals u ON u.id=p.owner JOIN account_state s ON s.principal=u.id JOIN admission_workspace w USING(domain)
-   WHERE p.domain=? AND p.owner=? AND w.owner=p.owner AND u.portal='management' AND s.status='active' AND t.retired IS NULL
-   AND t.version=? AND p.plan=? AND p.until=? AND p.until>? AND EXISTS(SELECT 1 FROM admission_period a WHERE a.domain=p.domain AND a.deadline=p.until)
-   AND NOT EXISTS(SELECT 1 FROM sponsorship WHERE domain=p.domain)
-   AND NOT EXISTS(SELECT 1 FROM grants g JOIN promotions b ON b.id=g.promotion WHERE g.domain=p.domain AND b.kind='days')`,
-      [a.domain, a.owner, a.version, a.plan, a.end, now]
-    );
-    return !!user && accountActive(store, a.owner) && matches(user.email);
-  }
+  if (c.ticket === 'recovery' || (c.principal && !localAllowed(store, c.principal))) return false;
+  if (a.codeKind === 'verify-account')
+    return !!c.register && !staff && registrationAllowed(store, c.email, c.plan);
+  if (c.register) return false;
+  return a.portal === 'admin' || (!!c.principal && !staff);
+}
+function billingAllowed(store: Store, a: Extract<Authority, { kind: 'billing' }>, matches: Matches, now: number) {
+  const { db } = store;
+  const user = db.get<{ email: string }>(
+    `SELECT u.email FROM platforms p JOIN platform_term t USING(domain)
+  JOIN principals u ON u.id=p.owner JOIN account_state s ON s.principal=u.id JOIN admission_workspace w USING(domain)
+  WHERE p.domain=? AND p.owner=? AND w.owner=p.owner AND u.portal='management' AND s.status='active' AND t.retired IS NULL
+  AND t.version=? AND p.plan=? AND p.until=? AND p.until>? AND EXISTS(SELECT 1 FROM admission_period a WHERE a.domain=p.domain AND a.deadline=p.until)
+  AND NOT EXISTS(SELECT 1 FROM sponsorship WHERE domain=p.domain)
+  AND NOT EXISTS(SELECT 1 FROM grants g JOIN promotions b ON b.id=g.promotion WHERE g.domain=p.domain AND b.kind='days')`,
+    [a.domain, a.owner, a.version, a.plan, a.end, now]
+  );
+  return !!user && accountActive(store, a.owner) && matches(user.email);
+}
+type AlertAuthority = Extract<Authority, { kind: 'alerts' }>;
+function alertAllowed(store: Store, a: AlertAuthority, matches: Matches, now: number, language: Locale) {
+  const { db } = store;
   const item = db.get<{
     domain: string;
     page: string;
@@ -329,7 +328,25 @@ export function eligible(store: Store, job: Job) {
  OR (i.closed IS NULL AND json_extract(i.impact,'$.state')=? AND i.lastSlot=s.slot AND s.slot>=?))`,
     [a.id, a.generation, now, now, now, a.state, a.state, a.slot]
   );
-  if (!item) return false;
+  if (!item || !currentImpact(store, item, a, now)) return false;
+  return store.config.staff.some(
+    (s) =>
+      s.alertLocale &&
+      matches(s.email) &&
+      activeStaff(store, s.email) &&
+      locale(s.alertLocale) === language &&
+      store.credential(s) === a.credential &&
+      s.roles.includes('operations') &&
+      s.monitorDomains?.includes(item.domain)
+  );
+}
+
+function currentImpact(
+  store: Store,
+  item: { page: string; binding: number; key: string; slot: number; series: string },
+  a: AlertAuthority,
+  now: number
+) {
   const recomputed = new Map<string, string>();
   const live = liveDisplay(store, item.page, item.binding, now, undefined, recomputed);
   if (recomputed.has(item.key) && recomputed.get(item.key) !== (a.state === 'recovered' ? 'operational' : a.state))
@@ -351,28 +368,31 @@ export function eligible(store: Store, job: Job) {
     now >= (dependencyDeadlines(sources, live.items).get(item.key) ?? Infinity)
   )
     return false;
-  if (
-    a.state === 'recovered'
-      ? !hasFreshRecovery(
-          {
-            state: current.state,
-            watermark: live.watermark,
-            last_at: current.evidenceAt,
-            clean_streak: current.cleanStreak,
-          },
-          now
-        )
-      : current.state === 'operational'
-  )
-    return false;
-  return store.config.staff.some(
-    (s) =>
-      s.alertLocale &&
-      matches(s.email) &&
-      activeStaff(store, s.email) &&
-      locale(s.alertLocale) === job.locale &&
-      store.credential(s) === a.credential &&
-      s.roles.includes('operations') &&
-      s.monitorDomains?.includes(item.domain)
+  if (a.state !== 'recovered') return current.state !== 'operational';
+  return hasFreshRecovery(
+    {
+      state: current.state,
+      watermark: live.watermark,
+      last_at: current.evidenceAt,
+      clean_streak: current.cleanStreak,
+    },
+    now
   );
+}
+export function eligible(store: Store, job: Job) {
+  if (job.cancel || job.api !== 2 || !job.authority || blocked(store, job.scope, job.recipient)) return false;
+  const a = JSON.parse(store.open('hc-auth/' + job.id, job.authority)) as Authority;
+  const { now } = store;
+  if (a.kind !== job.purpose) return false;
+  const matches = (to: string) => store.hash('hc-recipient', to) === job.recipient;
+  if (a.kind === 'operations') {
+    const invited =
+      a.event === 'owner-invite' && job.payload
+        ? JSON.parse(JSON.parse(store.open('hc-body/' + job.id, job.payload)).body).to[0].address
+        : undefined;
+    return operationAllowed(store, a, matches, invited);
+  }
+  if (a.kind === 'accounts') return accountAllowed(store, a, matches, now);
+  if (a.kind === 'billing') return billingAllowed(store, a, matches, now);
+  return alertAllowed(store, a, matches, now, job.locale);
 }

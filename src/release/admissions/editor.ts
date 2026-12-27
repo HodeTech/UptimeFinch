@@ -51,6 +51,19 @@ export function accentColors(c: Context) {
   };
 }
 
+function planHint(c: Context, paused: boolean, purchased: boolean) {
+  const tr = t(c);
+  if (paused) return tr(
+    'The previous plan is paused. Choose another plan and review its limits.',
+    'Önceki paket başvuruya kapalı. Başka bir paket seçip sınırlarını inceleyin.'
+  );
+  if (purchased) return tr('The submitted price is tied to this plan and domain.', 'Başvuru tutarı bu paket ve alan adına bağlıdır.');
+  return tr(
+    'Enter a discount coupon or review your transfer amount at payment.',
+    'Ödeme adımında indirim kuponu girebilir veya havale tutarını görebilirsiniz.'
+  );
+}
+
 export function editor(
   c: Context,
   store: Store,
@@ -140,7 +153,7 @@ export function editor(
       <small id="primary-hint">${tr('Used when the visitor’s browser language is unavailable. Your portal language stays the same.', 'Ziyaretçinin tarayıcı dili listede yoksa kullanılır. Panel dilini değiştirmez.')}</small></div>
       <div>${select('plan', tr('Service plan', 'Hizmet paketi'), paused ? {'': tr('Choose another plan','Başka paket seçin'), ...options} : options, paused ? '' : selectedPlan,
         ' id="app-plan" required aria-describedby="plan-hint' + (invalid === 'plan' ? ' application-error" aria-invalid="true"' : '"'))}
-      <small id="plan-hint">${paused ? tr('The previous plan is paused. Choose another plan and review its limits.','Önceki paket başvuruya kapalı. Başka bir paket seçip sınırlarını inceleyin.') : purchase ? tr('The submitted price is tied to this plan and domain.', 'Başvuru tutarı bu paket ve alan adına bağlıdır.') : tr('Enter a discount coupon or review your transfer amount at payment.', 'Ödeme adımında indirim kuponu girebilir veya havale tutarını görebilirsiniz.')}</small></div>
+      <small id="plan-hint">${planHint(c, paused, !!purchase)}</small></div>
     </div>
     <noscript>${hidden('previousPrimary', primary)}</noscript>
     <details class="language-options"${locales.some((l) => l !== primary && selected(l)) ? ' open' : ''}>

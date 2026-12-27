@@ -30,6 +30,14 @@ Five follow-up comments on `18f690b` identified missing installation of the fina
 - The application and website checks exercised eight combinations in English and Turkish. Default release checks included 18 static pages at 100% and 200% text, 175 accessibility scans and 19 website tests. A separate full-pause fixture verified Caddy and application behavior with networking disabled.
 - The 43,200-minute history exercise passed. Local Prometheus 3.0.1 verified 20 rule entries and the rule fixtures. Actionlint and ShellCheck passed.
 
+## Sonar and inline follow-up
+
+On `d285a0a` the PR gate passed with 35 open maintainability findings. This pass separates queue decisions, retry accounting, authority checks, resource sampling, and display choices. Named arguments replace positional mail inputs. The REST v2 payload, key scope, database schema, sampling thresholds and offer policy are unchanged. Revert the refactor as a unit if the paired exercise or the pause and recovery tests regress.
+
+- Both the ordinary and coverage suites passed 897 tests. Coverage mapped 64,477 of 67,420 lines. The monthly exercise, 19 website tests, 175 accessibility scans and both languages across all eight hold combinations passed.
+- The 138 application, release and shared site files and all three template outputs matched the pre-change digests. The paired check refused the newer sibling checkout as designed. The isolated run against the original pinned `7937775` passed all 31 synthetic deliveries. No compatibility claim is made for a newer HodeConnect revision.
+- The [CI job](../../.github/workflows/production.yml) runs the [credential check](../../scripts/check-writer-credentials.mjs) under a transient, unprivileged unit with synthetic grants and private networking. This checks the runner's systemd behavior. Hosted identity qualification remains separate.
+
 ## Outstanding external evidence
 
 No live mail, provider credentials, customer data, new host sampling, spending, deployment or public opening. [Shared maintenance](../runbooks/shared-cx33.md) intentionally has no sending adapter. Separate hosted approval is still needed for private DNS, mutual TLS, real credential rollover, sender qualification, independent alarms and real mail clients. The [subscriber requirements](../integrations/hodeconnect.md#workflows-and-content) remain unmet. Keep F06-01 through F06-11 open until their own evidence is accepted.

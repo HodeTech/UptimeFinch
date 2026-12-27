@@ -49,13 +49,15 @@ for (const kind of ['confirm', 'incident', 'maintenance', 'correction', 'resolve
     });
   }
 }
-for (const [name, data] of [
-  ['direct-v2', examples],
-  ['subscriber-copy', drafts],
-])
+function writeSamples(name, data) {
   writeFileSync(directory + '/' + name + '.json', JSON.stringify(data, null, 2) + '\n');
+}
+writeSamples('direct-v2', examples);
+writeSamples('subscriber-copy', drafts);
+
 function card(entry) {
   const { subject, locale, kind, text, html } = entry;
+  const label = locale === 'tr-TR' ? 'Düz metin' : 'Plain text';
   const content = html
     ? html
         .split('<main')[1]
@@ -74,7 +76,7 @@ function card(entry) {
       .replaceAll('<h1 ', '<h2 ')
       .replaceAll('</h1>', '</h2>')
       .replaceAll(/ href="[^"]+"/gu, '') +
-    (html ? '<details><summary>' + (locale === 'tr-TR' ? 'Düz metin' : 'Plain text') + '</summary>' : '') +
+    (html ? '<details><summary>' + label + '</summary>' : '') +
     '<p>' +
     esc(text).replaceAll('\n', '<br>') +
     '</p>' +

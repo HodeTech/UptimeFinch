@@ -276,6 +276,15 @@ test('Shared maintenance offers no simulated data, collection, or ordering in ei
   }
 });
 
+function assertPlanLinks(contact, html, available) {
+  for (const { id } of plans) {
+    const offered = available.includes(id);
+    assert.equal(contact.includes('value="' + id + '"'), offered);
+    assert.equal(html.includes('/signup?plan=' + id), offered);
+    assert.equal(html.includes('id="' + id + '"'), offered);
+  }
+}
+
 test('application pricing, calculator and comparison stay aligned across offer holds and languages', async () => {
   const { livePages, publishing, featured } = await import('./release.mjs');
   const { contactPage } = await import('./pages.mjs');
@@ -302,11 +311,7 @@ test('application pricing, calculator and comparison stay aligned across offer h
         assert.doesNotMatch(guide, /SWIFT|#compare|plan comparison|paket karşılaştırmasında/iu);
         assert.doesNotMatch(contact, /pilot|value="custom"/iu);
       }
-      for (const { id } of plans) {
-        assert.equal(contact.includes('value="'+id+'"'),available.includes(id));
-        assert.equal(html.includes('/signup?plan=' + id), available.includes(id));
-        assert.equal(html.includes('id="' + id + '"'), available.includes(id));
-      }
+      assertPlanLinks(contact, html, available);
       if (available.length) {
         assert.ok(
           html.includes(

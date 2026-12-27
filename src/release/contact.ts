@@ -85,6 +85,13 @@ function pausedSelection(available: readonly string[], topic: string, offer: str
   if (!available.length) return topic === 'pilot' || !!offer;
   return !!offer && offer !== 'custom' && !available.includes(offer);
 }
+function validateContactFields(data: URLSearchParams) {
+  const keys = ['subject', 'plan', 'email', 'website', 'message'];
+  check(
+    data.size === keys.length && keys.every((k) => data.getAll(k).length === 1) && !field(data, 'website'),
+    400
+  );
+}
 export function receive(site: Hono, store: Store) {
   site.post('/contact', async (c) => {
     const network = ip(c);
@@ -97,11 +104,7 @@ export function receive(site: Hono, store: Store) {
     const data = await body(c, 40000);
     let issue = 'email';
     try {
-      const keys = ['subject', 'plan', 'email', 'website', 'message'];
-      check(
-        data.size === keys.length && keys.every((k) => data.getAll(k).length === 1) && !field(data, 'website'),
-        400
-      );
+      validateContactFields(data);
       const to = email(field(data, 'email')),
         topic = field(data, 'subject') as Ticket['topic'],
         offer = field(data, 'plan');

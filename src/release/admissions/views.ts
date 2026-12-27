@@ -309,6 +309,9 @@ function unsavedCopy(c: Context, candidate: unknown, fields?: URLSearchParams) {
     url: tr('Address', 'Adres'), marker: tr('Expected response', 'Beklenen yanıt'),
     series: tr('Series', 'Seri'), region: tr('Region', 'Bölge'),
   };
+  function appendValue(name: string, value: string) {
+    if (value) lines.push([name, value]);
+  }
   const rows = Math.max(items.length, Math.min(maxRows, Number(read('rows')) || 0));
   for (let i = 0; i < rows; i++) {
     const item = items[i];
@@ -319,15 +322,11 @@ function unsavedCopy(c: Context, candidate: unknown, fields?: URLSearchParams) {
     for (const l of locales) {
       const fallback = object(item?.labels)[l] ?? list(names[l])[i];
       const active = visible(audience.languages, l);
-      const value = read(l + i, active ? fallback : '');
-      if (value) lines.push([languages[l], value]);
+      appendValue(languages[l], read(l + i, active ? fallback : ''));
     }
     const kind = read('kind' + i, source.kind);
     lines.push([tr('Monitoring', 'İzleme'), label(monitoring, kind)]);
-    for (const [key, name] of Object.entries(labels)) {
-      const value = read(key + i, source[key]);
-      if (value) lines.push([name, value]);
-    }
+    for (const [key, name] of Object.entries(labels)) appendValue(name, read(key + i, source[key]));
   }
   const text = lines.map(([key, value]) => (key ? key + ' · ' + value : '')).join('\n');
   return (
@@ -337,6 +336,20 @@ function unsavedCopy(c: Context, candidate: unknown, fields?: URLSearchParams) {
     esc(text) +
     '</textarea></label>'
   );
+}
+
+function applicationIntro(c: Context, canStart: boolean, count: number) {
+  const tr = t(c);
+  if (!canStart)
+    return '<p>' + tr(
+      'New applications are paused. Your existing applications are still available.',
+      'Yeni başvurular duraklatıldı. Mevcut başvurularınıza erişebilirsiniz.'
+    ) + '</p>';
+  if (count) return '';
+  return '<p class="lead">' + tr(
+    'Choose a plan to start. You’ll need your domain and the name of at least one service. You can change your plan before submitting.',
+    'Başlamak için bir paket seçin. Alan adınız ve en az bir hizmetin adı yeterli. Göndermeden önce paketi değiştirebilirsiniz.'
+  ) + '</p>';
 }
 
 export function customer(
@@ -405,15 +418,7 @@ export function customer(
       c,
       user,
       tr('Applications', 'Başvurular'),
-      (!canStart ? '<p>'+tr('New applications are paused. Your existing applications are still available.',
-        'Yeni başvurular duraklatıldı. Mevcut başvurularınıza erişebilirsiniz.')+'</p>' : !rows.length
-        ? '<p class="lead">' +
-          tr(
-            'Choose a plan to start. You’ll need your domain and the name of at least one service. You can change your plan before submitting.',
-            'Başlamak için bir paket seçin. Alan adınız ve en az bir hizmetin adı yeterli. Göndermeden önce paketi değiştirebilirsiniz.'
-          ) +
-          '</p>'
-        : '') +
+      applicationIntro(c, canStart, rows.length) +
         received.map((w) => link(c, path + '/workspace?id=' + w.id, w.host)).join('') +
         rows.map((x) => item(c, x)).join('') +
         (create && rows.length

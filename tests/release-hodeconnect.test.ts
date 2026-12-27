@@ -1176,7 +1176,10 @@ test('an interrupted decision rolls back both the business record and the mail i
           "INSERT INTO challenges(digest,email,portal,connected,digits) VALUES('attempt',?,'management',1,6)",
           [email]
         );
-        signIn(store, 'attempt', 'management', email, '123456', 'en', store.now + minute, 'sign-in-code');
+        signIn(store, {
+          digest: 'attempt', portal: 'management', to: email, code: '123456', lang: 'en',
+          expires: store.now + minute, codeKind: 'sign-in-code',
+        });
         assert.ok(store.db.get('SELECT 1 FROM hc_outbox'));
         throw new Error('interrupt');
       }),
@@ -1192,7 +1195,10 @@ test('a repeated action across scopes cannot silently reissue its first intent',
   const auth = JSON.parse(store.open('hc-auth/' + job.id, job.authority!));
   route.scope = 'hodetech/uptimefinch/replacement/staging';
   store.db.transaction(() =>
-    signIn(store, auth.digest, 'admin', 'bo@two.test', '123456', 'en', store.now + minute, 'sign-in-code')
+    signIn(store, {
+      digest: auth.digest, portal: 'admin', to: 'bo@two.test', code: '123456', lang: 'en',
+      expires: store.now + minute, codeKind: 'sign-in-code',
+    })
   );
   assert.equal(feed(store, route.scope).phase, 'held');
   assert.equal(store.db.all('SELECT 1 FROM hc_outbox').length, 1);

@@ -134,9 +134,9 @@ function priorities(values: Record<string, number>, tr: ReturnType<typeof t>) {
         'Bekleyen bakımları ilgili sayfanın çalışma alanında inceleyin.'
       )
     );
-  return items.length
-    ? `<section class="notice"><h2>${tr('Review first', 'Önce kontrol edin')}</h2><ul>${items.map((item) => `<li>${esc(item)}</li>`).join('')}</ul></section>`
-    : '';
+  if (!items.length) return '';
+  const list = items.map((item) => `<li>${esc(item)}</li>`).join('');
+  return `<section class="notice"><h2>${tr('Review first', 'Önce kontrol edin')}</h2><ul>${list}</ul></section>`;
 }
 
 export function diagnostics(admin: Hono, store: Store, m: Telemetry) {
@@ -229,8 +229,10 @@ export function diagnostics(admin: Hono, store: Store, m: Telemetry) {
       for (const [key, label] of Object.entries(stats))
         labels['hc_' + profile + '_' + key] = channel + ' · ' + label;
     }
-    const reading = (name: string, value: number) =>
-      switches.has(name) ? (value ? tr('Yes', 'Evet') : tr('No', 'Hayır')) : String(Number(value.toFixed(4)));
+    const reading = (name: string, value: number) => {
+      if (!switches.has(name)) return String(Number(value.toFixed(4)));
+      return value ? tr('Yes', 'Evet') : tr('No', 'Hayır');
+    };
     const readings = Object.entries(gauges)
       .map(
         ([name, value]) =>

@@ -384,6 +384,50 @@ function verifyEmail(
   if (nonce) setCookie(c, binding, nonce, { ...locked, maxAge: Math.ceil((row.expires - store.now) / 1000) });
   return verifyScreen(c, row.portal, row, secret);
 }
+function challengeKind(row: Challenge) {
+  if (row.ticket === 'recovery') return 'recover-access';
+  return row.register ? 'verify-account' : 'sign-in-code';
+}
+
+function deliverChallenge(c: Context, store: Store, row: Challenge, digest: string, code: string) {
+  const { db } = store;
+  const { portal, email: to, connected } = row;
+  const staff = portal === 'admin';
+  try {
+    db.transaction(() => {
+      if (store.config.operations || connected) store.limit('access-resend-' + portal, to, 1, minute);
+      store.limit('access-recipient-' + portal, to, 5);
+      store.limit('access-mail-' + portal, 'mail', staff ? 20 : 100, minute);
+    });
+  } catch (e) {
+    if (!(e instanceof AppError) || e.status !== 429) throw e;
+    db.run("UPDATE challenges SET proof='' WHERE digest=?", [digest]);
+    return;
+  }
+  if (store.config.operations || connected || store.config.hodeConnect?.accounts)
+    db.run('DELETE FROM challenges WHERE portal=? AND email=? AND digest<>?', [portal, to, digest]);
+  if (connected) {
+    const sent = signIn(store, {
+      digest, portal, to, code, lang: lang(c), expires: row.expires, codeKind: challengeKind(row),
+    });
+    if (!sent) db.run("UPDATE challenges SET proof='' WHERE digest=?", [digest]);
+    return;
+  }
+  store.enqueue(
+    'access',
+    to,
+    digest,
+    'UptimeFinch · ' + (staff ? 'Admin' : 'Management'),
+    code +
+      '\n\n' +
+      t(c)(
+        'Single-use verification code. Expires in 10 minutes. Never share it.',
+        'Tek kullanımlık doğrulama kodu 10 dakika geçerlidir. Kimseyle paylaşmayın.'
+      ),
+    row.expires
+  );
+}
+
 export function access(app: Hono, store: Store, portal: Portal) {
   const { db } = store;
   const staff = portal === 'admin';
@@ -471,11 +515,9 @@ export function access(app: Hono, store: Store, portal: Portal) {
     }
     const connected = accountRoute?.mode === 'send';
     const login = connected && !offer && !recover;
-    const ticket = recover
-      ? 'recovery'
-      : staff && /^[\w-]{24}$/u.test(field(f, 'ticket'))
-        ? field(f, 'ticket')
-        : '';
+    const staffTicket = staff && !recover ? field(f, 'ticket') : '';
+    const validTicket = /^[\w-]{24}$/u.test(staffTicket) ? staffTicket : '';
+    const ticket = recover ? 'recovery' : validTicket;
     const bound = getCookie(c, binding);
     const seed = getCookie(c, startCookie);
     // Both responses to a double submit must bind the same proof. Never share it across browsers.
@@ -559,50 +601,7 @@ export function access(app: Hono, store: Store, portal: Portal) {
           row.connected,
         ]
       );
-      if (allowed) {
-        try {
-          db.transaction(() => {
-            if (store.config.operations || connected) store.limit('access-resend-' + portal, to, 1, minute);
-            store.limit('access-recipient-' + portal, to, 5);
-            store.limit('access-mail-' + portal, 'mail', staff ? 20 : 100, minute);
-          });
-        } catch (e) {
-          if (!(e instanceof AppError) || e.status !== 429) throw e;
-          db.run("UPDATE challenges SET proof='' WHERE digest=?", [digest]);
-          return;
-        }
-        if (store.config.operations || connected || store.config.hodeConnect?.accounts)
-          db.run('DELETE FROM challenges WHERE portal=? AND email=? AND digest<>?', [portal, to, digest]);
-        if (connected) {
-          if (
-            !signIn(
-              store,
-              digest,
-              portal,
-              to,
-              code,
-              lang(c),
-              row.expires,
-              recover ? 'recover-access' : offer ? 'verify-account' : 'sign-in-code'
-            )
-          )
-            db.run("UPDATE challenges SET proof='' WHERE digest=?", [digest]);
-          return;
-        }
-        store.enqueue(
-          'access',
-          to,
-          digest,
-          'UptimeFinch · ' + (staff ? 'Admin' : 'Management'),
-          code +
-            '\n\n' +
-            t(c)(
-              'Single-use verification code. Expires in 10 minutes. Never share it.',
-              'Tek kullanımlık doğrulama kodu 10 dakika geçerlidir. Kimseyle paylaşmayın.'
-            ),
-          row.expires
-        );
-      }
+      if (allowed) deliverChallenge(c, store, row, digest, code);
     });
     setCookie(c, binding, nonce, { ...locked, maxAge: 600 });
     if (attempt) setCookie(c, startCookie, '', { ...locked, maxAge: 0 });

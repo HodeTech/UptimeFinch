@@ -98,54 +98,75 @@ function parseSample(line: string, now: number, production: boolean) {
   return sample;
 }
 
+interface WindowStats {
+  holds: Set<string>;
+  busy: number;
+  peakBusy: number;
+  peakWait: number;
+  peakSteal: number;
+  available: number;
+  free: number;
+}
+
+function recordCpu(stats: WindowStats, prev: Sample, s: Sample, issue: string | undefined, baseline: boolean, production: boolean) {
+  const { ticks, wait, steal, idle } = counterDelta(prev, s, production);
+  const { holds } = stats;
+  // A missing sample already accounts for the shift in subsequent timestamps.
+  if (issue && !(issue === 'off-cadence' && holds.has('sample-gap'))) holds.add(issue);
+  if (ticks < 1000) holds.add('insufficient-sample');
+  if (issue === 'sample-gap' || issue === 'insufficient-sample' || ticks < 1000) {
+    stats.busy = 0;
+    return;
+  }
+  stats.peakWait = Math.max(stats.peakWait, wait);
+  stats.peakSteal = Math.max(stats.peakSteal, steal);
+  if (!production) return;
+  stats.peakBusy = Math.max(stats.peakBusy, 100 * (1 - idle));
+  stats.busy = idle < 0.3 ? stats.busy + (s.uptime - prev.uptime) : 0;
+  if (stats.busy >= 900000) holds.add('sustained-cpu');
+  if (baseline && idle * s.cores < 2) holds.add('cpu-reserve');
+}
+
+function reserves(s: Sample, baseline: boolean, production: boolean) {
+  if (production)
+    return {
+      memory: s.total / 4 + (baseline ? 2 * GiB : 0),
+      disk: s.volume / 4 + (baseline ? 20 * GiB : 0),
+    };
+  return {
+    memory: 2 * GiB + (baseline ? 640 * MiB : 0),
+    disk: s.volume / 5 + (baseline ? 10 * GiB : 0),
+  };
+}
+
+function measureWindow(rows: string[], now: number, baseline: boolean, production: boolean) {
+  const first = parseSample(rows[0]!, now, production);
+  // counterDelta rejects changes in total memory and volume within a window.
+  const { memory, disk } = reserves(first, baseline, production);
+  const stats: WindowStats = {
+    holds: new Set(), available: Infinity, free: Infinity, peakWait: 0, peakSteal: 0, peakBusy: 0, busy: 0,
+  };
+  let prev = first;
+  for (const [index, line] of rows.entries()) {
+    const s = index === 0 ? first : parseSample(line, now, production);
+    if (production && s.swap > 0) stats.holds.add('swap');
+    if (production && clockDrift(first, s)) throw new CapacityError('discontinuous clock');
+    if (index > 0) recordCpu(stats, prev, s, cadence(first, prev, s, index), baseline, production);
+    stats.available = Math.min(stats.available, s.available);
+    stats.free = Math.min(stats.free, s.free);
+    if (s.available < memory) stats.holds.add('memory');
+    if (s.free < disk) stats.holds.add('disk');
+    prev = s;
+  }
+  return { first, last: prev, stats };
+}
+
 // Linux host counters only. Do not put account names, request data or process lists into samples.
 function windowSummary(input: string, now: number, baseline: boolean, production: boolean, checkFreshness: boolean) {
   const rows = input.trim().split('\n');
   if (!input.trim() || rows.length > 2000 || !Number.isSafeInteger(now)) throw new CapacityError('invalid sample set');
-  let prev: Sample | undefined;
-  let first: Sample | undefined;
-  let available = Infinity,
-    free = Infinity,
-    peakWait = 0,
-    peakSteal = 0;
-  const minimumMemory = 2 * GiB + (baseline ? 640 * MiB : 0);
-  const diskReserve = baseline ? 10 * GiB : 0;
-  const holds = new Set<string>();
-  let busy = 0,
-    peakBusy = 0;
-  for (const [index, line] of rows.entries()) {
-    const s = parseSample(line, now, production);
-    if (production && s.swap > 0) holds.add('swap');
-    first ??= s;
-    if (production && clockDrift(first, s)) throw new CapacityError('discontinuous clock');
-    if (prev) {
-      const { ticks, wait, steal, idle } = counterDelta(prev, s, production);
-      const issue = cadence(first, prev, s, index);
-      // A missing sample already accounts for the shift in subsequent timestamps.
-      if (issue && !(issue === 'off-cadence' && holds.has('sample-gap'))) holds.add(issue);
-      if (ticks < 1000) holds.add('insufficient-sample');
-      if (issue === 'sample-gap' || issue === 'insufficient-sample' || ticks < 1000) {
-        busy = 0;
-      } else {
-        peakWait = Math.max(peakWait, wait);
-        peakSteal = Math.max(peakSteal, steal);
-        if (production) {
-          peakBusy = Math.max(peakBusy, 100 * (1 - idle));
-          busy = idle < 0.3 ? busy + (s.uptime - prev.uptime) : 0;
-          if (busy >= 900000) holds.add('sustained-cpu');
-          if (baseline && idle * s.cores < 2) holds.add('cpu-reserve');
-        }
-      }
-    }
-    available = Math.min(available, s.available);
-    free = Math.min(free, s.free);
-    const memory = production ? s.total / 4 + (baseline ? 2 * GiB : 0) : minimumMemory;
-    const disk = production ? s.volume / 4 + (baseline ? 20 * GiB : 0) : s.volume / 5 + diskReserve;
-    if (s.available < memory) holds.add('memory');
-    if (s.free < disk) holds.add('disk');
-    prev = s;
-  }
-  if (!prev || first === undefined) throw new CapacityError('missing counters');
+  const { first, last: prev, stats } = measureWindow(rows, now, baseline, production);
+  const { available, free, peakWait, peakSteal, peakBusy, holds } = stats;
   const elapsed = production ? Math.min(prev.at - first.at, prev.uptime - first.uptime) : prev.at - first.at;
   if (elapsed < duration) holds.add('short-window');
   if (production && checkFreshness && now - prev.at > interval + tolerance) holds.add('stale-window');

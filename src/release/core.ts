@@ -345,6 +345,13 @@ export function checkSchema(db: Database, migrations: Migration[]) {
     reference.close();
   }
 }
+function validateTransfer(config: Settings) {
+  if (!config.transfer) return;
+  const { beneficiary, bank, iban, swift } = config.transfer;
+  check(config.operations && clean(beneficiary, 120) && clean(bank, 120));
+  check(/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/u.test(iban) && /^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/u.test(swift));
+}
+
 export class Store {
   /** In-memory rehearsal only. Deliberately absent from serialized settings. */
   rehearsalHolds?: readonly Plan[];
@@ -360,11 +367,7 @@ export class Store {
     migrations: Migration[] = []
   ) {
     check(/^[A-Za-z0-9_-]{43,128}$/u.test(config.secret) && email(config.from) === config.from);
-    if (config.transfer) {
-      const { beneficiary, bank, iban, swift } = config.transfer;
-      check(config.operations && clean(beneficiary, 120) && clean(bank, 120));
-      check(/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/u.test(iban) && /^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/u.test(swift));
-    }
+    validateTransfer(config);
     const staff = config.staff;
     check(
       staff.length > 0 &&

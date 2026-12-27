@@ -39,16 +39,15 @@ function send(
     store.db.get<{ email: string }>("SELECT email FROM principals WHERE id=? AND portal='management'", [a.actor])
       ?.email;
   if (!to || !operationAllowed(store, a, (recipient) => recipient === to, to)) return;
-  enqueue(
-    store,
+  enqueue(store, {
     to,
-    locale(lang),
-    a.subject,
-    a.ref,
-    a,
-    a.event === 'owner-invite' ? { kind: a.event, plan: a.plan! } : { kind: a.event },
-    expires
-  );
+    language: locale(lang),
+    subject: a.subject,
+    business: a.ref,
+    authority: a,
+    variables: a.event === 'owner-invite' ? { kind: a.event, plan: a.plan! } : { kind: a.event },
+    deadline: expires,
+  });
 }
 
 export function inquiry(store: Store, id: string, to: string) {
@@ -99,6 +98,11 @@ export function ownerInvitation(store: Store, id: string, to: string, lang: 'en'
     address
   );
 }
+function applicationEvent(kind: string): Operation {
+  if (kind === 'submitted') return 'application-received';
+  if (kind === 'ready') return 'workspace-ready';
+  return 'application-decision';
+}
 export function applicationNotice(store: Store, ref: string, owner: string, kind: string) {
   if (!store.config.hodeConnect?.operations || kind === 'invite') return;
   const id = ref.split('/')[0]!;
@@ -111,12 +115,7 @@ export function applicationNotice(store: Store, ref: string, owner: string, kind
       store,
       {
         kind: 'operations',
-        event:
-          kind === 'submitted'
-            ? 'application-received'
-            : kind === 'ready'
-              ? 'workspace-ready'
-              : 'application-decision',
+        event: applicationEvent(kind),
         ref,
         subject: id,
         actor: owner,
@@ -183,6 +182,61 @@ export function termChange(store: Store, domain: string, ref: string, owner: str
       language(store, owner)
     );
 }
+function ownerInviteAllowed(store: Store, a: OperationAuthority, matches: (to: string) => boolean, invited?: string) {
+  const { db, now } = store;
+  const address = a.invited ?? invited;
+  if (
+    !address ||
+    !matches(address) ||
+    store.hash('owner-invitation', address) !== a.actor ||
+    store.config.staff.some((s) => mailbox(s.email) === mailbox(address))
+  )
+    return false;
+  const existing = db.get<{ id: string }>("SELECT id FROM principals WHERE email=? AND portal='management'", [
+    address,
+  ]);
+  if (
+    existing &&
+    (!localAllowed(store, existing.id) ||
+      staffDomain(store, existing.id) ||
+      db.get(
+        "SELECT 1 FROM admission_application WHERE owner=? AND state IN ('draft','submitted','changes','preparing')",
+        [existing.id]
+      ))
+  )
+    return false;
+  const row = db.get<{ plan: Parameters<typeof accepting>[1]; issuer: string }>(
+    'SELECT plan,issuer FROM admission_owner WHERE recipient=? AND id=? AND accepted IS NULL AND expires>?',
+    [a.actor, a.ref, now]
+  );
+  return (
+    !!row &&
+    row.plan === a.plan &&
+    accepting(store, row.plan) &&
+    accountActive(store, row.issuer) &&
+    store.config.staff.some(
+      (s) =>
+        s.roles.includes('sales') &&
+        db.get("SELECT 1 FROM principals WHERE id=? AND email=? AND portal='admin'", [row.issuer, s.email])
+    )
+  );
+}
+function supportReplyAllowed(store: Store, a: OperationAuthority) {
+  const { db } = store;
+  const r = db.get<Ticket>(
+    `SELECT c.* FROM support_case c JOIN platform_term t USING(domain) WHERE c.id=? AND c.customer=? AND c.publicVersion=? AND c.archived IS NULL AND t.retired IS NULL AND
+  (c.page IS NULL OR EXISTS(SELECT 1 FROM page_identity i JOIN pages p ON p.id=i.page WHERE i.page=c.page AND i.binding=c.binding AND p.domain=c.domain AND p.state='active'))`,
+    [a.subject, a.actor, a.version!]
+  );
+  if (!r) return false;
+  try {
+    customerScope(store, { portal: 'management', id: a.actor }, r.domain, r.category, r.page ?? '');
+    return true;
+  } catch (err) {
+    if (err instanceof AppError && err.status === 403) return false;
+    throw err;
+  }
+}
 export function operationAllowed(
   store: Store,
   a: OperationAuthority,
@@ -204,44 +258,7 @@ export function operationAllowed(
     );
   }
   if (!store.config.operations && !a.legacy) return false;
-  if (a.event === 'owner-invite') {
-    const address = a.invited ?? invited;
-    if (
-      !address ||
-      !matches(address) ||
-      store.hash('owner-invitation', address) !== a.actor ||
-      store.config.staff.some((s) => mailbox(s.email) === mailbox(address))
-    )
-      return false;
-    const existing = db.get<{ id: string }>("SELECT id FROM principals WHERE email=? AND portal='management'", [
-      address,
-    ]);
-    if (
-      existing &&
-      (!localAllowed(store, existing.id) ||
-        staffDomain(store, existing.id) ||
-        db.get(
-          "SELECT 1 FROM admission_application WHERE owner=? AND state IN ('draft','submitted','changes','preparing')",
-          [existing.id]
-        ))
-    )
-      return false;
-    const row = db.get<{ plan: Parameters<typeof accepting>[1]; issuer: string }>(
-      'SELECT plan,issuer FROM admission_owner WHERE recipient=? AND id=? AND accepted IS NULL AND expires>?',
-      [a.actor, a.ref, now]
-    );
-    return (
-      !!row &&
-      row.plan === a.plan &&
-      accepting(store, row.plan) &&
-      accountActive(store, row.issuer) &&
-      store.config.staff.some(
-        (s) =>
-          s.roles.includes('sales') &&
-          db.get("SELECT 1 FROM principals WHERE id=? AND email=? AND portal='admin'", [row.issuer, s.email])
-      )
-    );
-  }
+  if (a.event === 'owner-invite') return ownerInviteAllowed(store, a, matches, invited);
   const owner = db.get<{ email: string }>("SELECT email FROM principals WHERE id=? AND portal='management'", [
     a.actor,
   ]);
@@ -264,21 +281,8 @@ export function operationAllowed(
         'SELECT 1 FROM term_notice n JOIN platforms p USING(domain,owner) JOIN platform_term t USING(domain,version) WHERE n.domain=? AND n.reference=? AND n.version=? AND n.owner=? AND t.retired IS NULL',
         [a.subject, a.ref, a.version!, a.actor]
       );
-    case 'support-reply': {
-      const r = db.get<Ticket>(
-        `SELECT c.* FROM support_case c JOIN platform_term t USING(domain) WHERE c.id=? AND c.customer=? AND c.publicVersion=? AND c.archived IS NULL AND t.retired IS NULL AND
- (c.page IS NULL OR EXISTS(SELECT 1 FROM page_identity i JOIN pages p ON p.id=i.page WHERE i.page=c.page AND i.binding=c.binding AND p.domain=c.domain AND p.state='active'))`,
-        [a.subject, a.actor, a.version!]
-      );
-      if (!r) return false;
-      try {
-        customerScope(store, { portal: 'management', id: a.actor }, r.domain, r.category, r.page ?? '');
-        return true;
-      } catch (err) {
-        if (err instanceof AppError && err.status === 403) return false;
-        throw err;
-      }
-    }
+    case 'support-reply':
+      return supportReplyAllowed(store, a);
     default: {
       if (
         a.event === 'workspace-ready' &&

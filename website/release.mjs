@@ -33,6 +33,20 @@ function startingSteps(t, shared, signup) {
   );
 }
 const limited = urls => urls.applicationPlans && urls.applicationPlans.length < plans.length;
+function pilotExclusions(t, signup, paused) {
+  if (!signup) return t(
+    'Subscriber email, independent failover and payment collection are paused.',
+    'Abone e-postaları, bağımsız yedek yayına geçiş ve ödeme tahsilatı şu anda kapalı.'
+  );
+  if (paused) return t(
+    'New applications and trials are paused. Sign in to manage your existing service.',
+    'Yeni başvurular ve denemeler duraklatıldı. Mevcut hizmetinizi yönetmek için giriş yapın.'
+  );
+  return t(
+    'Payments are by bank transfer or SWIFT only. Cards, subscriber email and independent failover are unavailable.',
+    'Ödeme yalnızca havale veya SWIFT ile yapılır. Kartla ödeme, abone e-postası ve bağımsız yedek yayına geçiş kapalıdır.'
+  );
+}
 function details(t, {shared, signup, applicationPlans}) {
  const paused = shared || applicationPlans?.length === 0;
  return [
@@ -57,13 +71,7 @@ function details(t, {shared, signup, applicationPlans}) {
   [t('How does the trial work?', 'Deneme nasıl işler?'), trial(t,signup,paused)],
   [
     t('What is outside the pilot?', 'Pilot kapsamı dışında neler var?'),
-    signup && paused ? t('New applications and trials are paused. Sign in to manage your existing service.',
-      'Yeni başvurular ve denemeler duraklatıldı. Mevcut hizmetinizi yönetmek için giriş yapın.') :
-    signup ? t('Payments are by bank transfer or SWIFT only. Cards, subscriber email and independent failover are unavailable.',
-      'Ödeme yalnızca havale veya SWIFT ile yapılır. Kartla ödeme, abone e-postası ve bağımsız yedek yayına geçiş kapalıdır.') : t(
-      'Subscriber email, independent failover and payment collection are paused.',
-      'Abone e-postaları, bağımsız yedek yayına geçiş ve ödeme tahsilatı şu anda kapalı.'
-    ),
+    pilotExclusions(t, signup, paused),
   ],
 ];
 }
@@ -132,10 +140,15 @@ function planAction(t, urls, id, name) {
 }
 function pricing(t, urls) {
   const available = urls.applicationPlans ? plans.filter(p => urls.applicationPlans.includes(p.id)) : plans;
-  if (!available.length) return `<main id="main" class="pilot-pricing">${intro(
-    t('Applications are paused', 'Başvurular duraklatıldı'),
-    t('Existing customers can still sign in.', 'Mevcut müşteriler giriş yapabilir.'),
-    `<a class="button" href="${urls.signin()}">${t('Sign in','Giriş yap')}</a>`)}</main>`;
+  if (!available.length) {
+    const signIn = `<a class="button" href="${urls.signin()}">${t('Sign in','Giriş yap')}</a>`;
+    const message = intro(
+      t('Applications are paused', 'Başvurular duraklatıldı'),
+      t('Existing customers can still sign in.', 'Mevcut müşteriler giriş yapabilir.'),
+      signIn
+    );
+    return `<main id="main" class="pilot-pricing">${message}</main>`;
+  }
   const cards = available.map(plan => {
     const { name, id, price, startingAt, pages, seats, components } = plan;
     const features = [

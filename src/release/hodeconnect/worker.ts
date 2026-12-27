@@ -163,55 +163,43 @@ async function reconcile(store: Store, client: Client, item: Job, limits: Limits
     }
     return accepted(store, job, answer);
   } catch (e) {
-    if (!current(store, job)) return 'stale';
-    if (e instanceof AppError && e.status === 409) {
-      quarantine(store, job, 'conflict');
-      return 'review';
-    }
-    const error = errorOf(e);
-    if (awaitingLookup(error, prevent)) {
-      store.db.run(`UPDATE hc_outbox SET lookup=2,lease=0,cancelCheck=?,due=? WHERE id=?`, [
-        Number(prevent),
-        store.now + wait(job.checks - 1, error),
-        job.id,
-      ]);
-      return 'reconciling';
-    }
-    store.db.run('UPDATE hc_outbox SET lease=0,due=? WHERE id=?', [store.now + wait(job.checks, error), job.id]);
-    throw error;
+    return reconcileFailure(store, job, prevent, e);
   }
 }
-async function submit(
-  store: Store,
-  client: Client,
-  item: Job,
-  limits: Limits,
-  prior: Feed,
-  route: Route,
-  validate: boolean
-) {
-  const request = frozen(store, item);
-  if (!active(store, prior) || !current(store, item) || !allowed(store, route, current(store, item)!))
-    return 'idle';
-  if (validate) {
-    try {
-      await client.validate(request.body);
-    } catch (error) {
-      if (
-        !(error instanceof MailError) ||
-        error.code === 'unconfirmed' ||
-        ![400, 413, 415, 422].includes(error.status) ||
-        error.code === 'sender_unavailable'
-      )
-        throw error;
-      const row = current(store, item);
-      if (!row) return 'stale';
-      if (!row.uncertain) return stop(store, row, error.code);
-      store.db.run('UPDATE hc_outbox SET cancel=1,reason=?,due=? WHERE id=?', [error.code, store.now, row.id]);
-      return 'reconciling';
-    }
+function reconcileFailure(store: Store, job: Job, prevent: boolean, e: unknown) {
+  if (!current(store, job)) return 'stale';
+  if (e instanceof AppError && e.status === 409) {
+    quarantine(store, job, 'conflict');
+    return 'review';
   }
-  const job = store.db.transaction(() => {
+  const error = errorOf(e);
+  if (awaitingLookup(error, prevent)) {
+    store.db.run(`UPDATE hc_outbox SET lookup=2,lease=0,cancelCheck=?,due=? WHERE id=?`, [
+      Number(prevent),
+      store.now + wait(job.checks - 1, error),
+      job.id,
+    ]);
+    return 'reconciling';
+  }
+  store.db.run('UPDATE hc_outbox SET lease=0,due=? WHERE id=?', [store.now + wait(job.checks, error), job.id]);
+  throw error;
+}
+function validationFailure(store: Store, item: Job, error: unknown) {
+  if (
+    !(error instanceof MailError) ||
+    error.code === 'unconfirmed' ||
+    ![400, 413, 415, 422].includes(error.status) ||
+    error.code === 'sender_unavailable'
+  )
+    throw error;
+  const row = current(store, item);
+  if (!row) return 'stale';
+  if (!row.uncertain) return stop(store, row, error.code);
+  store.db.run('UPDATE hc_outbox SET cancel=1,reason=?,due=? WHERE id=?', [error.code, store.now, row.id]);
+  return 'reconciling';
+}
+function reserveSubmission(store: Store, item: Job, limits: Limits, prior: Feed, route: Route) {
+  return store.db.transaction(() => {
     const row = current(store, item);
     if (
       !row ||
@@ -238,28 +226,53 @@ async function submit(
     ]);
     return claim(store, row, true, false);
   });
+}
+function submissionFailure(store: Store, item: Job, job: Job, e: unknown) {
+  const error = errorOf(e);
+  if (!current(store, job)) return 'stale';
+  if (e instanceof AppError && e.status === 409) {
+    quarantine(store, job, 'conflict');
+    return 'review';
+  }
+  const rejected = error.code !== 'unconfirmed' && error.status >= 400 && error.status < 500;
+  const retryable = error.status === 429 || suspended(error) || error.code === 'sender_unavailable';
+  const ambiguous = !!item.uncertain || !rejected;
+  if (error.code === 'cancelled') return stop(store, job, 'barrier');
+  if (rejected && !retryable && !ambiguous) return stop(store, job, error.code, error.status === 409);
+  const due = store.now + wait(item.attempts, error);
+  store.db.run(
+    `UPDATE hc_outbox SET lease=0,uncertain=?,lookup=?,cancel=max(cancel,?),reason=?,
+  due=CASE WHEN cancel THEN ? ELSE min(expires,?) END WHERE id=?`,
+    [Number(ambiguous), Number(ambiguous), Number(rejected && !retryable), error.code, store.now, due, job.id]
+  );
+  throw error;
+}
+async function submit(
+  store: Store,
+  client: Client,
+  item: Job,
+  limits: Limits,
+  prior: Feed,
+  route: Route,
+  validate: boolean
+) {
+  const request = frozen(store, item);
+  if (!active(store, prior)) return 'idle';
+  const row = current(store, item);
+  if (!row || !allowed(store, route, row)) return 'idle';
+  if (validate) {
+    try {
+      await client.validate(request.body);
+    } catch (error) {
+      return validationFailure(store, item, error);
+    }
+  }
+  const job = reserveSubmission(store, item, limits, prior, route);
   if (!job) return 'idle';
   try {
     return accepted(store, job, await client.submit(request.key, request.body));
   } catch (e) {
-    const error = errorOf(e);
-    if (!current(store, job)) return 'stale';
-    if (e instanceof AppError && e.status === 409) {
-      quarantine(store, job, 'conflict');
-      return 'review';
-    }
-    const rejected = error.code !== 'unconfirmed' && error.status >= 400 && error.status < 500;
-    const retryable = error.status === 429 || suspended(error) || error.code === 'sender_unavailable';
-    const ambiguous = !!item.uncertain || !rejected;
-    if (error.code === 'cancelled') return stop(store, job, 'barrier');
-    if (rejected && !retryable && !ambiguous) return stop(store, job, error.code, error.status === 409);
-    const due = store.now + wait(item.attempts, error);
-    store.db.run(
-      `UPDATE hc_outbox SET lease=0,uncertain=?,lookup=?,cancel=max(cancel,?),reason=?,
-    due=CASE WHEN cancel THEN ? ELSE min(expires,?) END WHERE id=?`,
-      [Number(ambiguous), Number(ambiguous), Number(rejected && !retryable), error.code, store.now, due, job.id]
-    );
-    throw error;
+    return submissionFailure(store, item, job, e);
   }
 }
 async function follow(store: Store, client: Client, item: Job, route: Route, prevent: boolean) {
@@ -375,7 +388,7 @@ export function worker(
       return null;
     }
   }
-  async function tick() {
+  function updateDrain() {
     if (!store.onHold() && store.config.hodeConnect?.[profile] === route) {
       if (route.mode === 'drain' && !draining)
         store.db.run(
@@ -385,6 +398,107 @@ export function worker(
         );
       draining = route.mode === 'drain';
     }
+  }
+  type Cycle = { prior: Feed; part: Part; permitted: () => boolean };
+  async function refresh(cycle: Cycle, scan: boolean) {
+    const { prior, permitted } = cycle;
+    cycle.part = scan ? 'status' : 'events';
+    if (scan && (disabled.has(cycle.part) || prior.controlRetry > store.now)) return 'idle';
+    const reader = await open(cycle.part);
+    const fresh = feed(store, scope);
+    if (!permitted() || fresh.version !== prior.version || fresh.generation !== prior.generation)
+      return 'idle';
+    const result = await readFeed(store, reader.client, prior, permitted);
+    if (scan && result !== 'stale')
+      store.db.run('UPDATE hc_feed SET controlFailures=0,controlFault=NULL WHERE scope=? AND generation=?', [
+        scope,
+        prior.generation,
+      ]);
+    if (!scan && result !== 'stale')
+      store.db.run('UPDATE hc_feed SET failures=0,fault=NULL WHERE scope=? AND generation=?', [
+        scope,
+        prior.generation,
+      ]);
+    return result;
+  }
+  function nextJob(prior: Feed, writing: boolean) {
+    // Replay and restore holds require manual review before any external effect.
+    if (prior.phase !== 'held') return choose(store, scope, writing);
+    return store.db.get<Job>(
+      `SELECT * FROM hc_outbox WHERE api=2 AND scope=? AND cancel=1
+        AND state IN ${inFlight} AND due<=? AND lease<=? AND reason='policy_drift' ORDER BY due,rowid LIMIT 1`,
+      [scope, store.now, store.now]
+    );
+  }
+  async function write(cycle: Cycle, job: Job | undefined, writing: boolean) {
+    const { prior } = cycle;
+    cycle.part = 'write';
+    const writer = await open('write');
+    if (!job || !writing) {
+      if (prior.writeFault)
+        store.db.run('UPDATE hc_feed SET writeFailures=0,writeFault=NULL WHERE scope=?', [scope]);
+      return 'idle';
+    }
+    const result = await submit(store, writer.client, job, writer.limits, prior, route, !writer.validated);
+    if (result === 'admitted') {
+      writer.validated = true;
+      store.db.run('UPDATE hc_feed SET writeFailures=0,writeFault=NULL WHERE scope=?', [scope]);
+    }
+    return result;
+  }
+  type Control = Connection | null | undefined;
+  function followMessage(cycle: Cycle, job: Job, reader: Control, canceller: Control) {
+    const prevent =
+      !!canceller &&
+      !allowed(store, route, job) &&
+      !job.cancelCheck &&
+      ['scheduled', 'queued', 'retry_wait'].includes(job.state);
+    cycle.part = prevent ? 'cancel' : 'status';
+    const control = prevent ? canceller : reader;
+    if (!control) return deferControl(store, job);
+    return follow(store, control.client, job, route, prevent);
+  }
+  function handleJob(cycle: Cycle, job: Job, reader: Control, canceller: Control) {
+    if (job.message) return followMessage(cycle, job, reader, canceller);
+    const cancel =
+      !allowed(store, route, job) || job.attempts >= budget || frozen(store, job).address !== route.address;
+    if (job.uncertain && (cancel || job.lookup !== 2)) {
+      const prevent = cancel && !job.cancelCheck && !job.result;
+      const control = prevent ? canceller : reader;
+      if (!control) return deferControl(store, job);
+      cycle.part = prevent ? 'cancel' : 'status';
+      return reconcile(store, control.client, job, control.limits, cancel);
+    }
+    if (cancel) return stop(store, job, 'ineligible');
+    // A pending, eligible job proceeds to the write budget check.
+  }
+  async function dispatch(cycle: Cycle, canPoll: boolean) {
+    const { prior, permitted } = cycle;
+    const canceller = await controlConnection(prior, 'cancel');
+    if (!permitted()) return 'idle';
+    const reader = await controlConnection(prior, 'status');
+    if (!permitted()) return 'idle';
+    const latest = feed(store, scope);
+    if (prior.version !== latest.version || prior.generation !== latest.generation) return 'idle';
+    const writeReady = !disabled.has('write') && latest.writeRetry <= store.now;
+    const writing =
+      canPoll &&
+      !!reader &&
+      reader.limits.end > store.now + timeout &&
+      !!canceller &&
+      canceller.limits.end > store.now + timeout &&
+      route.mode === 'send' &&
+      writeReady &&
+      active(store, prior);
+    const job = nextJob(prior, writing);
+    const result = job && handleJob(cycle, job, reader, canceller);
+    if (result !== undefined) return result;
+    if (reader === null || canceller === null) return 'failed';
+    if (!writing && !(route.mode === 'drain' && writeReady)) return 'idle';
+    return write(cycle, job, writing);
+  }
+  async function tick() {
+    updateDrain();
     const prior = feed(store, scope);
     const held = store.onHold();
     const permitted = () =>
@@ -395,101 +509,19 @@ export function worker(
       (held && (prior.phase === 'live' || (prior.phase === 'held' && prior.polled !== null && !prior.backlog)))
     )
       return 'idle';
-    let part: Part = 'events';
+    const cycle: Cycle = { part: 'events', prior, permitted };
     try {
       const scan = prior.phase === 'status';
       const poll =
         prior.phase === 'replay' || prior.backlog || prior.polled === null || store.now - prior.polled >= 10000;
       // An unavailable feed blocks admission, not independent revocation and status reads.
       const canPoll = !disabled.has('events') && prior.retry <= store.now;
-      if (scan || (poll && canPoll)) {
-        part = scan ? 'status' : 'events';
-        if (scan && (disabled.has(part) || prior.controlRetry > store.now)) return 'idle';
-        const reader = await open(part);
-        const fresh = feed(store, scope);
-        if (!permitted() || fresh.version !== prior.version || fresh.generation !== prior.generation)
-          return 'idle';
-        const result = await readFeed(store, reader.client, prior, permitted);
-        if (scan && result !== 'stale')
-          store.db.run('UPDATE hc_feed SET controlFailures=0,controlFault=NULL WHERE scope=? AND generation=?', [
-            scope,
-            prior.generation,
-          ]);
-        if (!scan && result !== 'stale')
-          store.db.run('UPDATE hc_feed SET failures=0,fault=NULL WHERE scope=? AND generation=?', [
-            scope,
-            prior.generation,
-          ]);
-        return result;
-      }
+      if (scan || (poll && canPoll)) return await refresh(cycle, scan);
       if (held || prior.phase === 'replay') return 'idle';
-      const canceller = await controlConnection(prior, 'cancel');
-      if (!permitted()) return 'idle';
-      const reader = await controlConnection(prior, 'status');
-      if (!permitted()) return 'idle';
-      const latest = feed(store, scope);
-      if (prior.version !== latest.version || prior.generation !== latest.generation) return 'idle';
-      const writing =
-        canPoll &&
-        !!reader &&
-        reader.limits.end > store.now + timeout &&
-        !!canceller &&
-        canceller.limits.end > store.now + timeout &&
-        route.mode === 'send' &&
-        !disabled.has('write') &&
-        latest.writeRetry <= store.now &&
-        active(store, prior);
-      // Replay and restore holds require manual review before any external effect.
-      const job =
-        prior.phase === 'held'
-          ? store.db.get<Job>(
-              `SELECT * FROM hc_outbox WHERE api=2 AND scope=? AND cancel=1
-        AND state IN ${inFlight} AND due<=? AND lease<=? AND reason='policy_drift' ORDER BY due,rowid LIMIT 1`,
-              [scope, store.now, store.now]
-            )
-          : choose(store, scope, writing);
-      if (job?.message) {
-        const prevent =
-          !!canceller &&
-          !allowed(store, route, job) &&
-          !job.cancelCheck &&
-          ['scheduled', 'queued', 'retry_wait'].includes(job.state);
-        part = prevent ? 'cancel' : 'status';
-        const control = prevent ? canceller : reader;
-        if (!control) return deferControl(store, job);
-        return await follow(store, control.client, job, route, prevent);
-      }
-      if (job) {
-        const cancel =
-          !allowed(store, route, job) || job.attempts >= budget || frozen(store, job).address !== route.address;
-        if (job.uncertain && (cancel || job.lookup !== 2)) {
-          const prevent = cancel && !job.cancelCheck && !job.result;
-          const control = prevent ? canceller : reader;
-          if (!control) return deferControl(store, job);
-          part = prevent ? 'cancel' : 'status';
-          return await reconcile(store, control.client, job, control.limits, cancel);
-        }
-        if (cancel) return stop(store, job, 'ineligible');
-      }
-      if (reader === null || canceller === null) return 'failed';
-      const inspectDrain = route.mode === 'drain' && !disabled.has('write') && latest.writeRetry <= store.now;
-      if (!writing && !inspectDrain) return 'idle';
-      part = 'write';
-      const writer = await open('write');
-      if (!job || !writing) {
-        if (prior.writeFault)
-          store.db.run('UPDATE hc_feed SET writeFailures=0,writeFault=NULL WHERE scope=?', [scope]);
-        return 'idle';
-      }
-      const result = await submit(store, writer.client, job, writer.limits, prior, route, !writer.validated);
-      if (result === 'admitted') {
-        writer.validated = true;
-        store.db.run('UPDATE hc_feed SET writeFailures=0,writeFault=NULL WHERE scope=?', [scope]);
-      }
-      return result;
+      return await dispatch(cycle, canPoll);
     } catch (err) {
-      failed(prior, part, err);
-      return part === 'write' ? 'unconfirmed' : 'failed';
+      failed(prior, cycle.part, err);
+      return cycle.part === 'write' ? 'unconfirmed' : 'failed';
     }
   }
   return async () => {

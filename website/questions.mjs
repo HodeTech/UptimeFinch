@@ -101,10 +101,18 @@ export function faq(t, urls) {
   </section>`;
 }
 
+function faqIntro(t, urls) {
+  if (urls.shared || urls.applicationPlans?.length === 0)
+    return t('Applications are paused. Find answers about setup, monitoring, publishing and plans.', 'Başvurular duraklatıldı. Kurulum, izleme, yayın ve paketlerle ilgili sorularınızı arayın.');
+  if (urls.release && !urls.signup)
+    return t('Invite-only access · Find answers about setup, monitoring, publishing and plans.', 'Davetle katılım · Kurulum, izleme, yayın ve paketlerle ilgili sorularınızı arayın.');
+  return t('Explore automatic monitoring, publication and plan limits.', 'Otomatik izleme, yayın ve paket sınırlarını inceleyin.');
+}
+
 export function faqPage(t, urls, sections = questions(t, urls)) {
   return `<main id="main">
     ${intro(t('Common <em>questions.</em>', 'Sık sorulan <em>sorular.</em>'),
-      (urls.shared || urls.applicationPlans?.length === 0) ? t('Applications are paused. Find answers about setup, monitoring, publishing and plans.', 'Başvurular duraklatıldı. Kurulum, izleme, yayın ve paketlerle ilgili sorularınızı arayın.') : urls.release && !urls.signup ? t('Invite-only access · Find answers about setup, monitoring, publishing and plans.', 'Davetle katılım · Kurulum, izleme, yayın ve paketlerle ilgili sorularınızı arayın.') : t('Explore automatic monitoring, publication and plan limits.', 'Otomatik izleme, yayın ve paket sınırlarını inceleyin.'))}
+      faqIntro(t, urls))}
     <div class="wrap inset answers">
       <div class="lookup js page-tool">
         <label class="search-box">${icon('search')}<input type="search" aria-label="${t('Search questions and answers','Sorularda ve yanıtlarda ara')}" placeholder="${t('Search questions and answers','Sorularda ve yanıtlarda ara')}"></label>

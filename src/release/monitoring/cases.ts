@@ -358,28 +358,28 @@ function transition(store: Store, actor: Actor, cmd: Command, item: Detail) {
   const stage = reason ? 'closed' : cmd.action;
   check(reason || (!cmd.reference && (actions[item.state] as string[]).includes(stage)), 409);
   if (!reason && stage === 'closed') check(recovered(store, item), 409);
-  const move = !reason || dismissal(store, actor, item, cmd.reference);
-  if (move) {
-    const disposition = reason ? 'dismissed' : 'recovered';
-    db.run(
-      `UPDATE investigation SET state=?,owner=?,acknowledged=coalesce(acknowledged,?),checkpoint=?,closed=?,version=version+1,
-      reviewer=NULL,credential=NULL,reference=NULL,requested=NULL,disposition=? WHERE id=?`,
-      [
-        stage,
-        actor.id,
-        now,
-        now + windowMs,
-        stage === 'closed' ? now : null,
-        stage === 'closed' ? disposition : null,
-        item.id,
-      ]
-    );
-    signal(store, item, 'transition-' + item.version + '-' + stage, item);
-    if(stage==='closed' && disposition==='recovered' && item.symptom==='impact')
-      notifyImpact(store,item.id,item.generation,'recovered',item.slot);
+  if (reason && !dismissal(store, actor, item, cmd.reference)) {
+    store.event(actor.id, 'dismiss_request', String(cmd.id));
+    return;
   }
-  const reviewEvent = move ? 'dismiss_review' : 'dismiss_request';
-  store.event(actor.id, reason ? reviewEvent : 'case_' + stage, String(cmd.id));
+  const disposition = reason ? 'dismissed' : 'recovered';
+  db.run(
+    `UPDATE investigation SET state=?,owner=?,acknowledged=coalesce(acknowledged,?),checkpoint=?,closed=?,version=version+1,
+    reviewer=NULL,credential=NULL,reference=NULL,requested=NULL,disposition=? WHERE id=?`,
+    [
+      stage,
+      actor.id,
+      now,
+      now + windowMs,
+      stage === 'closed' ? now : null,
+      stage === 'closed' ? disposition : null,
+      item.id,
+    ]
+  );
+  signal(store, item, 'transition-' + item.version + '-' + stage, item);
+  if (stage === 'closed' && disposition === 'recovered' && item.symptom === 'impact')
+    notifyImpact(store, item.id, item.generation, 'recovered', item.slot);
+  store.event(actor.id, reason ? 'dismiss_review' : 'case_' + stage, String(cmd.id));
 }
 
 export function respond(store: Store, actor: Actor, cmd: Command) {

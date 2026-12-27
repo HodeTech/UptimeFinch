@@ -12,7 +12,7 @@ export function applicationPlans(rehearsal) {
   /** @type {Plan[]} */
   const ids = ['launch', 'team', 'scale'];
   const holds = rehearsal === undefined ? reviewedHolds : rehearsal;
-  if (!Array.isArray(holds) || new Set(holds).size !== holds.length || holds.some((id) => !ids.some((allowed) => allowed === id)))
+  if (!Array.isArray(holds) || new Set(holds).size !== holds.length || holds.some((id) => !ids.includes(id)))
     throw new Error('Invalid application holds');
   return ids.filter((id) => !holds.includes(id));
 }

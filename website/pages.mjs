@@ -7,10 +7,18 @@ export function intro(title, text, extra = '') {
   </div>`;
 }
 
+function closingText(t, urls) {
+  if (urls.applicationPlans?.length === 0)
+    return t('Questions about your current service? Contact our team.', 'Mevcut hizmetinizle ilgili sorularınız için ekibimize ulaşın.');
+  if (urls.shared)
+    return t('Find out how to check a service or get help with your page.', 'Bir hizmetin durumunu nasıl kontrol edeceğinizi ve sayfanız için nereden destek alabileceğinizi öğrenin.');
+  return t('Tell us which services your customers rely on. We’ll help you plan a pilot.', 'Müşterilerinizin hangi hizmetlere ihtiyaç duyduğunu anlatın. Pilot çalışmayı birlikte planlayalım.');
+}
+
 export function closing(t, urls, showPlans = true) {
   return `<section id="contact" class="contact" aria-labelledby="contact-title">
     <h2 id="contact-title">${urls.shared ? t('Need <em>help?</em>', 'Yardım mı <em>gerekiyor?</em>') : t('Let’s talk <em>status.</em>', '<em>Tanışalım.</em>')}</h2>
-    <p>${urls.applicationPlans?.length === 0 ? t('Questions about your current service? Contact our team.', 'Mevcut hizmetinizle ilgili sorularınız için ekibimize ulaşın.') : urls.shared ? t('Find out how to check a service or get help with your page.', 'Bir hizmetin durumunu nasıl kontrol edeceğinizi ve sayfanız için nereden destek alabileceğinizi öğrenin.') : t('Tell us which services your customers rely on. We’ll help you plan a pilot.', 'Müşterilerinizin hangi hizmetlere ihtiyaç duyduğunu anlatın. Pilot çalışmayı birlikte planlayalım.')}</p>
+    <p>${closingText(t, urls)}</p>
     <div class="address">
       <a class="button" href="${urls.contact}">${urls.shared ? t('Access and support', 'Erişim ve destek') : icon('mail') + t('Get in touch', 'Bize ulaşın')}</a>
       ${showPlans && urls.applicationPlans?.length !== 0 ? `<a class="button outline" href="${urls.pricing}">${t('Compare plans', 'Paketleri karşılaştır')}</a>` : ''}

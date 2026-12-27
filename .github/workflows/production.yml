@@ -81,6 +81,27 @@ jobs:
           node --test website/check.mjs
           UPTIMEFINCH_BROWSER="$(command -v google-chrome)" npm run check:release
           UPTIMEFINCH_BROWSER="$(command -v google-chrome)" npm run check:customer
+      - name: Verify synthetic writer grants with systemd LoadCredential
+        run: |
+          set -euo pipefail
+          [[ "$(systemctl show uf-writer.service --property=LoadState --value)" == not-found ]]
+          node_modules/.bin/esbuild scripts/check-writer-credentials.mjs --bundle --platform=node --format=esm \
+            --outfile="$RUNNER_TEMP/check-writer-credentials.mjs"
+          fixture=$(mktemp -d "$RUNNER_TEMP/grants.XXXXXXXX")
+          printf '%s' 'synthetic' > "$fixture/value"
+          printf '%s' '2030-01-01T00:00:00Z' > "$fixture/expires"
+          grants=()
+          for right in messages.write messages.read messages.cancel events.read; do
+            for suffix in token ca.pem client.pem client-key.pem expires; do
+              source=value
+              if [[ "$suffix" == expires ]]; then source=expires; fi
+              grants+=("--property=LoadCredential=hc-accounts-$right-$suffix:$fixture/$source")
+            done
+          done
+          sudo systemd-run --quiet --wait --pipe --collect --unit=uf-writer.service \
+            --uid="$(id -u)" --gid="$(id -g)" -p PrivateNetwork=yes -p NoNewPrivileges=yes \
+            -p ProtectSystem=strict -p RuntimeMaxSec=30s "${grants[@]}" \
+            "$(command -v node)" "$RUNNER_TEMP/check-writer-credentials.mjs"
       - name: Keep the mapped LCOV report for pull request verification
         if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
