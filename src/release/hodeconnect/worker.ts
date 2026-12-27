@@ -73,7 +73,7 @@ function failure(store: Store, prior: Feed, error: MailError, part: Part, profil
 }
 function choose(store: Store, scope: string, profile: Profile, writing: boolean, writesOnly: boolean) {
   return store.db.get<Job>(
-    `SELECT * FROM hc_outbox j INDEXED BY hc_active WHERE scope=? AND purpose=? AND api=2
+    `SELECT * FROM hc_outbox j INDEXED BY hc_profile_jobs WHERE scope=? AND purpose=? AND api=2
  AND state IN ('pending','scheduled','queued','retry_wait','dispatching','unknown') AND lease<=? AND due<=?
  AND (reason IS NULL OR reason NOT LIKE 'reconcile_%')
  AND (NOT ? OR (state='pending' AND (NOT uncertain OR (lookup=2 AND NOT cancel))))
@@ -126,6 +126,8 @@ function active(store: Store, snapshot: Feed) {
     latest.generation === snapshot.generation &&
     latest.version === snapshot.version &&
     !latest.fault && latest.retry <= store.now &&
+    !latest.cancelFault && !latest.controlFault &&
+    latest.cancelRetry <= store.now && latest.controlRetry <= store.now &&
     !latest.backlog &&
     latest.polled !== null &&
     latest.polled + 10000 > store.now
@@ -276,7 +278,8 @@ async function submit(
   item: Job,
   limits: Limits,
   prior: Feed,
-  route: Route
+  route: Route,
+  authorized: () => boolean
 ) {
   const request = frozen(store, item);
   if (!active(store, prior)) return 'idle';
@@ -293,6 +296,7 @@ async function submit(
   } catch (error) {
     return validationFailure(store, item, error);
   }
+  if (!authorized()) return 'idle';
   const job = reserveSubmission(store, item, limits, prior, route);
   if (!job) return 'idle';
   try {
@@ -301,7 +305,10 @@ async function submit(
     return submissionFailure(store, item, job, e);
   }
 }
-async function follow(store: Store, client: Client, item: Job, route: Route, prevent: boolean) {
+function urgentRetry(job: Job, state: string, cancelReady: boolean) {
+  return cancelReady && job.cancelCheck !== 2 && ['queued', 'scheduled', 'retry_wait'].includes(state);
+}
+async function follow(store: Store, client: Client, item: Job, route: Route, prevent: boolean, cancelReady: boolean) {
   const cancel = !allowed(store, route, item);
 
   const job = store.db.get<Job>(
@@ -315,19 +322,14 @@ async function follow(store: Store, client: Client, item: Job, route: Route, pre
       const row = current(store, job);
       if (!row) return 'stale';
       updateStatus(store, row, result);
-      if (cancel && result.state === 'dispatching') seekProof(store, row, result.state, true);
+
       store.db.run(
         `UPDATE hc_outbox SET lease=0,checked=?,cancelCheck=CASE WHEN cancelCheck=2 THEN 2 ELSE 0 END,
      due=CASE WHEN cancel AND (NOT ? OR ?) THEN ? ELSE ? END WHERE id=?`,
         [
           store.now,
           Number(cancel),
-          Number(
-            cancel &&
-              !prevent &&
-              job.cancelCheck !== 2 &&
-              ['queued', 'scheduled', 'retry_wait'].includes(result.state)
-          ),
+          Number(cancel && !prevent && urgentRetry(job, result.state, cancelReady)),
           store.now,
           store.now + (result.state === 'unknown' ? 5 * minute : 15000),
           job.id,
@@ -336,25 +338,28 @@ async function follow(store: Store, client: Client, item: Job, route: Route, pre
       return result.state;
     });
   } catch (e) {
-    if (!current(store, job)) return 'stale';
-    if (e instanceof AppError && e.status === 409) {
-      quarantine(store, job, 'conflict');
-      return 'review';
-    }
-    if (e instanceof MailError && e.status === 404 && e.code === 'missing') {
-      quarantine(store, job, 'missing');
-      return 'review';
-    }
-    if (prevent && e instanceof MailError && e.status === 409 && e.code === 'too_late') {
-      // A dispatch race is not proof of a recorded cancellation. Confirm via /delivery.
-      seekProof(store, job, job.state, true);
-      store.db.run('UPDATE hc_outbox SET lease=0,cancelCheck=2,due=? WHERE id=?', [store.now + 15000, job.id]);
-      return 'too_late';
-    }
-    if (prevent) seekProof(store, job, job.state, true);
-    store.db.run('UPDATE hc_outbox SET lease=0,due=? WHERE id=?', [store.now, job.id]);
-    throw e;
+    return followFailure(store, job, prevent, e);
   }
+}
+function followFailure(store: Store, job: Job, prevent: boolean, e: unknown) {
+  if (!current(store, job)) return 'stale';
+  if (e instanceof AppError && e.status === 409) {
+    quarantine(store, job, 'conflict');
+    return 'review';
+  }
+  if (e instanceof MailError && e.status === 404 && e.code === 'missing') {
+    quarantine(store, job, 'missing');
+    return 'review';
+  }
+  if (prevent && e instanceof MailError && e.status === 409 && e.code === 'too_late') {
+    // A dispatch race is not proof of a recorded cancellation. Confirm via /delivery.
+    seekProof(store, job, job.state, true);
+    store.db.run('UPDATE hc_outbox SET lease=0,cancelCheck=2,due=? WHERE id=?', [store.now + 15000, job.id]);
+    return 'too_late';
+  }
+  if (prevent) seekProof(store, job, job.state, true);
+  store.db.run('UPDATE hc_outbox SET lease=0,due=? WHERE id=?', [store.now, job.id]);
+  throw e;
 }
 
 function cancellable(job: Job) {
@@ -411,29 +416,48 @@ export function worker(
     const error = errorOf(err);
     if (part === 'events' && error.status === 410 && error.code === 'cursor_expired') recoverFeed(store, prior);
     else failure(store, prior, error, part, profile);
-    if (suspended(error)) disabled.add(part);
+    if (suspended(error)) {
+      disabled.add(part);
+      // Lookup and message status exercise the same owner's read grant.
+      if (part === 'lookup' || part === 'status') {
+        disabled.add('lookup');
+        disabled.add('status');
+        if (part === 'lookup') failure(store, prior, error, 'status', profile);
+      }
+    }
     delete sessions[part];
   }
   async function controlConnection(prior: Feed, part: 'status' | 'cancel') {
     const due = part === 'status' ? prior.controlRetry : prior.cancelRetry;
     if (disabled.has(part) || due > store.now) return;
     try {
+      // A sibling may have lost a shared grant since this session was cached.
+      if (part === 'cancel' ? prior.cancelFault : prior.controlFault) delete sessions[part];
       const session = await open(part);
       if (part === 'cancel' && prior.cancelFault)
-        store.db.run('UPDATE hc_feed SET cancelFault=NULL,cancelFailures=0 WHERE scope=? AND generation=?', [
+        store.db.run('UPDATE hc_feed SET cancelFault=NULL WHERE scope=? AND generation=? AND cancelRetry<=?', [
           scope,
-          prior.generation,
+          prior.generation, store.now,
         ]);
       if (part === 'status' && prior.controlFault)
-        store.db.run('UPDATE hc_feed SET controlFault=NULL,controlFailures=0 WHERE scope=? AND generation=?', [
+        store.db.run('UPDATE hc_feed SET controlFault=NULL WHERE scope=? AND generation=? AND controlRetry<=?', [
           scope,
-          prior.generation,
+          prior.generation, store.now,
         ]);
       return session;
     } catch (error) {
       failed(prior, part, error);
       return null;
     }
+  }
+  function successfulControl(cycle: Cycle, result: string) {
+    if (result === 'idle' || result === 'failed' || result === 'stale') return result;
+    const { part, prior } = cycle;
+    if (part === 'cancel' && prior.cancelFailures)
+      store.db.run('UPDATE hc_feed SET cancelFailures=0 WHERE scope=? AND generation=? AND cancelFault IS NULL', [scope, prior.generation]);
+    if (part === 'status' && prior.controlFailures)
+      store.db.run('UPDATE hc_feed SET controlFailures=0 WHERE scope=? AND generation=? AND controlFault IS NULL', [scope, prior.generation]);
+    return result;
   }
   function updateDrain() {
     if (!store.onHold() && store.config.hodeConnect?.[profile] === route) {
@@ -478,12 +502,18 @@ export function worker(
       [scope, profile, store.now, store.now]
     );
   }
+  function authorized() {
+    return (['status', 'cancel', 'write'] as const).every((part) => {
+      const session = sessions[part];
+      return !disabled.has(part) && session && session.next > store.now && session.limits.end > store.now + timeout;
+    });
+  }
   async function write(cycle: Cycle, job: Job | undefined, writing: boolean) {
     const { prior } = cycle;
     cycle.part = 'write';
     const writer = await open('write');
     const result = job && writing
-      ? await submit(store, writer.client, job, writer.limits, prior, route)
+      ? await submit(store, writer.client, job, writer.limits, prior, route, authorized)
       : 'idle';
     if (result === 'admitted' || pacing(store, scope, profile).writeFault)
       store.db.run('UPDATE hc_profile SET writeFailures=0,writeFault=NULL WHERE scope=? AND purpose=?', [scope, profile]);
@@ -499,7 +529,7 @@ export function worker(
     cycle.part = prevent ? 'cancel' : 'status';
     const control = prevent ? canceller : reader;
     if (!control) return deferControl(store, job);
-    return follow(store, control.client, job, route, prevent);
+    return follow(store, control.client, job, route, prevent, !!canceller);
   }
   async function lookup(cycle: Cycle, job: Job) {
     if (disabled.has('lookup') || pacing(store, scope, profile).lookupRetry > store.now) return 'idle';
@@ -508,8 +538,13 @@ export function worker(
     const row = current(store, job);
     if (!cycle.permitted() || !row || row.lease > store.now || feed(store, scope).phase !== 'live') return 'idle';
     const cancel = withdraw(store, route, row);
-    if (cancel && !row.cancelCheck && !row.result) return 'idle';
-    const result = await reconcile(store, client, row, limits, cancel);
+    if (cancel && !row.cancelCheck && !row.result && !row.cancel) {
+      store.db.run('UPDATE hc_outbox SET cancel=1,due=? WHERE id=? AND epoch=?', [store.now, row.id, row.epoch]);
+      return 'withdrawn';
+    }
+    // A read grant can still recover a receipt while the cancellation grant
+    // is unavailable. Never authorize a key barrier through the read client.
+    const result = await reconcile(store, client, row, limits, false);
     store.db.run('UPDATE hc_profile SET lookupFailures=0,lookupFault=NULL WHERE scope=? AND purpose=? AND lookupFault IS NOT NULL', [scope, profile]);
     return result;
   }
@@ -517,7 +552,10 @@ export function worker(
     if (job.message) return followMessage(cycle, job, reader, canceller);
     const cancel = withdraw(store, route, job);
     if (job.uncertain && (cancel || job.lookup !== 2)) {
-      if (writesOnly) return 'idle';
+      if (writesOnly) {
+        if (cancel) store.db.run('UPDATE hc_outbox SET cancel=1,due=? WHERE id=? AND epoch=?', [store.now, job.id, job.epoch]);
+        return 'idle';
+      }
       if (!cancel || job.cancelCheck || job.result) return lookup(cycle, job);
       if (!canceller) return deferControl(store, job);
       cycle.part = 'cancel';
@@ -531,13 +569,14 @@ export function worker(
   function candidate(lane: 'status' | 'lookup' | 'cancel', prior: Feed) {
     const filter = {
       status: "message IS NOT NULL AND lease<=? AND (NOT cancel OR cancelCheck<>0 OR state='unknown' OR ?)",
-      lookup: "state='pending' AND uncertain AND lease<=? AND (cancelCheck<>0 OR result IS NOT NULL OR (NOT cancel AND lookup<>2))",
+      lookup: "state='pending' AND uncertain AND lease<=? AND (cancelCheck<>0 OR result IS NOT NULL OR ((NOT cancel OR ?) AND lookup<>2))",
       cancel: `cancel AND cancelCheck=0 AND result IS NULL AND state<>'unknown' AND (message IS NOT NULL OR (uncertain AND lease<=?))`,
     }[lane];
     const params = [scope, profile, store.now, store.now];
-    if (lane === 'status') params.push(Number(disabled.has('cancel') || prior.cancelRetry > store.now));
+    if (lane !== 'cancel') params.push(Number(disabled.has('cancel') || prior.cancelRetry > store.now));
+    const index = lane === 'lookup' ? 'hc_reconcile_due' : 'hc_profile_jobs';
     return store.db.get<Job>(
-      `SELECT * FROM hc_outbox INDEXED BY hc_active WHERE scope=? AND purpose=? AND api=2 AND due<=?
+      `SELECT * FROM hc_outbox INDEXED BY ${index} WHERE scope=? AND purpose=? AND api=2 AND due<=?
        AND state IN ('pending','scheduled','queued','retry_wait','dispatching','unknown')
        AND coalesce(reason,'') NOT LIKE 'reconcile_%' AND ${filter}
        ${prior.phase === 'held' ? "AND reason='policy_drift' AND message IS NOT NULL" : ''}
@@ -558,8 +597,9 @@ export function worker(
     if (!connection || !cycle.permitted() || latest.generation !== prior.generation || latest.phase !== prior.phase) return 'idle';
     const job = candidate(lane, latest);
     if (!job) return 'idle';
-    if (lane === 'status') return follow(store, connection.client, job, route, false);
-    if (job.message) return follow(store, connection.client, job, route, true);
+    if (lane === 'status') return follow(store, connection.client, job, route, false,
+      !disabled.has('cancel') && latest.cancelRetry <= store.now);
+    if (job.message) return follow(store, connection.client, job, route, true, true);
     return reconcile(store, connection.client, job, connection.limits, true);
   }
   async function dispatch(cycle: Cycle, canPoll: boolean, writesOnly: boolean) {
@@ -587,6 +627,11 @@ export function worker(
     if (!writing && !(route.mode === 'drain' && writeReady)) return 'idle';
     return write(cycle, job, writing);
   }
+  function evidence(cycle: Cycle) {
+    if (!ownsEvents || disabled.has('status') || cycle.prior.controlRetry > store.now) return 'idle';
+    cycle.part = 'status';
+    return readProof(store, scope, async () => (await open('status')).client, cycle.permitted);
+  }
   async function tick(lane: Lane) {
     updateDrain();
     const prior = feed(store, scope);
@@ -609,12 +654,11 @@ export function worker(
       if ((lane === 'events' || lane === 'all') && ownsEvents && (scan || (poll && canPoll))) return await refresh(cycle, scan);
       if (scan || lane === 'events') return 'idle';
       if (held || prior.phase === 'replay') return 'idle';
-      if (lane === 'proof') {
-        if (!ownsEvents || disabled.has('status') || prior.controlRetry > store.now) return 'idle';
-        return await readProof(store, scope, async () => (await open('status')).client, permitted);
-      }
-      if (lane !== 'all' && lane !== 'work') return await control(cycle, lane);
-      return await dispatch(cycle, canPoll, lane === 'work');
+      if (lane === 'proof') return await evidence(cycle);
+      const result = lane === 'all' || lane === 'work'
+        ? await dispatch(cycle, canPoll, lane === 'work')
+        : await control(cycle, lane);
+      return successfulControl(cycle, result);
     } catch (err) {
       failed(prior, cycle.part, err);
       return cycle.part === 'write' ? 'unconfirmed' : 'failed';

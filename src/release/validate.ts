@@ -69,12 +69,14 @@ function validateMailEvidence(database: DatabaseSync) {
   check(!database.prepare(`SELECT 1 FROM hc_profile WHERE purpose NOT IN ('accounts','alerts','billing','operations')
     OR acceptedTotal<0 OR deliveredTotal<0 OR syntheticDrops<0 OR writeRetry<0 OR writeFailures<0
     OR lookupRetry<0 OR lookupFailures<0`).get());
+  check(!database.prepare(`SELECT 1 FROM hc_event WHERE fingerprint IS NOT NULL
+    AND (typeof(fingerprint)<>'text' OR length(fingerprint)<>64 OR fingerprint GLOB '*[^0-9a-f]*')`).get());
   check(!database.prepare(`SELECT 1 FROM hc_cursor WHERE length(digest)<>64 OR digest GLOB '*[^0-9a-f]*'
     OR typeof(seen)<>'integer' OR seen<0`).get());
   check(!database.prepare(`SELECT 1 FROM hc_proof p LEFT JOIN hc_outbox j ON j.id=p.job JOIN hc_feed f ON f.scope=p.scope
-    WHERE j.scope<>p.scope OR j.api<>2 OR j.message IS NULL OR p.generation<>f.generation
+    WHERE j.id IS NULL OR j.scope<>p.scope OR j.api<>2 OR j.message IS NULL OR p.generation<>f.generation
     OR typeof(p.attempts)<>'integer' OR p.attempts<0 OR typeof(p.due) NOT IN ('integer','null')
-    OR p.due<0 OR (j.reason='review_closed' AND p.due IS NOT NULL)
+    OR p.due<0 OR (p.state='cancelled' AND NOT p.cancellationRequested) OR (j.reason='review_closed' AND p.due IS NOT NULL)
     OR typeof(p.providerAcceptedAt) NOT IN ('integer','null') OR typeof(p.deliveredAt) NOT IN ('integer','null')
     OR p.state NOT IN ('scheduled','queued','retry_wait','dispatching','unknown','submitted','delayed',
       'delivered','bounced','complained','suppressed','failed','expired','cancelled')`).get());

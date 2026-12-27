@@ -50,12 +50,15 @@ function apply(store: Store, scope: string, m: Message, historical = false) {
       [store.now, scope, Number(m.state !== 'bounced'), job.recipient]
     );
   }
-  if (m.state === 'delivered') countDelivery(store, job);
+  if (!historical && job.reason !== 'review_closed' && m.revision === job.revision) check(m.state === job.state, 409);
+  if (m.state === 'delivered' && job.reason !== 'review_closed') countDelivery(store, job);
   // Prior generations may establish suppression, never a new revision floor.
   if (historical) return true;
   if (job.reason === 'review_closed') return true;
-  if (m.revision === job.revision) check(m.state === job.state, 409);
-  if (m.revision >= job.revision) seekProof(store, job, m.state);
+  if (m.revision >= job.revision) {
+    const dispatchRace = !!job.cancel && m.state === 'dispatching' && job.state !== 'dispatching';
+    seekProof(store, job, m.state, dispatchRace);
+  }
   if (m.revision > job.revision)
     db.run(
       `UPDATE hc_outbox SET revision=?,state=?,updated=?,payload=NULL,uncertain=0,
@@ -132,6 +135,25 @@ function owns(store: Store, prior: Feed) {
     current.generation === prior.generation && current.version === prior.version && current.phase === prior.phase
   );
 }
+function messageFields(m: Message) {
+  return [m.id, m.reference, m.acceptedAt, m.updatedAt, m.expiresAt, m.revision, m.state];
+}
+function recordEvent(store: Store, prior: Feed, event: Page['items'][number]) {
+  const { db } = store;
+  const { message, eventId, kind, recordedAt } = event;
+  const fingerprint = store.hash('hc-event', JSON.stringify([kind, recordedAt, ...messageFields(message)]));
+  const key = [prior.scope, prior.generation, eventId];
+  if (db.run('INSERT OR IGNORE INTO hc_event VALUES(?,?,?,?,?,NULL,?)', [...key, message.id, store.now, fingerprint]).changes) return true;
+  const old = db.get<{ message: string; pending: string | null; fingerprint: string | null }>(
+    'SELECT message,pending,fingerprint FROM hc_event WHERE scope=? AND generation=? AND event=?', key)!;
+  check(old.message === message.id, 409);
+  if (old.fingerprint) check(old.fingerprint === fingerprint, 409);
+  else {
+    if (old.pending) check(JSON.stringify(messageFields(JSON.parse(old.pending))) === JSON.stringify(messageFields(message)), 409);
+    db.run('UPDATE hc_event SET fingerprint=? WHERE scope=? AND generation=? AND event=?', [fingerprint, ...key]);
+  }
+  return false;
+}
 export function consume(store: Store, prior: Feed, page: Page) {
   return store.db.transaction(() => {
     if (!owns(store, prior)) return 'stale';
@@ -139,6 +161,8 @@ export function consume(store: Store, prior: Feed, page: Page) {
     const { scope, generation } = prior;
     check(!page.items.length || page.nextCursor !== prior.cursor, 409);
     if (page.nextCursor !== prior.cursor) {
+      if (prior.cursor) db.run('INSERT OR IGNORE INTO hc_cursor VALUES(?,?,?)',
+        [scope, store.hash('hc-cursor', prior.cursor), now]);
       const digest = store.hash('hc-cursor', page.nextCursor);
       const added = db.run('INSERT OR IGNORE INTO hc_cursor(scope,digest,seen) VALUES(?,?,?)', [scope, digest, now]);
       check(added.changes || !page.items.length, 409);
@@ -147,15 +171,7 @@ export function consume(store: Store, prior: Feed, page: Page) {
     for (const event of page.items) {
       const m = event.message;
       lag = Math.max(lag, now - Date.parse(event.recordedAt));
-      const fingerprint = store.hash('hc-event', JSON.stringify([event.kind, event.recordedAt, m.id, m.reference,
-        m.acceptedAt, m.updatedAt, m.expiresAt, m.revision, m.state]));
-      const key = [scope, generation, event.eventId];
-      const added = db.run('INSERT OR IGNORE INTO hc_event VALUES(?,?,?,?,?,NULL,?)', [...key, m.id, now, fingerprint]);
-      if (!added.changes) {
-        check(db.get(`SELECT 1 FROM hc_event WHERE scope=? AND generation=? AND event=? AND message=?
-          AND (fingerprint IS NULL OR fingerprint=?)`, [...key, m.id, fingerprint]), 409);
-        if (prior.phase !== 'replay') continue;
-      }
+      if (!recordEvent(store, prior, event) && prior.phase !== 'replay') continue;
       if (!apply(store, scope, m)) {
         db.run('UPDATE hc_event SET pending=? WHERE scope=? AND generation=? AND event=?', [
           JSON.stringify(m),

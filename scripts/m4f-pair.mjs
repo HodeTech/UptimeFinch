@@ -70,6 +70,7 @@ async function profiles(hc, db, a, b) {
   const bill = JSON.stringify(envelope(a, 'billing', billing));
   const notice = JSON.stringify(envelope(b, 'alerts', incident));
   const reply = JSON.stringify(envelope(a, 'operations', render('en-US', { kind: 'support-reply' })));
+  await assert.rejects(a.operations.validate(bill), { status: 422 });
   const second = token();
   const [receipt] = await Promise.all([
     a.billing.submit(key, bill),
@@ -83,7 +84,8 @@ async function profiles(hc, db, a, b) {
   assert.notEqual(id, other);
   assert.equal(receipt.selection.senderProfile, 'billing');
   assert.equal(queued.selection.senderProfile, 'operations');
-  await assert.rejects(a.operations.submit(key, reply), { status: 409, code: 'conflict' });
+  await assert.rejects(a.operations.submit(key, bill), { status: 403 });
+  await assert.rejects(a.catalog.submit(key, reply), { status: 409, code: 'conflict' });
   await assert.rejects(b.alerts.status(id), missing);
   await assert.rejects(b.alerts.delivery(id), missing);
   const cursor = (await b.alerts.events()).nextCursor;
@@ -279,7 +281,11 @@ export async function exerciseFleet(hc, db, service, vault, lab) {
     a.sink = mailbox(hc, service, a.app);
     b.sink = mailbox(hc, service, b.app);
     a.billing = connect('billing', routes.billing, a.ids);
-    a.operations = connect('operations', routes.operations, a.ids);
+    a.catalog = connect('operations', routes.operations, a.ids);
+    await a.catalog.discovery('write');
+    const restricted = { ...a.ids, 'messages.write': a.restricted };
+    await assert.rejects(connect('billing', routes.billing, restricted).discovery('write'), { code: 'trust', detail: 'capabilities' });
+    a.operations = connect('operations', routes.operations, restricted);
     b.alerts = connect('alerts', routes.alerts, b.ids);
     await assert.rejects(connect('accounts', a.route, a.ids).discovery('write'), {
       status: 200, code: 'trust', detail: 'capabilities',

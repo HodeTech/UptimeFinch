@@ -85,6 +85,11 @@ function routeLabel(path: string) {
   if (paths.has(path)) return path.slice(1).replace('/', '_') || 'home';
   return path.startsWith('/ui/') ? 'asset' : 'other';
 }
+function traceError(trace: Trace, name: string, status: number | string) {
+  if (typeof status !== 'number') return ['failed', 'held', 'stale', 'unconfirmed'].includes(status);
+  const paused = name.endsWith('_paused_write') || trace.effects.includes('access_held');
+  return status >= 500 && !(status === 503 && !trace.failure && paused);
+}
 const buckets = [0.01, 0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10, Infinity];
 type Row = { count: number; total: number; hits: number[]; errors: number; rejections: number };
 export class Telemetry {
@@ -130,15 +135,7 @@ export class Telemetry {
     buckets.forEach((le, i) => {
       if (seconds <= le) row.hits[i] = row.hits[i]! + 1;
     });
-    const error =
-      typeof status === 'number'
-        ? status >= 500 &&
-          !(
-            status === 503 &&
-            !trace.failure &&
-            (name.endsWith('_paused_write') || trace.effects.includes('access_held'))
-          )
-        : ['failed', 'held', 'stale', 'unconfirmed'].includes(status);
+    const error = traceError(trace, name, status);
     if (error) {
       row.errors++;
       this.lastError = Date.now() / 1000;

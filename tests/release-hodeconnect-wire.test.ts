@@ -278,7 +278,11 @@ subjectAltName=IP:127.0.0.1
   copies = true;
   await assert.rejects(api.discovery('write'), { code: 'trust', detail: 'capabilities' });
   copies = false;
-  credentialExpiresAt = utc(Date.now());
+  credentialExpiresAt = '2030-02-30T00:00:00.123Z';
+  await assert.rejects(api.discovery('write'), { code: 'trust', detail: 'capabilities' });
+  credentialExpiresAt = new Date(Date.now() + 600000).toISOString().replace(/\.\d{3}Z$/u, '.123Z');
+  assert.equal((await api.discovery('write')).end, Date.parse(credentialExpiresAt));
+  credentialExpiresAt = new Date(Date.now()).toISOString();
   await assert.rejects(api.discovery('write'), { code: 'trust', detail: 'expired' });
   credentialExpiresAt = expires;
   assert.equal((await api.discovery()).quota.mode, 'off');
@@ -336,7 +340,7 @@ subjectAltName=IP:127.0.0.1
     assert.equal(calls.at(-1)?.body, '');
   }
   await assert.rejects(api.status(id), { code: 'unconfirmed' });
-  for (answer of [msg, { ...proof, revision: 1 }, { ...proof, id: 'msg_' + 'x'.repeat(24) },
+  for (answer of [msg, { id, state: 'cancelled', cancellationRequested: false }, { ...proof, revision: 1 }, { ...proof, id: 'msg_' + 'x'.repeat(24) },
     { ...proof, providerId: 'synthetic' }, { ...proof, deliveredAt: '2030-02-30T01:02:03Z' },
     { ...proof, state: 'success' }, { ...proof, providerAcceptedAt: null }, { ...proof, cancellationRequested: 1 }])
     await assert.rejects(api.delivery(id), { code: 'unconfirmed' });

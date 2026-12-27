@@ -65,7 +65,7 @@ export function validateRoutes(routes: Routes, disposable: boolean) {
     );
     if (route.classify !== undefined) {
       check(Array.isArray(route.classify) && new Set(route.classify).size === route.classify.length);
-      check(route.classify.every((kind) => Object.hasOwn(templateProfiles, kind) && templateProfiles[kind as keyof typeof templateProfiles] === p));
+      check(route.classify.every((kind) => typeof kind === 'string' && Object.hasOwn(templateProfiles, kind) && templateProfiles[kind as keyof typeof templateProfiles] === p));
     }
     if (route.eventOwner !== undefined) check(profiles.includes(route.eventOwner));
     if (disposable && !route.eventOwner) check(route.scope.split('/')[2] === p);

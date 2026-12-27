@@ -143,6 +143,7 @@ function fixture(hc, profile, dir, { name = profile, members = [profile], classi
     for (const name of ['client-key.pem', 'client.pem', 'ca.pem']) put(name, readFileSync(join(dir, name)));
   }
   const ids = loadIdentities(profile, dir);
+  const restricted = members.length > 1 ? { ...ids['messages.write'], token: token() } : undefined;
   const certificate = new X509Certificate(ids['messages.write'].cert);
   const address = profile + '@uptimefinch.example.org';
   // HodeConnect's sink has three internal transport slots. The product sender is the v2 profile.
@@ -165,15 +166,18 @@ function fixture(hc, profile, dir, { name = profile, members = [profile], classi
         ...(classifications && { classifications }),
       },
       workload: certificate.fingerprint256.replaceAll(':', '').toLowerCase(),
-      credentials: rights.map((right) => ({
+      credentials: [...rights.map((right) => ({
         apiVersion: 2,
         sha256: hc.digest(ids[right].token),
         scopes: [right],
-        expiresAt,
-      })),
+        expiresAt: new Date(expiresAt).toISOString(),
+      })), ...(restricted ? [{
+        apiVersion: 2, sha256: hc.digest(restricted.token), scopes: ['messages.write'],
+        profiles: ['operations'], expiresAt,
+      }] : [])],
     },
   ]);
-  return { ids, app, address };
+  return { ids, app, address, restricted };
 }
 
 async function login(route, client, deliver) {
@@ -362,7 +366,7 @@ async function messages(profile, route, client, deliver) {
 
 async function lab(hc, service, scratch, profile, options, run) {
   const dir = mkdtempSync(join(scratch, 'tls-'));
-  const { app, ids, address } = fixture(hc, profile, dir, options);
+  const { app, ids, address, restricted } = fixture(hc, profile, dir, options);
   await service.ready(app);
   const api = hc.server([app], service, undefined, dir);
   try {
@@ -378,7 +382,7 @@ async function lab(hc, service, scratch, profile, options, run) {
       perHour: 50,
       ...(options && { eventOwner: profile }),
     };
-    return await run({ app, ids, route, api });
+    return await run({ app, ids, route, api, restricted });
   } finally {
     api.close();
     api.closeAllConnections();

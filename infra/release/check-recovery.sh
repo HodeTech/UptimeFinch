@@ -220,6 +220,8 @@ for statement in [
     "UPDATE hc_proof SET deliveredAt='bad'",
     "UPDATE hc_profile SET purpose='unknown'",
     "UPDATE hc_cursor SET digest='bad'",
+    "ALTER TABLE hc_event RENAME COLUMN fingerprint TO renamed",
+    "INSERT INTO hc_event VALUES('fixture',1,'event','msg_fixture',100,NULL,'bad')",
     "ALTER TABLE hc_proof RENAME COLUMN cancellationRequested TO renamed",
     "UPDATE challenges SET digits=6, connected=0",
     "ALTER TABLE hc_feed RENAME COLUMN cancelFault TO renamed",

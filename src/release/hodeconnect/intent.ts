@@ -65,8 +65,18 @@ export function registerFeed(store: Store, scope: string) {
 }
 export function registerProfile(store: Store, scope: string, purpose: Profile) {
   registerFeed(store, scope);
-  store.db.run(`INSERT OR IGNORE INTO hc_profile(scope,purpose,writeRetry)
-    SELECT scope,?,writeRetry FROM hc_feed WHERE scope=?`, [purpose, scope]);
+  // A v24 scope may have only synthetic drops or no surviving jobs. Inherit
+  // its counters once when the configuration still identifies a sole owner.
+  const members = Object.values(store.config.hodeConnect ?? {}).filter((r) => r.scope === scope);
+  const inherit = members.length === 1 && store.config.hodeConnect?.[purpose]?.scope === scope;
+  store.db.run(`INSERT OR IGNORE INTO hc_profile(scope,purpose,writeRetry,writeFailures,writeFault,
+      acceptedTotal,deliveredTotal,syntheticDrops)
+    SELECT scope,?,writeRetry,writeFailures,writeFault,
+      CASE WHEN seed THEN acceptedTotal ELSE 0 END,
+      CASE WHEN seed THEN deliveredTotal ELSE 0 END,
+      CASE WHEN seed THEN syntheticDrops ELSE 0 END
+    FROM (SELECT f.*, ? AND NOT EXISTS (SELECT 1 FROM hc_profile p WHERE p.scope=f.scope) seed
+      FROM hc_feed f WHERE f.scope=?)`, [purpose, Number(inherit), scope]);
 }
 export function blocked(store: Store, scope: string, recipient: string) {
   return !!store.db.get(

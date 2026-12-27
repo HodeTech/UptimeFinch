@@ -1,5 +1,5 @@
 import { day, minute, type Store } from '../core.ts';
-import { profiles } from './catalog.ts';
+import { profiles, retentionDays } from './catalog.ts';
 import { inFlight } from './feed.ts';
 
 export function cleanMail(store: Store) {
@@ -15,9 +15,15 @@ export function cleanMail(store: Store) {
     'DELETE FROM hc_event WHERE rowid IN (SELECT rowid FROM hc_event WHERE seen<? AND pending IS NULL LIMIT 500)',
     [now - 8 * day]
   );
+  // No further evidence reads are authoritative beyond the provider's
+  // receipt window. Retire that work explicitly before aging out its mapping.
+  db.run(`UPDATE hc_proof SET due=NULL WHERE job IN (
+    SELECT p.job FROM hc_proof p JOIN hc_outbox j ON j.id=p.job
+    WHERE p.due IS NOT NULL AND j.admitted<=? LIMIT 200)`, [now - retentionDays * day]);
   db.run(
     `DELETE FROM hc_outbox WHERE id IN (SELECT id FROM hc_outbox WHERE expires<? AND state NOT IN ${inFlight}
-  AND coalesce(reason,'') NOT LIKE 'reconcile_%' AND coalesce(updated,expires)<? AND state NOT IN ('review','pending','submitted','delayed') AND scope IN (SELECT scope FROM hc_feed WHERE phase='live' AND polled>?) LIMIT 200)`,
+  AND coalesce(reason,'') NOT LIKE 'reconcile_%' AND coalesce(updated,expires)<? AND state NOT IN ('review','pending','submitted','delayed') AND NOT EXISTS (SELECT 1 FROM hc_proof p WHERE p.job=hc_outbox.id AND p.due IS NOT NULL)
+  AND scope IN (SELECT scope FROM hc_feed WHERE phase='live' AND polled>? AND NOT backlog AND fault IS NULL) LIMIT 200)`,
     [now - 33 * day, now - 33 * day, now - minute]
   );
 }

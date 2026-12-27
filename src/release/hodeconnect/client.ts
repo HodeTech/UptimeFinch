@@ -128,6 +128,7 @@ function evidenceTime(value: string) {
 }
 function deliveryProof(id: string, value: Delivery) {
   check(value.id === id && valid(value.state, messageState) && typeof value.cancellationRequested === 'boolean');
+  check(value.state !== 'cancelled' || value.cancellationRequested);
   check(Object.keys(value).every((k) =>
     ['id', 'state', 'cancellationRequested', 'providerAcceptedAt', 'deliveredAt'].includes(k)));
   if (value.providerAcceptedAt !== undefined) check(evidenceTime(value.providerAcceptedAt));
@@ -463,6 +464,31 @@ export function connect(profile: Profile, route: Route, ids: Identities, trace?:
       throw trust('dns');
     }
   }
+  async function discoverRight(right: Right) {
+    const identity = ids[right];
+    expiry.delete(right);
+    if (!identity) throw trust(ids.faults?.[right] ?? 'missing');
+    let until: number;
+    try {
+      check(rights.every((r) => r === right || ids[r]?.token !== identity.token));
+      until = identityExpiry(identity);
+    } catch (error) {
+      throw error instanceof MailError ? error : trust('invalid');
+    }
+    const cap = await call<Capabilities>(right, 'capabilities', (cap) => {
+      try {
+        discover(route, profile, right, cap);
+        // M4f returns the configured grant expiry verbatim, including ISO fractions.
+        check(time(cap.credentialExpiresAt.replace(/\.\d+Z$/u, 'Z')) && Number.isFinite(Date.parse(cap.credentialExpiresAt)));
+      } catch {
+        throw trust('capabilities', 200);
+      }
+      if (Date.parse(cap.credentialExpiresAt) <= Date.now() + 5000) throw trust('expired', 200);
+      return cap;
+    });
+    expiry.set(right, Math.min(until, Date.parse(cap.credentialExpiresAt)));
+    return cap;
+  }
   return {
     async discovery(part: 'read' | 'write' | 'all' | 'status' | 'events' | 'cancel' = 'all') {
       if (ip) await checkPrivateAddress();
@@ -478,28 +504,7 @@ export function connect(profile: Profile, route: Route, ids: Identities, trace?:
           status: 'messages.read',
         };
         if (part === 'read' ? !right.endsWith('.read') : part !== 'all' && selected[part] !== right) continue;
-        const identity = ids[right];
-        expiry.delete(right);
-        if (!identity) throw trust(ids.faults?.[right] ?? 'missing');
-        let until: number;
-        try {
-          check(rights.every((r) => r === right || ids[r]?.token !== identity.token));
-          until = identityExpiry(identity);
-        } catch (error) {
-          throw error instanceof MailError ? error : trust('invalid');
-        }
-        // Discovery cannot authorize any request until the complete capability record matches.
-        const cap = await call<Capabilities>(right, 'capabilities', (cap) => {
-          try {
-            discover(route, profile, right, cap);
-            check(time(cap.credentialExpiresAt));
-          } catch {
-            throw trust('capabilities', 200);
-          }
-          if (Date.parse(cap.credentialExpiresAt) <= Date.now() + 5000) throw trust('expired', 200);
-          return cap;
-        });
-        expiry.set(right, Math.min(until, Date.parse(cap.credentialExpiresAt)));
+        const cap = await discoverRight(right);
         end = Math.min(end, expiry.get(right)!);
         retentionDays = Math.min(retentionDays, cap.retentionDays);
         if (right === 'messages.write') writer = cap;

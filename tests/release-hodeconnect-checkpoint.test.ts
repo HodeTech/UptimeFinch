@@ -9,6 +9,7 @@ import { review } from '../scripts/reconcile-hodeconnect.mjs';
 import { Database } from '../src/db/database.ts';
 import { sha256Hex } from '../src/lib/crypto.ts';
 import { migrationsForRelease } from '../src/release/core.ts';
+import { registerProfile } from '../src/release/hodeconnect/intent.ts';
 import { mailRoute } from './support/hodeconnect.ts';
 import { release } from './support/release.ts';
 
@@ -40,6 +41,22 @@ test('v24 mail migration rolls back atomically and backfills only actionable evi
   assert.ok(db.get(`SELECT 1 FROM hc_proof WHERE job='a' AND scope='first' AND generation=7
     AND due IS NULL AND cancellationRequested=1 AND providerAcceptedAt=4 AND deliveredAt IS NULL`));
   assert.ok(db.get("SELECT 1 FROM hc_proof WHERE job='c' AND scope='second' AND generation=2 AND due=0"));
+});
+
+test('an empty v24 outbox retains its sole profile totals and write backoff exactly once', (t) => {
+  const { store } = release(t);
+  const accounts = mailRoute();
+  const { scope } = accounts;
+  store.config.hodeConnect = { accounts };
+  store.db.run(`INSERT INTO hc_feed(scope,acceptedTotal,deliveredTotal,syntheticDrops,writeFault,writeFailures,writeRetry)
+    VALUES(?,10,9,3,'throttled',2,100)`, [scope]);
+  registerProfile(store, scope, 'accounts');
+  registerProfile(store, scope, 'accounts');
+  assert.ok(store.db.get(`SELECT 1 FROM hc_profile WHERE acceptedTotal=10 AND deliveredTotal=9 AND syntheticDrops=3
+    AND writeRetry=100 AND writeFailures=2 AND writeFault='throttled'`));
+  store.config.hodeConnect.operations = { ...accounts };
+  registerProfile(store, scope, 'operations');
+  assert.ok(store.db.get("SELECT 1 FROM hc_profile WHERE purpose='operations' AND acceptedTotal=0 AND syntheticDrops=0"));
 });
 
 test('checkpoint validation binds a sealed classification to its exact direct content edition', async (t) => {

@@ -297,7 +297,7 @@ if (!import.meta.sharedCX33 && settings.hodeConnect) {
     schedule(name + '_lookup', 600, task.lookup);
     schedule(name + '_status', 600, task.status);
     if (profile === owner) {
-      schedule(name + '_events', 400, task.events);
+      schedule(name + '_feed', 400, task.events);
       schedule(name + '_proof', 1000, task.proof);
     }
   }

@@ -37,10 +37,10 @@ function pending(store: Store, scope: string) {
     `SELECT j.*,p.generation,p.attempts proofAttempts,p.providerAcceptedAt,p.deliveredAt,p.cancellationRequested
      FROM hc_proof p INDEXED BY hc_proof_due JOIN hc_outbox j ON j.id=p.job AND j.scope=p.scope
      JOIN hc_feed f ON f.scope=p.scope AND f.generation=p.generation
-     WHERE p.scope=? AND p.due<=? AND f.phase='live' AND j.message IS NOT NULL
+     WHERE p.scope=? AND p.due<=? AND j.admitted>? AND f.phase='live' AND j.message IS NOT NULL
      AND j.reason IS NOT 'review_closed' AND coalesce(j.reason,'') NOT LIKE 'reconcile_%'
      ORDER BY p.due LIMIT 1`,
-    [scope, store.now]
+    [scope, store.now, store.now - retentionDays * day]
   );
 }
 
@@ -89,6 +89,7 @@ export async function readProof(store: Store, scope: string, connect: () => Prom
     const error = err instanceof MailError ? err : new MailError();
     const due = error.status === 404 ? null : nextRead(store, job, error.retry);
     store.db.run('UPDATE hc_proof SET fault=?,attempts=attempts+1,due=? WHERE job=?', [error.code, due, job.id]);
+    if (error.status === 401 || error.status === 403 || error.code === 'trust') throw error;
     return 'failed';
   }
 }
