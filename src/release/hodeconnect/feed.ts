@@ -273,11 +273,7 @@ export async function readFeed(store: Store, client: Client, prior: Feed, permit
         updateStatus(store, job, message);
       } catch (error) {
         if (!(error instanceof AppError && error.status === 409)) throw error;
-        const aged =
-          ['delivered', 'bounced', 'complained', 'suppressed', 'failed', 'expired', 'cancelled'].includes(
-            job.state
-          ) && Math.max(job.expires, job.updated ?? 0, job.admitted ?? 0) + prior.retentionDays * day <= store.now;
-        quarantine(store, job, message ? 'conflict' : aged ? 'retention' : 'missing');
+        quarantine(store, job, message ? 'conflict' : missingReason(store, prior, job));
       }
     }
     store.db.run('UPDATE hc_feed SET version=version+1,through=?,phase=? WHERE scope=?', [
@@ -287,6 +283,14 @@ export async function readFeed(store: Store, client: Client, prior: Feed, permit
     ]);
     return 'reconcile';
   });
+}
+
+function missingReason(store: Store, prior: Feed, job: Job) {
+  const terminal = ['delivered', 'bounced', 'complained', 'suppressed', 'failed', 'expired', 'cancelled'].includes(
+    job.state
+  );
+  const through = Math.max(job.expires, job.updated ?? 0, job.admitted ?? 0) + prior.retentionDays * day;
+  return terminal && through <= store.now ? 'retention' : 'missing';
 }
 
 export function quarantine(store: Store, job: Job, reason: string) {

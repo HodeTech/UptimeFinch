@@ -239,7 +239,8 @@ export function loadIdentities(profile: Profile, dir = process.env.CREDENTIALS_D
           ids[r] = identityFiles(base + '/hc-' + profile + '-' + r);
         } catch (error) {
           // One unavailable grant must not disable independent status or cancellation rights.
-          (ids.faults ??= {})[r] = fileError(error).detail;
+          ids.faults ??= {};
+          ids.faults[r] = fileError(error).detail;
         }
       }
       const current = lstatSync(dir);
@@ -407,20 +408,21 @@ export function connect(profile: Profile, route: Route, ids: Identities, trace?:
       }
     );
   }
+  async function checkPrivateAddress() {
+    const results = await Promise.race([
+      dns.lookup(url.hostname, { all: true }).catch(() => { throw new MailError(); }),
+      new Promise<never>((_, reject) => {
+        setTimeout(() => reject(new MailError()), 5000).unref();
+      }),
+    ]);
+    if (!results.length || !results.every((r) => r.family === 4 && r.address === ip)) {
+      expiry.clear();
+      throw trust('dns');
+    }
+  }
   return {
     async discovery(part: 'read' | 'write' | 'all' | 'status' | 'events' | 'cancel' = 'all') {
-      if (ip) {
-        const results = await Promise.race([
-          dns.lookup(url.hostname, { all: true }).catch(() => { throw new MailError(); }),
-          new Promise<never>((_, reject) => {
-            setTimeout(() => reject(new MailError()), 5000).unref();
-          }),
-        ]);
-        if (!results.length || !results.every((r) => r.family === 4 && r.address === ip)) {
-          expiry.clear();
-          throw trust('dns');
-        }
-      }
+      if (ip) await checkPrivateAddress();
       let end = Infinity,
         retentionDays = Infinity,
         quota: Capabilities['quota'] | undefined;

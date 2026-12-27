@@ -2,7 +2,7 @@
 
 **27 December 2026 UTC · Development · In review.** [Current plan](../roadmap/current.md) · [Delivery handoff](../integrations/hodeconnect.md) · [Earlier evidence](hodeconnect.md) · [ADR-23](../decisions/23-hodeconnect.md)
 
-Three owner-supplied reports and seven open review threads were checked against `d180c58`. The initial GitHub validation and month jobs passed. SonarCloud reported a failed gate with C security and D reliability. The paired checker now uses a fixed sibling checkout, absolute executable paths and a pinned, locally cached PostgreSQL image with reduced capabilities. The preview tool orders entries explicitly. Verify checks against the current PR head before accepting the change.
+Three owner-supplied reports and seven open review threads were checked against `d180c58`. The initial GitHub validation and month jobs passed. SonarCloud reported a failed gate with C security and D reliability. The paired checker now uses a fixed sibling checkout, absolute executable paths and a pinned, locally cached PostgreSQL image with reduced capabilities. The preview tool orders entries explicitly. On `6f03b2c` the quality gate passed with A ratings for reliability, security and maintainability, 0% duplicated lines and all required hotspot reviews complete. Code-smell findings are tracked separately from the gate. Verify checks against the current PR head before accepting the change.
 
 ## Decisions and fixes
 
@@ -20,8 +20,8 @@ Three owner-supplied reports and seven open review threads were checked against 
 
 ## Observed locally
 
-- `847f605` passed production and shared archive verification, including the packaged v2 writer with missing grants, sealed pending intent, invalid ciphertext rejection, populated quarantine, rollback and held activation. `65d7331` tightened staff eligibility and added validated manifest recovery.
-- Node 22.23.1 on `65d7331` passed typecheck, lint and 897 tests. The separate coverage run executed 64,337 of 67,282 mapped lines (95.62%). Browser scripts are exercised by browser checks outside the Node LCOV report.
+- `847f605` passed production and shared archive verification, including the packaged v2 writer with missing grants, sealed pending intent, invalid ciphertext rejection, populated quarantine, rollback and held activation. `65d7331` tightened staff eligibility and added validated manifest recovery. Both archive checks passed again at `6f03b2c`.
+- Node 22.23.1 on `65d7331` passed typecheck, lint and 897 tests. The separate coverage run executed 64,337 of 67,282 mapped lines (95.62%). A follow-up run with redacted refusal codes and simplified control flow passed 897 tests and covered 64,349 of 67,293 mapped lines. Browser scripts are exercised by browser checks outside the Node LCOV report.
 - The paired synthetic run against the pinned HodeConnect revision passed 30 bilingual samples and a workforce sign-in. All 26 direct templates and the preview index passed automated accessibility and overflow checks at 320 and 1024 pixels. Subscriber samples remained isolated.
 - The application and website checks exercised eight combinations in English and Turkish. Default release checks included 18 static pages at 100% and 200% text, 175 accessibility scans and 19 website tests. A separate full-pause fixture verified Caddy and application behavior with networking disabled.
 - The 43,200-minute history exercise passed. Local Prometheus 3.0.1 verified 20 rule entries and the rule fixtures. Actionlint and ShellCheck passed.

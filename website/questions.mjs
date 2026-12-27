@@ -3,6 +3,11 @@ import { trialDays, plans } from './offers.mjs';
 import { icon } from './icons.mjs';
 import { intro, closing } from './pages.mjs';
 
+function trialAnswer(t, local) {
+  return local ? t(`Choose an available plan for a ${trialDays}-day trial. The trial starts once your approved workspace is ready. Changing your email or plan does not restart it for the same customer and platform. No automatic payment.`, `Başvuruya açık paketlerde ${trialDays} gün ücretsiz deneme hakkınız var. Süre, onaylanan çalışma alanınız hazır olduğunda başlar. E-posta veya paket değiştirmek aynı müşteriye aynı platform için yeni bir deneme hakkı vermez. Otomatik ödeme alınmaz.`) :
+        t(`Every plan includes one ${trialDays}-day trial per platform starting at approval. No automatic charge.`,`Tüm paketlerde platform başına onayla başlayan tek seferlik ${trialDays} gün deneme vardır. Otomatik ödeme alınmaz.`);
+}
+
 function accessAnswer(t, local) {
   if (local) return t('Choose a plan on the pricing page and use a fictional .test address to create your account. Existing users can sign in from the top of the page.', 'Fiyatlar sayfasında bir paket seçin ve .test uzantılı örnek bir e-posta adresiyle hesap oluşturun. Hesabınız varsa sayfanın üstünden giriş yapabilirsiniz.');
   return t('Explore setup from the pricing page.', 'Fiyatlar sayfasından kurulum adımlarını inceleyin.');
@@ -75,8 +80,7 @@ function questions(t, { local, release, applicationPlans }) {
       ['plan', t('How do I choose a plan?', 'Hangi paketi seçmeliyim?'),
         paused ? hold : t('Use the plan finder to check page, team, service, HTTP/HTTPS and traffic limits. Contact us if you need custom capacity.', 'Paket seçimi aracında sayfa, ekip, hizmet, HTTP/HTTPS ve trafik sınırlarını karşılaştırın. Özel kapasite için bize yazın.')],
       ['trial', t('Is a trial available?', 'Deneme süresi var mı?'),
-        paused ? hold : local ? t(`Choose an available plan for a ${trialDays}-day trial. The trial starts once your approved workspace is ready. Changing your email or plan does not restart it for the same customer and platform. No automatic payment.`, `Başvuruya açık paketlerde ${trialDays} gün ücretsiz deneme hakkınız var. Süre, onaylanan çalışma alanınız hazır olduğunda başlar. E-posta veya paket değiştirmek aynı müşteriye aynı platform için yeni bir deneme hakkı vermez. Otomatik ödeme alınmaz.`) :
-        t(`Every plan includes one ${trialDays}-day trial per platform starting at approval. No automatic charge.`,`Tüm paketlerde platform başına onayla başlayan tek seferlik ${trialDays} gün deneme vardır. Otomatik ödeme alınmaz.`)],
+        paused ? hold : trialAnswer(t, local)],
       ['terms', t('Are the prices final?', 'Fiyatlar kesinleşti mi?'),
         t('These are proposed monthly prices in USD per platform domain before tax. We confirm the plan, scope and any additional costs in writing. This site does not take payments.', 'Platform alan adı başına aylık ön fiyatları vergiler hariç ABD doları olarak gösteriyoruz. Paket, kapsam ve ek maliyetleri yazılı olarak netleştiriyoruz. Bu sitede ödeme alınmaz.')],
     ]],

@@ -13,7 +13,7 @@ export function applicationSite(cwd: string) {
     cpSync(new URL('../../src/domain/' + name, import.meta.url), join(cwd, 'src/domain/' + name));
   return (holds?: readonly Plan[], mode: 'applications' | 'release' | 'preview' = 'applications') => {
     if (holds) writeFileSync(join(cwd, 'src/domain/application-holds.json'), JSON.stringify(holds));
-    const flags = mode === 'preview' ? [] : mode === 'release' ? ['--release'] : ['--release', '--applications'];
+    const flags = { preview: [], release: ['--release'], applications: ['--release', '--applications'] }[mode];
     execFileSync(process.execPath, ['website/build.mjs', ...flags], { cwd });
     return join(cwd, mode === 'preview' ? 'website/dist' : 'artifacts/' + mode + '-site');
   };

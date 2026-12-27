@@ -480,9 +480,9 @@ test('all eight application hold combinations use the available columns at 320px
         const row = page.locator('#compare tbody tr').first();
         const cells = row.locator('td');
         assert.equal(await cells.count(), available.length);
-        const width = (await row.boundingBox())!.width;
-        for (const cell of await cells.all())
-          assert.ok(Math.abs((await cell.boundingBox())!.width - width / available.length) < 1);
+        const width = (await row.boundingBox())!.width / available.length;
+        const widths = await cells.evaluateAll((columns) => columns.map((column) => column.getBoundingClientRect().width));
+        assert.ok(widths.every((value) => Math.abs(value - width) < 1));
         const href = await page.getAttribute('#estimate a.button', 'href');
         assert.equal(href, origins.management + '/signup?plan=' + available[0] + '&lang=' + locale);
         await page.fill('#estimate [name=pages]', '100');

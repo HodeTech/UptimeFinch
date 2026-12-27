@@ -327,8 +327,8 @@ async function applicant(c: Context, store: Store) {
       try {
         candidate = readCandidate(field(f, 'candidate'));
         reviewed = normalize(a.id, candidate);
-      } catch (failure) {
-        if (!(failure instanceof AppError)) throw failure;
+      } catch (error_) {
+        if (!(error_ instanceof AppError)) throw error_;
         unverified = { candidate, fields: f };
       }
     }
@@ -346,8 +346,8 @@ async function applicant(c: Context, store: Store) {
       try {
         reviewed = normalize(a.id, { ...imported, plan: imported.plan || a.plan });
         importedFields = new URLSearchParams({ plan: imported.plan });
-      } catch (failure) {
-        if (!(failure instanceof AppError)) throw failure;
+      } catch (error_) {
+        if (!(error_ instanceof AppError)) throw error_;
       }
     }
     const mapped = fromFile

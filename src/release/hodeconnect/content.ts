@@ -34,8 +34,11 @@ export function knownEdition(value: unknown, profile: Profile): boolean {
   if (typeof value !== 'string') return false;
   const kind = value.split('/', 1)[0] as Variables['kind'];
   // Previously sealed v2 bodies keep their original edition and bytes on retry.
-  return Object.hasOwn(templateProfiles, kind) && templateProfiles[kind] === profile &&
-    (value === kind + '/1' || value === edition(kind));
+  return (
+    Object.hasOwn(templateProfiles, kind) &&
+    templateProfiles[kind] === profile &&
+    (value === kind + '/1' || value === edition(kind))
+  );
 }
 
 const states = {
@@ -99,9 +102,9 @@ export function render(lang: Locale, v: Variables) {
   });
   const tr = lang === 'tr-TR';
   // The portal root starts sign-in for readers opening a link outside a session.
-  const destination = templateProfiles[v.kind] === 'accounts' ? undefined : v.kind === 'owner-invite' ? '/signup' : '/';
+  const destination = v.kind === 'owner-invite' ? '/signup' : '/';
   const origin = v.kind === 'staff-inquiry' || v.kind === 'monitor-change' ? origins.admin : origins.management;
-  const path = destination ? new URL(destination, origin) : undefined;
+  const path = templateProfiles[v.kind] === 'accounts' ? undefined : new URL(destination, origin);
   if (v.kind === 'owner-invite') {
     check(typeof v.plan === 'string' && Object.hasOwn(PLANS, v.plan));
     path!.searchParams.set('plan', v.plan);

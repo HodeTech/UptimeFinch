@@ -38,7 +38,7 @@
 | F06-10 | Finance | Blocked | Require separate paid pilot approval after settlement evidence. |
 | F06-11 | Product | Planned | Preserve per-offer holds and verify scope before any extension. |
 
-**[PR 9 review](../evidence/pr-9-remediation.md).** At `d180c58` both GitHub jobs passed and the SonarCloud quality gate failed. Require checks on the corrected head. Keep F06-06 open for independent acceptance.
+**[PR 9 review](../evidence/pr-9-remediation.md).** At `d180c58` both GitHub jobs passed and the SonarCloud quality gate failed. The gate passed on `6f03b2c`. Verify all checks on the latest PR head before merge. Keep F06-06 open for independent acceptance.
 
 **27 December · Messaging and Identity.** [REST v2 engineering and independent review](../evidence/hodeconnect.md) completed locally under F06-02. Schema v24 keeps the four scopes separate and quarantines retired work. The [delivery form](../integrations/hodeconnect.md) records the missing private handoff, subscriber evidence and provider approvals. F06-06 remains open. No deployment or traffic change.
 

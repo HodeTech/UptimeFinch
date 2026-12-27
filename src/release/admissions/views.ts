@@ -284,6 +284,7 @@ function unsavedCopy(c: Context, candidate: unknown, fields?: URLSearchParams) {
   const label = (values: Record<string, string>, key: string) => Object.hasOwn(values, key) ? values[key]! : key;
   const d = object(candidate);
   const items = list(object(d.manifest).components).map(object);
+  const visible = (languages: unknown, code: string) => !Array.isArray(languages) || languages.includes(code);
   const requests = list(d.requests).map(object);
   const audience = object(d.audience);
   const names = object(audience.names);
@@ -317,7 +318,7 @@ function unsavedCopy(c: Context, candidate: unknown, fields?: URLSearchParams) {
     lines.push(['', ''], [tr('Service', 'Hizmet'), String(i + 1) + removed]);
     for (const l of locales) {
       const fallback = object(item?.labels)[l] ?? list(names[l])[i];
-      const active = !Array.isArray(audience.languages) || audience.languages.includes(l);
+      const active = visible(audience.languages, l);
       const value = read(l + i, active ? fallback : '');
       if (value) lines.push([languages[l], value]);
     }

@@ -1137,13 +1137,22 @@ test('an aged 404 requires signed individual disposition before restart, with in
       dir,
       key,
       ...flags,
-    ]).status;
-  assert.equal(run('--commit'), 1);
+    ]);
+  const refused = run('--commit');
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr.toString(), /signature_invalid/u);
+  assert.ok(!refused.stderr.toString().includes(dir));
   writeFileSync(sig, sign(null, bytes, privateKey));
-  assert.equal(run(), 0);
+  chmodSync(input, 0o644);
+  assert.match(run().stderr.toString(), /unsafe_file/u);
+  chmodSync(input, 0o600);
+  writeFileSync(input + '-journal', '', { mode: 0o600 });
+  assert.match(run().stderr.toString(), /input_changed/u);
+  rmSync(input + '-journal');
+  assert.equal(run().status, 0);
   assert.equal(existsSync(output), false);
-  assert.equal(run('--commit'), 0);
-  assert.equal(run('--commit'), 1);
+  assert.equal(run('--commit').status, 0);
+  assert.match(run('--commit').stderr.toString(), /output_exists/u);
   assert.equal(hash(), decision.databaseSha256);
   const copy = new DatabaseSync(output);
   t.after(() => copy.close());

@@ -132,11 +132,11 @@ function emailField(c: Context, retry?: EmailRetry) {
 function emailProblem(c: Context, retry?: EmailRetry) {
   if (!retry) return '';
   const tr = t(c);
-  const message = retry.testOnly
-    ? tr('This environment accepts designated test addresses only.', 'Bu ortam yalnızca belirlenmiş test adreslerini kabul eder.')
-    : retry.status === 422
-    ? tr('Enter a valid work email.', 'Geçerli bir iş e-postası girin.')
-    : tr('Too many attempts. Wait before trying again.', 'Çok fazla deneme yaptınız. Tekrar denemeden önce bekleyin.');
+  let message = tr('Enter a valid work email.', 'Geçerli bir iş e-postası girin.');
+  if (retry.testOnly)
+    message = tr('This environment accepts designated test addresses only.', 'Bu ortam yalnızca belirlenmiş test adreslerini kabul eder.');
+  else if (retry.status === 429)
+    message = tr('Too many attempts. Wait before trying again.', 'Çok fazla deneme yaptınız. Tekrar denemeden önce bekleyin.');
   return `<p id="access-error" role="alert" tabindex="-1" autofocus>${message}</p>`;
 }
 function recoveryScreen(c: Context, portal: Portal, retry?: EmailRetry) {

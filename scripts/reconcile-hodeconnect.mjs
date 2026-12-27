@@ -1,5 +1,5 @@
 // Offline only. Run against a closed copy, retained independently from the live writer.
-// No provider access, message replay or change of recipient permissions.
+// No provider access or message replay. Recipient stops can only be added or strengthened.
 import { DatabaseSync } from 'node:sqlite';
 import {
   readSync,
@@ -19,8 +19,9 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createHash, createPublicKey, verify } from 'node:crypto';
 
-function requireReview(value) {
-  if (!value) throw new Error('Review stopped. Check the isolated copy, evidence, scope and outstanding work.');
+class ReviewRefusal extends Error {}
+function requireReview(value, reason = 'invalid_decision') {
+  if (!value) throw new ReviewRefusal(reason);
 }
 function mergeStop(db, scope, recipient, reason) {
   requireReview(['bounced', 'suppressed', 'complained'].includes(reason));
@@ -44,7 +45,7 @@ function resolveJob(db, scope, { job, epoch, outcome }) {
     AND (state IN ('review','unknown') OR reason LIKE 'reconcile_%' OR (cancel AND state IN ('scheduled','queued','retry_wait','dispatching')))`
     )
     .get(scope, job, epoch);
-  requireReview(row && (outcome !== 'never_accepted' || !row.message));
+  requireReview(row && (outcome !== 'never_accepted' || !row.message), 'job_mismatch');
   requireReview(outcome !== 'retention_elapsed' || row.reason === 'reconcile_retention');
   // A reviewed closure is a local stop. Never invent a delivery, revision, or new attempt.
   db.prepare(
@@ -59,7 +60,7 @@ function resolveEvent(db, scope, decision) {
   const row = db
     .prepare('SELECT pending FROM hc_event WHERE scope=? AND generation=? AND event=? AND pending IS NOT NULL')
     .get(scope, eventGeneration, event);
-  requireReview(row);
+  requireReview(row, 'event_mismatch');
   const m = JSON.parse(row.pending);
   if (['bounced', 'suppressed', 'complained'].includes(m.state)) {
     requireReview(digestPattern.test(recipient));
@@ -73,6 +74,42 @@ function resolveEvent(db, scope, decision) {
 }
 
 const digestPattern = /^[a-f0-9]{64}$/u;
+function closeRetired(db, scope, generation, priorJob) {
+  // Each retired job requires its own independent disposition. Never clear a v2 unknown.
+  requireReview(
+    db
+      .prepare(
+        `UPDATE hc_outbox SET state='stopped',reason='prior_closed',uncertain=0
+   WHERE id=? AND scope=? AND api=1 AND state='review' AND reason='prior_api' AND payload IS NULL AND authority IS NULL`
+      )
+      .run(priorJob, scope).changes === 1
+  );
+  const retired = db
+    .prepare('SELECT recipient,expires,message FROM hc_outbox WHERE scope=? AND id=?')
+    .get(scope, priorJob);
+  // Only matching retired events can be closed with the retired job. Keep prior suppression effects.
+  for (const event of db
+    .prepare(
+      'SELECT event,generation,message,pending FROM hc_event WHERE scope=? AND generation<? AND pending IS NOT NULL'
+    )
+    .all(scope, generation)) {
+    const m = JSON.parse(event.pending);
+    if (m.reference !== priorJob) continue;
+    requireReview(
+      m.id === event.message &&
+        (!retired.message || retired.message === m.id) &&
+        Date.parse(m.expiresAt) === retired.expires
+    );
+    if (['bounced', 'complained', 'suppressed'].includes(m.state))
+      mergeStop(db, scope, retired.recipient, m.state);
+    db.prepare('UPDATE hc_event SET pending=NULL WHERE scope=? AND generation=? AND event=?').run(
+      scope,
+      event.generation,
+      event.event
+    );
+  }
+}
+
 export function review(db, scope, generation, version, evidence, priorJob, decision = undefined) {
   const action = decision?.action ?? (priorJob ? 'retire' : 'resume');
   requireReview(['retire', 'resolve', 'event', 'resume'].includes(action));
@@ -82,8 +119,9 @@ export function review(db, scope, generation, version, evidence, priorJob, decis
     const f = db
       .prepare("SELECT * FROM hc_feed WHERE scope=? AND generation=? AND version=? AND phase IN ('held','live')")
       .get(scope, generation, version);
-    requireReview(f && !db.prepare("SELECT 1 FROM sqlite_schema WHERE name='recovery_hold'").get());
-    requireReview(f.phase === 'held' || action === 'resolve' || action === 'event');
+    requireReview(f, 'feed_mismatch');
+    requireReview(!db.prepare("SELECT 1 FROM sqlite_schema WHERE name='recovery_hold'").get(), 'platform_hold');
+    requireReview(f.phase === 'held' || action === 'resolve' || action === 'event', 'feed_not_held');
     if (decision) {
       requireReview(Array.isArray(decision.stops));
       for (const item of decision.stops) {
@@ -93,44 +131,12 @@ export function review(db, scope, generation, version, evidence, priorJob, decis
     }
     if (action === 'resolve') resolveJob(db, scope, decision);
     else if (action === 'event') resolveEvent(db, scope, decision);
-    else if (action === 'retire') {
-      // Each retired job requires its own independent disposition. Never clear a v2 unknown.
+    else if (action === 'retire') closeRetired(db, scope, generation, priorJob);
+    else {
+      requireReview(f.polled !== null && !f.backlog && !f.fault && !f.controlFault, 'poll_required');
       requireReview(
-        db
-          .prepare(
-            `UPDATE hc_outbox SET state='stopped',reason='prior_closed',uncertain=0
-       WHERE id=? AND scope=? AND api=1 AND state='review' AND reason='prior_api' AND payload IS NULL AND authority IS NULL`
-          )
-          .run(priorJob, scope).changes === 1
-      );
-      const retired = db
-        .prepare('SELECT recipient,expires,message FROM hc_outbox WHERE scope=? AND id=?')
-        .get(scope, priorJob);
-      // Only matching retired events can be closed with the retired job. Keep prior suppression effects.
-      for (const event of db
-        .prepare(
-          'SELECT event,generation,message,pending FROM hc_event WHERE scope=? AND generation<? AND pending IS NOT NULL'
-        )
-        .all(scope, generation)) {
-        const m = JSON.parse(event.pending);
-        if (m.reference !== priorJob) continue;
-        requireReview(
-          m.id === event.message &&
-            (!retired.message || retired.message === m.id) &&
-            Date.parse(m.expiresAt) === retired.expires
-        );
-        if (['bounced', 'complained', 'suppressed'].includes(m.state))
-          mergeStop(db, scope, retired.recipient, m.state);
-        db.prepare('UPDATE hc_event SET pending=NULL WHERE scope=? AND generation=? AND event=?').run(
-          scope,
-          event.generation,
-          event.event
-        );
-      }
-    } else {
-      requireReview(f.polled !== null && !f.backlog && !f.fault && !f.controlFault);
-      requireReview(
-        !db.prepare('SELECT 1 FROM hc_event WHERE scope=? AND pending IS NOT NULL LIMIT 1').get(scope)
+        !db.prepare('SELECT 1 FROM hc_event WHERE scope=? AND pending IS NOT NULL LIMIT 1').get(scope),
+        'pending_events'
       );
       requireReview(
         !db
@@ -139,7 +145,8 @@ export function review(db, scope, generation, version, evidence, priorJob, decis
       (state IN ('review','unknown') OR uncertain OR reason LIKE 'reconcile_%' OR (api=2 AND message IS NOT NULL AND revision=0 AND reason IS NOT 'review_closed')
        OR (cancel AND state IN ('scheduled','queued','retry_wait','dispatching'))) LIMIT 1`
           )
-          .get(scope)
+          .get(scope),
+        'pending_jobs'
       );
     }
     db.prepare('UPDATE hc_feed SET phase=?,version=version+1,polled=NULL WHERE scope=?').run(
@@ -159,6 +166,8 @@ export function review(db, scope, generation, version, evidence, priorJob, decis
           decision?.epoch,
           decision?.outcome,
           decision?.event,
+          decision?.eventGeneration,
+          decision?.databaseSha256,
         ])
       )
       .digest('hex');
@@ -180,7 +189,8 @@ function privateFile(path) {
       stat.nlink === 1 &&
       stat.uid === process.getuid() &&
       (stat.mode & 0o777) === 0o600 &&
-      realpathSync(path) === path
+      realpathSync(path) === path,
+    'unsafe_file'
   );
   return path;
 }
@@ -209,7 +219,8 @@ function verifyDatabase(db) {
     db.prepare('PRAGMA journal_mode').get().journal_mode === 'delete' &&
       db.prepare('PRAGMA integrity_check(1)').get().integrity_check === 'ok' &&
       !db.prepare('PRAGMA foreign_key_check').get() &&
-      db.prepare('SELECT max(version) v FROM schema_migrations').get().v === 24
+      db.prepare('SELECT max(version) v FROM schema_migrations').get().v === 24,
+    'invalid_database'
   );
 }
 function offline(args) {
@@ -222,7 +233,8 @@ function offline(args) {
     realpathSync(dir) === dir &&
       stat.isDirectory() &&
       stat.uid === process.getuid() &&
-      (stat.mode & 0o777) === 0o700
+      (stat.mode & 0o777) === 0o700,
+    'unsafe_directory'
   );
   const key = privateFile(resolve(trustedKey));
   requireReview(!key.startsWith(dir + '/'));
@@ -230,7 +242,10 @@ function offline(args) {
   const bytes = readFileSync(privateFile(join(dir, 'decision.json')));
   const signature = readFileSync(privateFile(join(dir, 'decision.sig')));
   const publicKey = createPublicKey(readFileSync(key));
-  requireReview(publicKey.asymmetricKeyType === 'ed25519' && verify(null, bytes, publicKey, signature));
+  requireReview(
+    publicKey.asymmetricKeyType === 'ed25519' && verify(null, bytes, publicKey, signature),
+    'signature_invalid'
+  );
   const decision = JSON.parse(bytes.toString('utf8'));
   const { scope, generation, version, action, job, evidenceSha256, databaseSha256 } = decision;
   requireReview(
@@ -243,7 +258,8 @@ function offline(args) {
   const unchanged = () =>
     requireReview(
       !['-wal', '-shm', '-journal'].some((s) => lstatSync(input + s, { throwIfNoEntry: false })) &&
-        hashFile(privateFile(input)) === databaseSha256
+        hashFile(privateFile(input)) === databaseSha256,
+      'input_changed'
     );
   unchanged();
   const stage = mkdtempSync(join(dir, '.review-'));
@@ -265,7 +281,12 @@ function offline(args) {
     unchanged();
     if (flag) {
       sync(target);
-      linkSync(target, join(dir, 'reviewed.sqlite'));
+      try {
+        linkSync(target, join(dir, 'reviewed.sqlite'));
+      } catch (error) {
+        if (error.code === 'EEXIST') throw new ReviewRefusal('output_exists');
+        throw error;
+      }
       sync(dir);
     }
     console.log(
@@ -278,10 +299,9 @@ function offline(args) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     offline(process.argv.slice(2));
-  } catch {
-    console.error(
-      'Reconciliation refused. Check the protected handoff, signature, versions and outstanding work.'
-    );
+  } catch (error) {
+    const reason = error instanceof ReviewRefusal ? error.message : 'invalid_handoff';
+    console.error('Reconciliation refused (' + reason + '). Retain the hold and check the offline handoff.');
     process.exitCode = 1;
   }
 }

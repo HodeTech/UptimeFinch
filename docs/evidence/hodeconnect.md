@@ -4,7 +4,7 @@
 
 [Delivery form](../integrations/hodeconnect.md) · [Version and compatibility decision](../decisions/23-hodeconnect.md) · [Owner direction](../reviews/owner.md#hodeconnect-integration) · [Open acceptance work](../roadmap/current.md#acceptance-register)
 
-**Hold hosted opening.** The local integration and synthetic exercise passed. The shared CX33 stays in maintenance. Preserve the installed pilot and subscriber delivery hold. See [PR 9 review and verification](pr-9-remediation.md) for the subsequent findings, including the failed SonarCloud gate at `d180c58`. Earlier Master results apply only to their own revision.
+**Hold hosted opening.** The local integration and synthetic exercise passed. The shared CX33 stays in maintenance. Preserve the installed pilot and subscriber delivery hold. See [PR 9 review and verification](pr-9-remediation.md) for the subsequent findings, including the failed SonarCloud gate at `d180c58` and passing reassessment at `6f03b2c`. Earlier Master results apply only to their own revision.
 
 ## Revisions and independent review
 

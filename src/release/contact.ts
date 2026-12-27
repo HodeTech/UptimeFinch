@@ -81,6 +81,10 @@ export function notifyStaff(store: Store, id: string) {
     );
   }
 }
+function pausedSelection(available: readonly string[], topic: string, offer: string) {
+  if (!available.length) return topic === 'pilot' || !!offer;
+  return !!offer && offer !== 'custom' && !available.includes(offer);
+}
 export function receive(site: Hono, store: Store) {
   site.post('/contact', async (c) => {
     const network = ip(c);
@@ -104,8 +108,7 @@ export function receive(site: Hono, store: Store) {
       issue = 'subject';
       check(Object.hasOwn(topics, topic) && (!offer || offer === 'custom' || Object.hasOwn(PLANS, offer)));
       const available = intakePlans(store);
-      if ((!available.length && topic === 'pilot') ||
-          (offer && !(offer === 'custom' ? available.length : available.some((id) => id === offer))))
+      if (pausedSelection(available, topic, offer))
         return contactDraft(c, store, data, 409, available.length ? 'plan' : 'subject');
       issue = 'message';
       const message = clean(field(data, 'message').replaceAll('\r\n', '\n'), 3000, 10);
@@ -167,23 +170,20 @@ function contactDraft(c: Context, store: Store, data: URLSearchParams, status: 4
   const attrs = (key: string) => (!limited && issue === key ? ' aria-invalid="true" aria-describedby="problem"' : '');
   const tr = t(c);
   if (limited) c.header('Retry-After', '3600');
-  const note = limited
-    ? tr(
-        'Please try again in one hour. Copy the draft before leaving.',
-        'Bir saat sonra tekrar deneyin. Ayrılmadan önce taslağınızı kopyalayın.'
-      )
-    : status === 409
-      ? available.length
-        ? tr('This plan is paused. Choose an available plan or send a general inquiry.',
-            'Bu paket için başvurular duraklatıldı. Açık bir paket seçin veya genel bir soru gönderin.')
-        : tr('New applications are paused. Choose a topic for your existing service.',
-            'Yeni başvurular duraklatıldı. Mevcut hizmetiniz için bir konu seçin.')
-    : issue === 'subject'
-      ? tr('Choose a listed topic.', 'Listeden bir konu seçin.')
-      : tr(
-          'Check your email and write 10–3000 characters. Avoid tabs and control characters.',
-          'E-postanızı kontrol edin ve 10–3000 karakter yazın. Sekme ve kontrol karakterleri kullanmayın.'
-        );
+  let note = tr(
+    'Check your email and write 10–3000 characters. Avoid tabs and control characters.',
+    'E-postanızı kontrol edin ve 10–3000 karakter yazın. Sekme ve kontrol karakterleri kullanmayın.'
+  );
+  if (limited)
+    note = tr('Please try again in one hour. Copy the draft before leaving.',
+      'Bir saat sonra tekrar deneyin. Ayrılmadan önce taslağınızı kopyalayın.');
+  else if (status === 409)
+    note = available.length
+      ? tr('This plan is paused. Choose an available plan or send a general inquiry.',
+          'Bu paket için başvurular duraklatıldı. Açık bir paket seçin veya genel bir soru gönderin.')
+      : tr('New applications are paused. Choose a topic for your existing service.',
+          'Yeni başvurular duraklatıldı. Mevcut hizmetiniz için bir konu seçin.');
+  else if (issue === 'subject') note = tr('Choose a listed topic.', 'Listeden bir konu seçin.');
   const options = Object.entries(topics)
     .filter(([key]) => key !== 'pilot' || available.length)
     .map(

@@ -135,6 +135,10 @@ function accepted(store: Store, job: Job, r: Receipt) {
     return 'admitted';
   });
 }
+function awaitingLookup(error: MailError, prevent: boolean) {
+  if (prevent) return error.status === 409 && error.code === 'too_late';
+  return error.status === 404 && error.code === 'missing';
+}
 async function reconcile(store: Store, client: Client, item: Job, limits: Limits, cancel: boolean) {
   if (item.checks >= 12 || (item.firstTry !== null && store.now >= item.firstTry + limits.retentionDays * day))
     return stop(store, item, 'unresolved', true);
@@ -165,10 +169,7 @@ async function reconcile(store: Store, client: Client, item: Job, limits: Limits
       return 'review';
     }
     const error = errorOf(e);
-    if (
-      (!prevent && error.status === 404 && error.code === 'missing') ||
-      (prevent && error.status === 409 && error.code === 'too_late')
-    ) {
+    if (awaitingLookup(error, prevent)) {
       store.db.run(`UPDATE hc_outbox SET lookup=2,lease=0,cancelCheck=?,due=? WHERE id=?`, [
         Number(prevent),
         store.now + wait(job.checks - 1, error),

@@ -4,7 +4,7 @@
 
 **Devam eden iş · [F06-01](../roadmap/phase06-continuity-and-production-acceptance.md#f06-01--choose-the-runtime-from-measurements).** 26 Aralık’ta paylaşımlı sunucunun bağlantı kimliği doğrulandı. [İlk ölçüm](../evidence/phase06-execution.md#external-evidence-and-next-actions) sistemdeki Python ile başladı. Kapasite kararı için doğrulanmış ölçüm aracıyla kesintisiz 72 saatlik kayıt gerekiyor. Ek maliyet oluşturmadan pilotun yalıtımını, bağımsız yedekten geri dönüş imkânını ve nöbet düzenini doğrulamak gerekiyor. Paylaşımlı pakette müşteri erişimi, canlı izleme ve e-posta gönderimi kapalı.
 
-**[PR #9 incelemesi](../evidence/pr-9-remediation.md).** HodeConnect REST v2 entegrasyonu yerel ortamda denendi. `d180c58` sürümünde iki GitHub kontrolü geçti, SonarCloud kalite kapısı başarısız oldu. Yeni sürümün kontrolleri ayrıca değerlendirilmeli. Gerçek gönderim kapalı.
+**[PR #9 incelemesi](../evidence/pr-9-remediation.md).** HodeConnect REST v2 entegrasyonu yerel ortamda denendi. `d180c58` sürümünde iki GitHub kontrolü geçti, SonarCloud kalite kapısı başarısız oldu. Düzeltmelerden sonra `6f03b2c` için kalite kapısı geçti. Birleştirmeden önce son sürümün sonuçları kontrol edilmeli. Gerçek gönderim kapalı.
 
 **[Kalite ve kabul](../roadmap/current.md#acceptance-register).** Birleştirilen sürümde 806 uygulama testi ve 18 site testi geçti. PR #8 ve Master için SonarCloud kalite koşulları sağlandı. PR’ın LCOV raporunda ölçülen satırların %95,58’i çalıştırıldı. Kapsam raporunun SonarCloud’a aktarımını doğrulamak, açık bulguları değerlendirmek ve kullanıcı kabul testini tamamlamak gerekiyor.
 
