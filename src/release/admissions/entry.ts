@@ -1,4 +1,4 @@
-import { applicationNotice,ownerInvitation } from '../hodeconnect/operations.ts';
+import { applicationNotice, ownerInvitation } from '../hodeconnect/operations.ts';
 import { applicationPlans } from '../../domain/application-intake.mjs';
 import { staffDomain } from '../accounts/enterprise.ts';
 import { randomBytes } from 'node:crypto';
@@ -56,7 +56,7 @@ export function pendingOwner(store: Store, address: string) {
 }
 export function notify(store: Store, reference: string, to: string, kind: string) {
   store.db.run('INSERT INTO admission_notice VALUES (?,?,?,?)', [reference, to, kind, store.now]);
-  applicationNotice(store,reference,to,kind);
+  applicationNotice(store, reference, to, kind);
 }
 export function accepting(store: Store, plan: Plan) {
   return store.config.profile !== 'shared-cx33' && applicationPlans(store.rehearsalHolds).includes(plan);
@@ -85,7 +85,7 @@ export function inviteOwner(store: Store, actor: Actor, address: string, plan: P
     store.now + day,
   ]);
   notify(store, id, key, 'invite');
-  ownerInvitation(store,id,address,locale,plan);
+  ownerInvitation(store, id, address, locale, plan);
   store.event(actor.id, 'owner_invited', id);
   return id;
 }

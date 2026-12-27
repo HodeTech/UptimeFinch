@@ -58,6 +58,11 @@ function choose(store: Store, scope: string, writing: boolean) {
     [scope, store.now, store.now, Number(writing), store.now + timeout, store.now + timeout]
   );
 }
+function deferControl(store: Store, job: Job) {
+  // Do not pin other authorized controls behind a disabled role's oldest job.
+  store.db.run('UPDATE hc_outbox SET due=? WHERE id=? AND epoch=?', [store.now + 15000, job.id, job.epoch]);
+  return 'idle';
+}
 function current(store: Store, job: Job) {
   return store.db.get<Job>('SELECT * FROM hc_outbox WHERE id=? AND epoch=?', [job.id, job.epoch]);
 }
@@ -327,9 +332,11 @@ export function worker(store: Store, profile: Profile, create: () => Client) {
       const scan = prior.phase === 'status';
       const poll =
         prior.phase === 'replay' || prior.backlog || prior.polled === null || store.now - prior.polled >= 10000;
-      if (scan || poll) {
+      // An unavailable feed blocks admission, not independent revocation and status reads.
+      const canPoll = !disabled.has('events') && prior.retry <= store.now;
+      if (scan || (poll && canPoll)) {
         part = scan ? 'status' : 'events';
-        if (disabled.has(part) || (scan ? prior.controlRetry : prior.retry) > store.now) return 'idle';
+        if (scan && (disabled.has(part) || prior.controlRetry > store.now)) return 'idle';
         const reader = await open(part);
         const fresh = feed(store, scope);
         if (store.onHold() || fresh.version !== prior.version || fresh.generation !== prior.generation)
@@ -342,9 +349,9 @@ export function worker(store: Store, profile: Profile, create: () => Client) {
           ]);
         return result;
       }
-      if (prior.controlRetry > store.now || disabled.has('status')) return 'idle';
+      if (prior.phase === 'replay' || prior.controlRetry > store.now) return 'idle';
       part = 'status';
-      const reader = await open(part);
+      const reader = disabled.has(part) ? undefined : await open(part);
       part = 'cancel';
       const canceller = disabled.has(part) ? undefined : await open(part);
       if (store.onHold() || store.config.hodeConnect?.[profile] !== route) return 'idle';
@@ -355,9 +362,11 @@ export function worker(store: Store, profile: Profile, create: () => Client) {
         latest.controlRetry > store.now
       )
         return 'idle';
-      if (prior.controlFault && canceller)
+      if (prior.controlFault && canceller && reader)
         store.db.run('UPDATE hc_feed SET controlFault=NULL,controlFailures=0 WHERE scope=?', [scope]);
       const writing =
+        canPoll &&
+        !!reader &&
         !!canceller &&
         route.mode === 'send' &&
         !disabled.has('write') &&
@@ -379,16 +388,19 @@ export function worker(store: Store, profile: Profile, create: () => Client) {
           !job.cancelCheck &&
           ['scheduled', 'queued', 'retry_wait'].includes(job.state);
         part = prevent ? 'cancel' : 'status';
-        return await follow(store, prevent ? canceller!.client : reader.client, job, route, prevent);
+        const control = prevent ? canceller : reader;
+        if (!control) return deferControl(store, job);
+        return await follow(store, control.client, job, route, prevent);
       }
       if (job) {
         const cancel =
           !allowed(store, route, job) || job.attempts >= budget || frozen(store, job).address !== route.address;
         if (job.uncertain && (cancel || job.lookup !== 2)) {
           const prevent = cancel && !job.cancelCheck && !job.result;
-          if (prevent && !canceller) return 'idle';
+          const control = prevent ? canceller : reader;
+          if (!control) return deferControl(store, job);
           part = prevent ? 'cancel' : 'status';
-          return await reconcile(store, prevent ? canceller!.client : reader.client, job, reader.limits, cancel);
+          return await reconcile(store, control.client, job, control.limits, cancel);
         }
         if (cancel) return stop(store, job, 'ineligible');
       }

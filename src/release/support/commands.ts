@@ -254,7 +254,7 @@ function respond(store: Store, user: Actor, r: Ticket, x: Reply) {
   );
   if (staff) {
     db.run('INSERT INTO support_notice VALUES(?,?,?,?)', [r.id, ordinal, r.customer, now]);
-    supportNotice(store,r,ordinal);
+    supportNotice(store, r, ordinal);
   }
 }
 function exportCase(store: Store, user: Actor, r: Ticket, after: number, grant?: string) {

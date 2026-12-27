@@ -293,7 +293,7 @@ if (!import.meta.sharedCX33 && settings.hodeConnect) {
   }
 }
 if (!send && settings.hodeConnect)
-  check(!db.get("SELECT 1 FROM letters WHERE state='queued' AND expires>?",[store.now]),503);
+  check(!db.get("SELECT 1 FROM letters WHERE state='queued' AND expires>?", [store.now]), 503);
 if (send) schedule('mail', 550, () => deliver(store, send, ++turn % 4 !== 0));
 schedule('publish', 500, () => (publishOne(store, shared) ? 'written' : 'idle'));
 schedule('dns', 5000, () => refreshOne(store, recovering));

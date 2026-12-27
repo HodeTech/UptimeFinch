@@ -220,7 +220,7 @@ async function denials(profile, route, ids) {
   const reader = connect(profile, route, { ...ids, 'messages.write': undefined });
   await reader.discovery('read');
   assert.equal((await reader.events()).items.length, 0);
-  await assert.rejects(reader.discovery('write'));
+  await assert.rejects(reader.discovery('write'), { status: 0, code: 'trust' });
 }
 
 async function cancellations(client, body) {

@@ -377,8 +377,14 @@ export function connect(profile: Profile, route: Route, ids: Identities, trace?:
         };
         if (part === 'read' ? right === 'messages.write' : part !== 'all' && selected[part] !== right) continue;
         const identity = ids[right];
-        check(identity && rights.every((r) => r === right || ids[r]?.token !== identity.token));
-        const until = identityExpiry(identity);
+        let until: number;
+        try {
+          check(identity && rights.every((r) => r === right || ids[r]?.token !== identity.token));
+          until = identityExpiry(identity);
+        } catch {
+          expiry.delete(right);
+          throw new MailError(0, 'trust');
+        }
         expiry.set(right, until);
         const cap = await call<Capabilities>(right, 'capabilities', (cap) => {
           discover(route, profile, right, cap);
@@ -433,8 +439,7 @@ export function connect(profile: Profile, route: Route, ids: Identities, trace?:
           check(
             valid(x.id, submission) && x.recipientCount === 1 && Array.isArray(x.results) && x.results.length === 1
           );
-          message(x.results[0]);
-          return x;
+          return { id: x.id, recipientCount: 1, results: [message(x.results[0])] };
         },
         JSON.stringify({ key })
       );

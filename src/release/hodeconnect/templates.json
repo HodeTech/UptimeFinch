@@ -52,31 +52,31 @@
   "application-decision": {
     "en-US": {
       "subject": "UptimeFinch · Your application has been updated",
-      "body": "Your application has been updated. Review the decision and next steps."
+      "body": "Your application has been updated. Sign in to review the decision and next steps in your workspace."
     },
     "tr-TR": {
       "subject": "UptimeFinch · Başvurunuz güncellendi",
-      "body": "Başvurunuz güncellendi. Kararı ve sonraki adımları inceleyin."
+      "body": "Başvurunuz güncellendi. Kararı ve sonraki adımları incelemek için yönetim paneline giriş yapın."
     }
   },
   "application-received": {
     "en-US": {
       "subject": "UptimeFinch · We received your application",
-      "body": "We received your application. Track the review in your workspace."
+      "body": "We received your application. Sign in and open Applications to track the review."
     },
     "tr-TR": {
       "subject": "UptimeFinch · Başvurunuzu aldık",
-      "body": "Başvurunuzu aldık. İncelemeyi panelden takip edin."
+      "body": "Başvurunuzu aldık. İncelemeyi paneldeki Başvurular bölümünden takip edin."
     }
   },
   "workspace-ready": {
     "en-US": {
       "subject": "UptimeFinch · Your private workspace is ready",
-      "body": "Your private workspace is ready. Sign in to finish setup."
+      "body": "Your private workspace is ready. Sign in and open Applications to finish setup."
     },
     "tr-TR": {
       "subject": "UptimeFinch · Özel çalışma alanınız hazır",
-      "body": "Özel çalışma alanınız hazır. Kurulumu tamamlamak için giriş yapın."
+      "body": "Özel çalışma alanınız hazır. Kurulumu tamamlamak için giriş yapıp Başvurular bölümünü açın."
     }
   },
   "owner-invite": {
@@ -92,11 +92,11 @@
   "team-invite": {
     "en-US": {
       "subject": "UptimeFinch · You have a team invitation",
-      "body": "You have a team invitation. Review the requested roles before accepting."
+      "body": "You have a team invitation. Sign in and open Team access to review the requested roles before accepting."
     },
     "tr-TR": {
       "subject": "UptimeFinch · Ekip davetiniz var",
-      "body": "Ekip davetiniz var. Kabul etmeden önce istenen rolleri inceleyin."
+      "body": "Ekip davetiniz var. Kabul etmeden önce Ekip erişimi bölümünde istenen rolleri inceleyin."
     }
   },
   "support-reply": {

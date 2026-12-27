@@ -80,9 +80,12 @@ function attach(store: Store, r: Registration, slot: number, symptom: Symptom, r
   reviewer=NULL,credential=NULL,reference=NULL,requested=NULL WHERE id=?`,
       [evidence, impact, slot, last.id]
     );
-    if (symptom==='impact' && (result.raw.state==='down'||result.raw.state==='degraded') &&
-        (last.lastSlot!==slot-minute || JSON.parse(last.impact).state!==result.raw.state))
-      notifyImpact(store,last.id,last.generation,result.raw.state,slot);
+    if (
+      symptom === 'impact' &&
+      (result.raw.state === 'down' || result.raw.state === 'degraded') &&
+      (last.lastSlot !== slot - minute || JSON.parse(last.impact).state !== result.raw.state)
+    )
+      notifyImpact(store, last.id, last.generation, result.raw.state, slot);
     return;
   }
   const reopen = last?.closed != null && last.disposition !== 'scope-ended' && now - last.closed <= windowMs;

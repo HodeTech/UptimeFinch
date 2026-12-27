@@ -184,22 +184,35 @@ export function diagnostics(admin: Hono, store: Store, m: Telemetry) {
       event_loop_fraction: tr('Event loop utilization', 'Olay döngüsü kullanım oranı'),
     };
     const switches = new Set(['writes_paused', 'shared_hold', 'continuity_paused', 'subscriber_registry_hold']);
-    const channels={accounts:tr('Access','Erişim'),operations:tr('Operations','İşlemler'),alerts:tr('Alerts','Uyarılar'),billing:tr('Billing','Faturalama')};
-    const stats={
-      pending:tr('Queued','Kuyrukta'),oldest_seconds:tr('Oldest job (s)','En eski iş (sn)'),
-      unresolved:tr('Needs review','İnceleme bekleyen'),suppressed:tr('Suppressed','Engellenen'),
-      admitted:tr('Recipient receipts','Alıcı kayıtları'), delivered:tr('Delivered','Ulaşan'),
-      stopped:tr('Stopped','Durdurulan'),recent_failures:tr('Failures in last hour','Son saatte başarısız'),
-      max_admission_seconds:tr('Longest acceptance (s)','En uzun kabul (sn)'),submissions:tr('Accepted submissions','Kabul edilen işler'),
-      held:tr('On hold','Beklemede'),feed_seconds:tr('Last poll (s ago)','Son sorgu (sn önce)'),
-      lag_seconds:tr('Event delay (s)','Olay gecikmesi (sn)'),identity_seconds:tr('Credential lifetime (s)','Kimliğin kalan süresi (sn)'),
-      unmatched:tr('Unmatched events','Eşleşmeyen olaylar')
+    const channels = {
+      accounts: tr('Access', 'Erişim'),
+      operations: tr('Operations', 'İşlemler'),
+      alerts: tr('Alerts', 'Uyarılar'),
+      billing: tr('Billing', 'Faturalama'),
     };
-    labels.hodeconnect_attention=tr('Email needs attention','E-posta kontrolü gerekli');
+    const stats = {
+      pending: tr('Queued', 'Kuyrukta'),
+      oldest_seconds: tr('Oldest job (s)', 'En eski iş (sn)'),
+      unresolved: tr('Needs review', 'İnceleme bekleyen'),
+      suppressed: tr('Suppressed', 'Engellenen'),
+      admitted: tr('Recipient receipts', 'Alıcı kayıtları'),
+      delivered: tr('Delivered', 'Ulaşan'),
+      stopped: tr('Stopped', 'Durdurulan'),
+      recent_failures: tr('Failures in last hour', 'Son saatte başarısız'),
+      max_admission_seconds: tr('Longest acceptance (s)', 'En uzun kabul (sn)'),
+      submissions: tr('Accepted submissions', 'Kabul edilen işler'),
+      held: tr('On hold', 'Beklemede'),
+      feed_seconds: tr('Last poll (s ago)', 'Son sorgu (sn önce)'),
+      lag_seconds: tr('Event delay (s)', 'Olay gecikmesi (sn)'),
+      identity_seconds: tr('Credential lifetime (s)', 'Kimliğin kalan süresi (sn)'),
+      unmatched: tr('Unmatched events', 'Eşleşmeyen olaylar'),
+    };
+    labels.hodeconnect_attention = tr('Email needs attention', 'E-posta kontrolü gerekli');
     switches.add('hodeconnect_attention');
-    for(const [profile,channel] of Object.entries(channels)){
-      switches.add('hc_'+profile+'_held');
-      for(const [key,label] of Object.entries(stats))labels['hc_'+profile+'_'+key]=channel+' · '+label;
+    for (const [profile, channel] of Object.entries(channels)) {
+      switches.add('hc_' + profile + '_held');
+      for (const [key, label] of Object.entries(stats))
+        labels['hc_' + profile + '_' + key] = channel + ' · ' + label;
     }
     const reading = (name: string, value: number) =>
       switches.has(name) ? (value ? tr('Yes', 'Evet') : tr('No', 'Hayır')) : String(Number(value.toFixed(4)));

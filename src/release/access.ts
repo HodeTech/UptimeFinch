@@ -37,7 +37,7 @@ import {
 type Portal = 'admin' | 'management';
 interface Challenge {
   digits: 6 | 8;
-  connected:number;
+  connected: number;
   portal: Portal;
   email: string;
   plan: Plan | null;
@@ -49,6 +49,10 @@ interface Challenge {
   enrollment: string | null;
 }
 const binding = '__Host-uf-verification';
+const startCookie = '__Host-uf-access';
+function prepareAccess(c: Context) {
+  if (c.get('connectedMail')) setCookie(c, startCookie, randomToken(), { ...locked, maxAge: 600 });
+}
 declare module 'hono' {
   interface ContextVariableMap {
     connectedMail?: boolean;
@@ -134,6 +138,7 @@ function emailProblem(c: Context, retry?: EmailRetry) {
 }
 function recoveryScreen(c: Context, portal: Portal, retry?: EmailRetry) {
   const tr = t(c);
+  prepareAccess(c);
   const locale = tr('tr', 'en');
   return c.html(
     page(
@@ -165,6 +170,7 @@ function start(
 ) {
   const tr = t(c);
   const staff = portal === 'admin';
+  prepareAccess(c);
   const customerHeading = offer
     ? tr('Create your account', 'Hesabınızı oluşturun')
     : tr('Welcome back', 'Tekrar hoş geldiniz');
@@ -259,10 +265,17 @@ function verifyScreen(c: Context, portal: Portal, row: Challenge, key?: string, 
     'Adres uygunsa kodunuz kısa süre içinde ulaşır. Kod 10 dakika geçerlidir.'
   );
   if (row.connected && !row.enrollment) {
-    help = (row.digits===6 ? tr('If eligible, you will receive a six-digit code.', 'Adres uygunsa altı haneli bir kod alacaksınız.') :
-      tr('If eligible, you will receive an eight-digit code.', 'Adres uygunsa sekiz haneli bir kod alacaksınız.')) +
-      tr(' The latest code is valid for up to 10 minutes. You have five attempts. Wait 60 seconds before requesting another code.',
-        ' Son kod en fazla 10 dakika geçerlidir. Beş deneme hakkınız var. Yeni kod istemeden önce 60 saniye bekleyin.');
+    help =
+      (row.digits === 6
+        ? tr('If eligible, you will receive a six-digit code.', 'Adres uygunsa altı haneli bir kod alacaksınız.')
+        : tr(
+            'If eligible, you will receive an eight-digit code.',
+            'Adres uygunsa sekiz haneli bir kod alacaksınız.'
+          )) +
+      tr(
+        ' The latest code is valid for up to 10 minutes. You have five attempts. Wait 60 seconds before requesting another code.',
+        ' Son kod en fazla 10 dakika geçerlidir. Beş deneme hakkınız var. Yeni kod istemeden önce 60 saniye bekleyin.'
+      );
   } else if (c.get('qualifyingAccounts') && !row.enrollment) {
     const [user, domain] = row.email.split('@');
     const destination = escapeHtml(user!.slice(0, 1) + '…@' + domain);
@@ -372,7 +385,7 @@ export function access(app: Hono, store: Store, portal: Portal) {
   const { db } = store;
   const staff = portal === 'admin';
   app.use('*', async (c, next) => {
-    c.set('connectedMail',!!store.config.hodeConnect?.accounts);
+    c.set('connectedMail', !!store.config.hodeConnect?.accounts);
     c.set('qualifyingAccounts', store.config.operations === true);
     c.set('enterpriseAccess', portal === 'management' && store.config.operations === true && !!store.config.enterprise);
     c.set('issuerAccess', store.config.operations === true && !!store.config.accounts?.[portal]);
@@ -441,35 +454,68 @@ export function access(app: Hono, store: Store, portal: Portal) {
     }
     const accountRoute = store.config.hodeConnect?.accounts;
     if (accountRoute?.mode === 'drain') {
-      c.header('Retry-After','60');
-      return c.text(t(c)('Sign-in is paused. Try again later.', 'Giriş duraklatıldı. Lütfen daha sonra tekrar deneyin.'),503);
+      c.header('Retry-After', '60');
+      return c.text(
+        t(c)('Sign-in is paused. Try again later.', 'Giriş duraklatıldı. Lütfen daha sonra tekrar deneyin.'),
+        503
+      );
     }
     const connected = accountRoute?.mode === 'send';
     const login = connected && !offer && !recover;
-    if(connected){
-      const previous=db.get<Challenge>(
+    const ticket = recover
+      ? 'recovery'
+      : staff && /^[\w-]{24}$/u.test(field(f, 'ticket'))
+        ? field(f, 'ticket')
+        : '';
+    const bound = getCookie(c, binding);
+    const seed = getCookie(c, startCookie);
+    // Both responses to a double submit must bind the same proof. Never share it across browsers.
+    const attempt =
+      connected && seed && /^[\w-]{43}$/u.test(seed)
+        ? store.hash('access-attempt', JSON.stringify([seed, bound, portal, to, offer, intent, ticket]))
+        : undefined;
+    if (connected) {
+      const previous = db.get<Challenge>(
         'SELECT * FROM challenges WHERE digest=? AND portal=? AND email=? AND enrollment IS NULL AND expires>?',
-        [sha256Hex(getCookie(c,binding)??''),portal,to,store.now+9*minute]);
-      if(previous){
-        const ticket=recover?'recovery':staff&&/^[\w-]{24}$/u.test(field(f,'ticket'))?field(f,'ticket'):'';
-        if(previous.plan===(offer||intent||null)&&previous.ticket===ticket&&previous.register===Number(!!offer))
-          return verifyScreen(c,portal,previous);
-        c.header('Retry-After',String(Math.ceil((previous.expires-store.now-9*minute)/1000)));
-        if(recover)return recoveryScreen(c,portal,{status:429,fields:f});
-        return start(c,portal,offer?plan(offer):undefined,intent?plan(intent):undefined,{status:429,fields:f});
+        [sha256Hex(bound ?? ''), portal, to, store.now + 9 * minute]
+      );
+      if (previous) {
+        if (
+          previous.plan === (offer || intent || null) &&
+          previous.ticket === ticket &&
+          previous.register === Number(!!offer)
+        )
+          return verifyScreen(c, portal, previous);
+        c.header('Retry-After', String(Math.ceil((previous.expires - store.now - 9 * minute) / 1000)));
+        if (recover) return recoveryScreen(c, portal, { status: 429, fields: f });
+        return start(c, portal, offer ? plan(offer) : undefined, intent ? plan(intent) : undefined, {
+          status: 429,
+          fields: f,
+        });
+      }
+      if (attempt) {
+        const duplicate = db.get<Challenge>('SELECT * FROM challenges WHERE digest=? AND portal=?', [
+          sha256Hex(attempt),
+          portal,
+        ]);
+        if (duplicate) {
+          check(!duplicate.enrollment && duplicate.expires > store.now, 401);
+          setCookie(c, binding, attempt, { ...locked, maxAge: Math.ceil((duplicate.expires - store.now) / 1000) });
+          return verifyScreen(c, portal, duplicate);
+        }
       }
     }
-    const nonce = randomToken(),
+    const nonce = attempt ?? randomToken(),
       digest = sha256Hex(nonce),
       code = login ? String(randomInt(1000000)).padStart(6, '0') : String(randomInt(10000000, 100000000));
     const row: Challenge = {
       digits: login ? 6 : 8,
-      connected:Number(connected),
+      connected: Number(connected),
       portal,
       email: to,
       plan: offer || intent ? plan(offer || intent) : null,
       register: Number(!!offer),
-      ticket: recover ? 'recovery' : staff && /^[\w-]{24}$/u.test(field(f, 'ticket')) ? field(f, 'ticket') : '',
+      ticket,
       proof: store.hash(digest, code),
       attempts: 0,
       expires: store.now + 10 * minute,
@@ -491,7 +537,18 @@ export function access(app: Hono, store: Store, portal: Portal) {
         db.run('DELETE FROM challenges WHERE digest=?', [sha256Hex(getCookie(c, binding) ?? '')]);
       db.run(
         'INSERT INTO challenges(digest,portal,email,plan,register,ticket,proof,expires,digits,connected) VALUES (?,?,?,?,?,?,?,?,?,?)',
-        [digest, portal, to, row.plan, row.register, row.ticket, allowed ? row.proof : '', row.expires, row.digits,row.connected]
+        [
+          digest,
+          portal,
+          to,
+          row.plan,
+          row.register,
+          row.ticket,
+          allowed ? row.proof : '',
+          row.expires,
+          row.digits,
+          row.connected,
+        ]
       );
       if (allowed) {
         try {
@@ -508,7 +565,18 @@ export function access(app: Hono, store: Store, portal: Portal) {
         if (store.config.operations || connected || store.config.hodeConnect?.accounts)
           db.run('DELETE FROM challenges WHERE portal=? AND email=? AND digest<>?', [portal, to, digest]);
         if (connected) {
-          if (!signIn(store, digest, portal, to, code, lang(c), row.expires, recover?'recover-access':offer?'verify-account':'sign-in-code'))
+          if (
+            !signIn(
+              store,
+              digest,
+              portal,
+              to,
+              code,
+              lang(c),
+              row.expires,
+              recover ? 'recover-access' : offer ? 'verify-account' : 'sign-in-code'
+            )
+          )
             db.run("UPDATE challenges SET proof='' WHERE digest=?", [digest]);
           return;
         }
@@ -528,6 +596,7 @@ export function access(app: Hono, store: Store, portal: Portal) {
       }
     });
     setCookie(c, binding, nonce, { ...locked, maxAge: 600 });
+    if (attempt) setCookie(c, startCookie, '', { ...locked, maxAge: 0 });
     return verifyScreen(c, portal, row);
   });
   app.get('/verify', (c) => {
@@ -536,7 +605,7 @@ export function access(app: Hono, store: Store, portal: Portal) {
       'SELECT * FROM challenges WHERE digest=? AND portal=? AND attempts<7 AND expires>?',
       [digest, portal, store.now]
     );
-    check(row && (!(store.config.operations || row.connected && !row.enrollment) || row.attempts < 5), 401);
+    check(row && (!(store.config.operations || (row.connected && !row.enrollment)) || row.attempts < 5), 401);
     return verifyScreen(
       c,
       portal,

@@ -65,8 +65,8 @@ export function notifyStaff(store: Store, id: string) {
       ])
     )
       continue;
-    if(store.config.hodeConnect?.operations){
-      inquiry(store,id,staff.email);
+    if (store.config.hodeConnect?.operations) {
+      inquiry(store, id, staff.email);
       continue;
     }
     store.enqueue(
@@ -262,11 +262,11 @@ export function inbox(app: Hono, store: Store) {
         queued: tr('Queued', 'Kuyrukta'),
         held: tr('On hold', 'Bekletildi'),
         expired: tr('Expired', 'Süresi doldu'),
-        failed: tr('Delivery failed','Gönderilemedi'),
-        bounced: tr('Returned by mail server','Posta sunucusu geri çevirdi'),
-        complained: tr('Complaint received','Şikâyet bildirildi'),
-        suppressed: tr('Blocked for this recipient','Alıcı için engellendi'),
-        unknown: tr('Outcome unknown','Sonuç belirsiz'),
+        failed: tr('Delivery failed', 'Gönderilemedi'),
+        bounced: tr('Returned by mail server', 'Posta sunucusu geri çevirdi'),
+        complained: tr('Complaint received', 'Şikâyet bildirildi'),
+        suppressed: tr('Blocked for this recipient', 'Alıcı için engellendi'),
+        unknown: tr('Outcome unknown', 'Sonuç belirsiz'),
         delivered: tr('Delivered to mail server', 'Posta sunucusuna iletildi'),
         accepted: tr('Accepted by provider', 'Sağlayıcı kabul etti'),
         canceled: tr('Cancelled', 'İptal'),

@@ -82,7 +82,8 @@ def quarantine(db):
         db.execute("UPDATE hc_feed SET phase='status',generation=generation+1,version=version+1,"
                    "cursor=NULL,through='',polled=NULL")
         db.execute("UPDATE hc_outbox SET epoch=epoch+1,lease=0,revision=0,cancel=1,payload=NULL,authority=NULL,"
-                   "state=CASE WHEN message IS NULL AND reason IS NOT 'prior_closed' THEN 'review' ELSE state END,reason=CASE WHEN reason='prior_closed' THEN reason ELSE 'restore' END")
+                   "state=CASE WHEN message IS NULL AND reason IS NOT 'prior_closed' "
+                   "AND NOT (state='stopped' AND uncertain=0) THEN 'review' ELSE state END,reason=CASE WHEN reason='prior_closed' THEN reason ELSE 'restore' END")
     if db.execute("SELECT 1 FROM schema_migrations WHERE version=22").fetchone():
         db.execute("UPDATE hc_outbox SET state='review',reason='prior_api' WHERE api=1 AND reason IS NOT 'prior_closed'")
         db.execute("UPDATE hc_outbox SET state='stopped',intentKey=NULL WHERE api=2 AND message IS NULL AND attempts=0")

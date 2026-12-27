@@ -26,7 +26,7 @@ export function feed(store: Store, scope: string) {
   return store.db.get<Feed>('SELECT * FROM hc_feed WHERE scope=?', [scope])!;
 }
 export const inFlight = "('scheduled','queued','retry_wait','dispatching','unknown')";
-function apply(store: Store, scope: string, m: Message) {
+function apply(store: Store, scope: string, m: Message, historical = false) {
   const { db } = store;
   const job = db.get<Job>('SELECT * FROM hc_outbox WHERE scope=? AND api=2 AND message=?', [scope, m.id]);
   if (!job) return false;
@@ -40,6 +40,8 @@ function apply(store: Store, scope: string, m: Message) {
       [store.now, scope, job.recipient]
     );
   }
+  // Prior generations may establish suppression, never a new revision floor.
+  if (historical) return true;
   if (m.revision === job.revision) check(m.state === job.state, 409);
   if (m.revision > job.revision)
     db.run(
@@ -93,16 +95,15 @@ export function admit(store: Store, job: Job, r: Receipt) {
     db.run("UPDATE hc_feed SET phase='held',version=version+1 WHERE scope=?", [job.scope]);
   apply(store, job.scope, m);
   const generation = feed(store, job.scope).generation;
-  for (const row of db.all<{ pending: string }>(
-    `SELECT pending FROM hc_event WHERE scope=? AND generation=? AND message=? AND pending IS NOT NULL`,
+  for (const row of db.all<{ pending: string; generation: number }>(
+    `SELECT pending,generation FROM hc_event WHERE scope=? AND generation<=? AND message=? AND pending IS NOT NULL`,
     [job.scope, generation, m.id]
   ))
-    apply(store, job.scope, JSON.parse(row.pending));
-  db.run('UPDATE hc_event SET pending=NULL WHERE scope=? AND generation=? AND message=? AND pending IS NOT NULL', [
-    job.scope,
-    generation,
-    m.id,
-  ]);
+    apply(store, job.scope, JSON.parse(row.pending), row.generation < generation);
+  db.run(
+    'UPDATE hc_event SET pending=NULL WHERE scope=? AND generation<=? AND message=? AND pending IS NOT NULL',
+    [job.scope, generation, m.id]
+  );
 }
 function owns(store: Store, prior: Feed) {
   const current = feed(store, prior.scope);
@@ -160,7 +161,7 @@ export function recoverFeed(store: Store, prior: Feed, restore = false) {
       db.run(
         `UPDATE hc_outbox SET cancel=1,payload=NULL,authority=NULL,reason='restore',
       intentKey=CASE WHEN attempts>0 THEN intentKey END,
-      state=CASE WHEN message IS NOT NULL THEN state WHEN attempts=0 THEN 'stopped' ELSE 'review' END WHERE scope=? AND api=2`,
+      state=CASE WHEN message IS NOT NULL THEN state WHEN attempts=0 OR (state='stopped' AND uncertain=0 AND intentKey IS NULL) THEN 'stopped' ELSE 'review' END WHERE scope=? AND api=2`,
         [prior.scope]
       );
     // A late submit response cannot commit behind the recovery scan.
@@ -193,7 +194,14 @@ async function restoreReceipt(store: Store, client: Client, prior: Feed, job: Jo
       store.db.run("UPDATE hc_outbox SET state='stopped',reason='barrier',intentKey=NULL,uncertain=0 WHERE id=?", [
         job.id,
       ]);
-    else store.db.transaction(() => admit(store, job, found));
+    else {
+      try {
+        store.db.transaction(() => admit(store, job, found));
+      } catch (error) {
+        if (!(error instanceof AppError && error.status === 409)) throw error;
+        quarantine(store, job, 'conflict');
+      }
+    }
     store.db.run('UPDATE hc_feed SET version=version+1 WHERE scope=?', [prior.scope]);
     return 'reconcile';
   });
@@ -202,8 +210,8 @@ export async function readFeed(store: Store, client: Client, prior: Feed) {
   const { scope, through } = prior;
   if (prior.phase !== 'status') return consume(store, prior, await client.events(prior.cursor ?? undefined));
   const missing = store.db.get<Job>(
-    `SELECT * FROM hc_outbox WHERE scope=? AND api=2 AND state='review' AND
-    message IS NULL AND intentKey IS NOT NULL AND reason='restore' AND attempts>0 LIMIT 1`,
+    `SELECT * FROM hc_outbox WHERE scope=? AND api=2 AND message IS NULL AND intentKey IS NOT NULL AND attempts>0
+    AND ((state='review' AND reason='restore') OR (state='pending' AND uncertain=1 AND coalesce(reason,'') NOT LIKE 'reconcile_%')) LIMIT 1`,
     [scope]
   );
   if (missing) return restoreReceipt(store, client, prior, missing);

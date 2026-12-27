@@ -5,7 +5,7 @@ import { release } from './support/release.ts';
 import { fixture, reviewers } from './support/admissions.ts';
 import { arrangement, bucket, load, traffic, vote, gateway } from './release-evaluate-fixture.ts';
 import { Database } from '../src/db/database.ts';
-import { day, minute, migrationsForRelease } from '../src/release/core.ts';
+import { day, minute, migrationsForRelease, origins } from '../src/release/core.ts';
 import { reminderWork } from '../src/release/operations/deadlines.ts';
 import { totpCode } from '../src/lib/crypto.ts';
 import { discover, validateRoutes, type Route, type Profile } from '../src/release/hodeconnect/catalog.ts';
@@ -341,6 +341,17 @@ test('checkout reminders use the actual end of service and stop after a change o
   assert.ok(eligible(store, job));
   const body = JSON.parse(JSON.parse(store.open('hc-body/' + job.id, job.payload)).body);
   assert.ok(body.content.text.includes(utc(deadline).slice(0, 10)));
+  store.db.run(
+    `INSERT INTO account_decision SELECT 'decision',?,1,'migrate','digest','proof',id,'session',0,NULL,NULL FROM principals WHERE portal='admin' LIMIT 1`,
+    [app.user.principal]
+  );
+  store.db.run("INSERT INTO account_link VALUES(?,'management','issuer','subject',1,?,'decision')", [
+    app.user.principal,
+    store.now,
+  ]);
+  assert.equal(eligible(store, job), false);
+  store.db.run('DELETE FROM account_link');
+  assert.ok(eligible(store, job));
   store.db.run("UPDATE account_state SET status='suspended' WHERE principal=?", [app.user.principal]);
   assert.equal(eligible(store, job), false);
 });
@@ -679,6 +690,10 @@ test('retired populated migration is atomic and keeps suppression, never a dispa
       "INSERT INTO hc_outbox(id,scope,purpose,business,recipient,series,created,expires,due,authority,payload,attempts) VALUES(?,?,'accounts',?,'r','s',1,2,1,'sealed','body',?)",
       [String(i), scope, String(i), i]
     );
+  db.run("INSERT INTO hc_event VALUES(?,3,'evt','msg',1,?)", [
+    scope,
+    JSON.stringify({ reference: '1', id: 'msg', expiresAt: new Date(2).toISOString(), state: 'bounced' }),
+  ]);
   const migrate = () =>
     db.raw.exec(
       migrationsForRelease
@@ -705,6 +720,7 @@ test('retired populated migration is atomic and keeps suppression, never a dispa
   const proof = 'a'.repeat(64);
   assert.throws(() => review(db.raw, scope, 4, 1, proof, undefined));
   review(db.raw, scope, 4, 1, proof, '1');
+  assert.ok(db.get('SELECT 1 FROM hc_event WHERE pending IS NULL'));
   db.run('UPDATE hc_feed SET polled=1');
   assert.throws(() => review(db.raw, scope, 4, 1, proof, undefined));
   review(db.raw, scope, 4, 2, proof, undefined);
@@ -742,4 +758,140 @@ test('recovery only uses the remaining independent proof lifetime', async (t) =>
   const job = store.db.get<Job>('SELECT * FROM hc_outbox')!;
   assert.ok(job && eligible(store, job));
   assert.equal(job.expires, store.now + 2 * minute);
+});
+
+test('parallel submits from the same form share one valid challenge but other browsers do not', async (t) => {
+  const { request, store, staff, current } = example(t);
+  const begin = async () => (await request('admin', '/signin')).headers.get('set-cookie')!.split(';')[0]!;
+  const submit = async (cookie: string) =>
+    (await request('admin', '/access', { email: staff[1]!.email }, cookie)).headers
+      .get('set-cookie')!
+      .split(';')[0]!;
+  const seed = await begin();
+  const [a, b] = await Promise.all([submit(seed), submit(seed)]);
+  assert.equal(a, b);
+  assert.notEqual(await submit(await begin()), a);
+  assert.equal(store.db.all('SELECT 1 FROM hc_outbox').length, 1);
+  const job = current();
+  const code = JSON.parse(JSON.parse(store.open('hc-body/' + job.id, job.payload)).body).content.text.match(
+    /\d{6}/u
+  )[0];
+  assert.equal((await request('admin', '/verify', { code }, b)).status, 200);
+});
+test('registration stops if the mailbox later becomes a staff alias', async (t) => {
+  const { request, store, staff } = release(t, true);
+  store.config.hodeConnect = { accounts: config() };
+  await request('management', '/access', { email: 'owner+trial@one.test', plan: 'team' });
+  const job = store.db.get<Job>('SELECT * FROM hc_outbox')!;
+  assert.ok(eligible(store, job));
+  staff.push({ ...staff[1]!, email: 'owner@one.test' });
+  assert.equal(eligible(store, job), false);
+});
+test('portal links start authentication in the message language instead of failing without a session', async (t) => {
+  const { request } = release(t, true);
+  for (const kind of [
+    'application-received',
+    'application-decision',
+    'workspace-ready',
+    'support-reply',
+    'team-invite',
+    'term-correction',
+    'staff-inquiry',
+    'renewal-reminder',
+  ] as const) {
+    const copy = render('tr-TR', { kind, plan: 'Team', renewalDate: '2027-01-01' });
+    const target = new URL(copy.text.match(/https:\/\/\S+$/u)![0]);
+    const portal = kind === 'staff-inquiry' ? 'admin' : 'management';
+    assert.equal(target.origin, origins[portal]);
+    const result = await request(portal, target.pathname + target.search);
+    assert.equal(result.status, 303);
+    assert.match(result.headers.get('location')!, /\/signin\?lang=tr/u);
+  }
+});
+for (const denied of ['events', 'status'] as const)
+  test('revocation still cancels admitted messages when ' + denied + ' access is lost', async (t) => {
+    const { step, api, route, access, current, requests, store, advance } = example(t);
+    await access();
+    await step();
+    await step();
+    const open = api.discovery;
+    api.discovery = async (part) => {
+      if (part === denied) throw new MailError(403, 'forbidden');
+      return open(part);
+    };
+    route.mode = 'drain';
+    const next = worker(store, 'accounts', () => api);
+    if (denied === 'events') store.db.run('UPDATE hc_feed SET polled=NULL');
+    assert.equal(await next(), 'failed');
+    advance(3000);
+    assert.equal(await next(), 'cancelled');
+    assert.equal(current().state, 'cancelled');
+    assert.equal(requests.length, 1);
+    assert.equal(mailHealth(store).hodeconnect_attention, 1);
+  });
+test('an expired cursor looks up an uncertain admission before replay without a second submission', async (t) => {
+  const { access, step, api, store, current, receipt, requests } = example(t);
+  const submit = api.submit;
+  api.submit = async (...args) => {
+    await submit(...args);
+    throw new MailError();
+  };
+  await access();
+  await step();
+  await step();
+  const events = api.events;
+  api.events = async () => {
+    throw new MailError(410, 'cursor_expired');
+  };
+  assert.equal(await step(11000), 'failed');
+  api.events = events;
+  assert.equal(await step(), 'reconcile');
+  assert.equal(current().submission, receipt().id);
+  await step();
+  await step();
+  await step();
+  const f = feed(store, scope);
+  assert.equal(f.phase, 'held');
+  review(store.db.raw, scope, f.generation, f.version, 'a'.repeat(64), undefined);
+  assert.equal(requests.length, 1);
+});
+test('restore keeps definitive rejections stopped without an impossible receipt lookup', async (t) => {
+  const { access, step, api, store, current } = example(t);
+  api.submit = async () => {
+    throw new MailError(422, 'invalid_message');
+  };
+  await access();
+  await step();
+  await step();
+  assert.equal(current().state, 'stopped');
+  recoverFeed(store, feed(store, scope), true);
+  assert.equal(current().state, 'stopped');
+  await step();
+  await step();
+  const f = feed(store, scope);
+  review(store.db.raw, scope, f.generation, f.version, 'b'.repeat(64), undefined);
+});
+test('prior complaints matched after restore preserve suppression without restoring an old revision floor', async (t) => {
+  const { access, step, api, store, current, response, events } = example(t);
+  api.submit = async () => {
+    throw new MailError();
+  };
+  await access();
+  await step();
+  await step();
+  consume(store, feed(store, scope), events(response('complained', 9)));
+  recoverFeed(store, feed(store, scope), true);
+  assert.equal(await step(), 'reconcile');
+  assert.equal(current().revision, 1);
+  assert.ok(store.db.get("SELECT 1 FROM hc_stop WHERE reason='complained'"));
+  assert.equal(store.db.get('SELECT 1 FROM hc_event WHERE pending IS NOT NULL'), undefined);
+  await step();
+  await step();
+  events(response('complained', 3));
+  await step();
+  events();
+  await step();
+  assert.equal(current().revision, 3);
+  const f = feed(store, scope);
+  review(store.db.raw, scope, f.generation, f.version, 'd'.repeat(64), undefined);
 });

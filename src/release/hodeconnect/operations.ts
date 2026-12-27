@@ -38,16 +38,7 @@ function send(
     store.db.get<{ email: string }>("SELECT email FROM principals WHERE id=? AND portal='management'", [a.actor])
       ?.email;
   if (!to || !operationAllowed(store, a, (recipient) => recipient === to, to)) return;
-  enqueue(
-    store,
-    to,
-    locale(lang),
-    a.subject,
-    a.ref,
-    a,
-    { kind: a.event, legacy: a.legacy, plan: a.plan },
-    expires
-  );
+  enqueue(store, to, locale(lang), a.subject, a.ref, a, { kind: a.event, plan: a.plan }, expires);
 }
 
 export function inquiry(store: Store, id: string, to: string) {

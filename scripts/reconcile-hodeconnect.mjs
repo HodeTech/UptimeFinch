@@ -28,6 +28,35 @@ export function review(db, scope, generation, version, evidence, priorJob) {
           )
           .run(priorJob, scope).changes === 1
       );
+      const retired = db
+        .prepare('SELECT recipient,expires,message FROM hc_outbox WHERE scope=? AND id=?')
+        .get(scope, priorJob);
+      // Only matching retired events can be closed with the retired job. Keep prior suppression effects.
+      for (const event of db
+        .prepare(
+          'SELECT event,generation,message,pending FROM hc_event WHERE scope=? AND generation<? AND pending IS NOT NULL'
+        )
+        .all(scope, generation)) {
+        const m = JSON.parse(event.pending);
+        if (m.reference !== priorJob) continue;
+        requireReview(
+          m.id === event.message &&
+            (!retired.message || retired.message === m.id) &&
+            Date.parse(m.expiresAt) === retired.expires
+        );
+        if (['bounced', 'complained', 'suppressed'].includes(m.state))
+          db.prepare('INSERT OR IGNORE INTO hc_stop VALUES(?,?,?,?)').run(
+            scope,
+            retired.recipient,
+            m.state,
+            Date.now()
+          );
+        db.prepare('UPDATE hc_event SET pending=NULL WHERE scope=? AND generation=? AND event=?').run(
+          scope,
+          event.generation,
+          event.event
+        );
+      }
     } else {
       requireReview(f.polled !== null && !f.backlog && !f.fault && !f.controlFault);
       requireReview(

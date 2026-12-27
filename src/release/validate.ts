@@ -297,33 +297,59 @@ try {
       check(key.hash('address/' + String(row.page), address.toLowerCase()) === row.lookup);
     }
   if (revision >= 21) {
-    check(!db.prepare(`SELECT 1 FROM hc_outbox WHERE (state='pending')<>(payload IS NOT NULL)
+    check(
+      !db
+        .prepare(
+          `SELECT 1 FROM hc_outbox WHERE (state='pending')<>(payload IS NOT NULL)
       OR (message IS NOT NULL AND payload IS NOT NULL) OR (lookup AND attempts=0)
-      OR (uncertain AND firstTry IS NULL) OR expires<=created OR purpose NOT IN ('accounts','alerts','billing','operations')`).get());
+      OR (uncertain AND firstTry IS NULL) OR expires<=created OR purpose NOT IN ('accounts','alerts','billing','operations')`
+        )
+        .get()
+    );
     for (const row of db.prepare('SELECT * FROM hc_outbox WHERE authority IS NOT NULL OR payload IS NOT NULL').iterate()) {
       const auth = JSON.parse(key.open('hc-auth/' + row.id, String(row.authority)));
       check(auth.kind === row.purpose);
       if (row.payload) {
         const sealed = JSON.parse(key.open('hc-body/' + row.id, String(row.payload)));
         const data = JSON.parse(sealed.body);
-        check(data.sender.profile===row.purpose && data.reference===row.id && Date.parse(data.expiresAt)===row.expires &&
-          /^[\w-]{32}$/u.test(sealed.key));
-        if(revision===21) {
-          const {organization,project,application,environment}=data.sender;
-          check([organization,project,application,environment].join('/')===row.scope &&
-            key.hash('hc-recipient',data.to.address)===row.recipient);
-        }else check(row.api===2 && data.to.length===1 && data.content.locale===row.locale &&
-          key.hash('hc-recipient',data.to[0].address)===row.recipient && key.hash('hc-key',sealed.key)===row.keyHash);
+        check(
+          data.sender.profile === row.purpose &&
+            data.reference === row.id &&
+            Date.parse(data.expiresAt) === row.expires &&
+            /^[\w-]{32}$/u.test(sealed.key)
+        );
+        if (revision === 21) {
+          const { organization, project, application, environment } = data.sender;
+          check(
+            [organization, project, application, environment].join('/') === row.scope &&
+              key.hash('hc-recipient', data.to.address) === row.recipient
+          );
+        } else
+          check(
+            row.api === 2 &&
+              data.to.length === 1 &&
+              data.content.locale === row.locale &&
+              key.hash('hc-recipient', data.to[0].address) === row.recipient &&
+              key.hash('hc-key', sealed.key) === row.keyHash
+          );
       }
     }
   }
-  if(revision>=22) {
-    check(!db.prepare(`SELECT 1 FROM hc_outbox WHERE (api=1 AND (state NOT IN('stopped','review') OR payload IS NOT NULL)) OR
-      (api=2 AND (keyHash IS NULL OR policyRevision IS NULL OR edition IS NULL OR locale NOT IN('en-US','tr-TR')
-      OR (submission IS NULL)<>(message IS NULL) OR (message IS NOT NULL AND (recipientRole IS NOT 'to'
-      OR recipientIndex IS NOT 0 OR initial IS NULL OR admitted IS NULL OR selection IS NULL))))`).get());
-    for(const row of db.prepare('SELECT id,keyHash,intentKey FROM hc_outbox WHERE intentKey IS NOT NULL').iterate())
-      check(key.hash('hc-key',key.open('hc-key/'+row.id,String(row.intentKey)))===row.keyHash);
+  if (revision >= 22) {
+    check(
+      !db
+        .prepare(
+          `SELECT 1 FROM hc_outbox WHERE (api=1 AND (state NOT IN('stopped','review') OR payload IS NOT NULL OR authority IS NOT NULL)) OR
+      (api=2 AND (keyHash IS NULL OR policyRevision IS NULL OR edition IS NULL OR locale IS NULL OR locale NOT IN('en-US','tr-TR')
+      OR (state='pending' AND intentKey IS NULL) OR (submission IS NULL)<>(message IS NULL) OR (message IS NOT NULL AND (recipientRole IS NOT 'to'
+      OR recipientIndex IS NOT 0 OR initial IS NULL OR admitted IS NULL OR selection IS NULL))))`
+        )
+        .get()
+    );
+    for (const row of db
+      .prepare('SELECT id,keyHash,intentKey FROM hc_outbox WHERE intentKey IS NOT NULL')
+      .iterate())
+      check(key.hash('hc-key', key.open('hc-key/' + row.id, String(row.intentKey))) === row.keyHash);
   }
   check(!db.prepare('SELECT count(*) FROM events HAVING count(*)<>max(seq)-min(seq)+1').get());
   for (const [scope, sql] of [

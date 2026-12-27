@@ -323,9 +323,9 @@ function planConflict(c: Context, store: Store, owner: string, s: Setup, domain:
   return '';
 }
 function notify(store: Store, r: PageRecord) {
-  if(store.config.hodeConnect?.operations) {
-    const lang=JSON.parse(r.settings).primary==='tr'?'tr':'en';
-    pageDecision(store,r.id,r.version,r.owner,lang);
+  if (store.config.hodeConnect?.operations) {
+    const lang = JSON.parse(r.settings).primary === 'tr' ? 'tr' : 'en';
+    pageDecision(store, r.id, r.version, r.owner, lang);
     return;
   }
   const person = store.db.get<{ email: string }>('SELECT email FROM principals WHERE id=?', [r.owner])!;

@@ -94,7 +94,8 @@ export async function deliver(store: Store, send: Delivery, preferAccess = true)
       [state, store.now + delay, state, job.id, job.attempts, store.now, store.now]
     );
     if (!done.changes) return 'stale';
-    if (state === 'canceled' && job.kind === 'contact' && ticket && !store.config.hodeConnect?.operations) notifyStaff(store, job.reference);
+    if (state === 'canceled' && job.kind === 'contact' && ticket && !store.config.hodeConnect?.operations)
+      notifyStaff(store, job.reference);
     return state;
   });
 }

@@ -9,17 +9,7 @@ export type Variables =
   | { kind: CodeKind; code: string }
   | { kind: 'monitor-change'; monitor: string; state: 'degraded' | 'down' | 'recovered'; incidentId: string }
   | { kind: 'renewal-reminder'; plan: string; renewalDate: string }
-  | { kind: Operation; legacy?: boolean; plan?: string };
-const targets: Record<Operation, string> = {
-  'staff-inquiry': '/inbox',
-  'owner-invite': '/signup',
-  'team-invite': '/team?view=mine',
-  'application-received': '/applications',
-  'application-decision': '/applications',
-  'workspace-ready': '/applications',
-  'support-reply': '/support',
-  'term-correction': '/portfolio',
-};
+  | { kind: Operation; plan?: string };
 const states = {
   'tr-TR': { degraded: 'performans düştü', down: 'kesinti var', recovered: 'hizmet düzeldi' },
   'en-US': { degraded: 'degraded', down: 'down', recovered: 'recovered' },
@@ -57,16 +47,8 @@ export function render(lang: Locale, v: Variables) {
     return value;
   });
   const tr = lang === 'tr-TR';
-  const destination =
-    'code' in v
-      ? undefined
-      : v.kind === 'monitor-change'
-        ? '/'
-        : v.kind === 'renewal-reminder'
-          ? '/billing'
-          : v.legacy
-            ? '/'
-            : targets[v.kind];
+  // The portal root starts sign-in for readers opening a link outside a session.
+  const destination = 'code' in v ? undefined : v.kind === 'owner-invite' ? '/signup' : '/';
   const origin = v.kind === 'staff-inquiry' || v.kind === 'monitor-change' ? origins.admin : origins.management;
   const path = destination ? new URL(destination, origin) : undefined;
   if (v.kind === 'owner-invite' && v.plan) {

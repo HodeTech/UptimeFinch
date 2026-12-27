@@ -1,6 +1,6 @@
 import { randomToken } from '../../lib/crypto.ts';
 import { PLANS } from '../../domain/plans.ts';
-import { check, day, email, minute, type Store } from '../core.ts';
+import { check, day, email, mailbox, minute, type Store } from '../core.ts';
 import { activeStaff, operationAllowed, type OperationAuthority } from './operations.ts';
 import { render, type Variables, type CodeKind } from './content.ts';
 import { canRecover } from '../accounts/recovery.ts';
@@ -13,7 +13,7 @@ import {
   hasFreshRecovery,
   freshnessEvidenceAt,
 } from '../../domain/m1/expiry.ts';
-import { localAllowed } from '../accounts/sessions.ts';
+import { accountActive, localAllowed } from '../accounts/sessions.ts';
 import { contracts, locale, type Locale, type Profile } from './catalog.ts';
 import type { Term } from '../operations/deadlines.ts';
 
@@ -264,6 +264,8 @@ export function eligible(store: Store, job: Job) {
       [a.digest, a.portal, now, a.codeKind === 'sign-in-code' ? 6 : 8]
     );
     if (!c || !matches(c.email)) return false;
+    if (a.portal === 'management' && store.config.staff.some((s) => mailbox(s.email) === mailbox(c.email)))
+      return false;
     const staff = store.person(c.email);
     if (a.portal === 'admin' && (!staff || store.credential(staff) !== a.credential)) return false;
     if (a.codeKind === 'recover-access')
@@ -292,7 +294,7 @@ export function eligible(store: Store, job: Job) {
    AND NOT EXISTS(SELECT 1 FROM grants g JOIN promotions b ON b.id=g.promotion WHERE g.domain=p.domain AND b.kind='days')`,
       [a.domain, a.owner, a.version, a.plan, a.end, now]
     );
-    return !!user && matches(user.email);
+    return !!user && accountActive(store, a.owner) && matches(user.email);
   }
   const item = db.get<{
     domain: string;
