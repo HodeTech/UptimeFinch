@@ -1,6 +1,6 @@
 # ADR-25 · Audit history and recovery trust
 
-**Proposed · 27 December 2026 UTC.** Implemented for local qualification on development. The release owner and independent recovery custodian must approve the [operational handoff](../runbooks/cx33-production.md#signed-inventory) before hosted adoption. [Validation record](../evidence/security-maintenance.md#second-rehearsal).
+**Proposed · 27 December 2026 UTC.** The implementation [merged in PR 9](../evidence/pr-9-remediation.md#merge-and-verification) for local qualification. The release owner and independent recovery custodian must approve the [operational handoff](../runbooks/cx33-production.md#signed-inventory) before hosted adoption. [Validation record](../evidence/security-maintenance.md#second-rehearsal).
 
 ## Decision
 

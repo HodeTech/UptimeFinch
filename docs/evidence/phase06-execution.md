@@ -2,7 +2,9 @@
 
 **25 December 2026 UTC · 26 December in Istanbul.** [Current work](../roadmap/current.md) · [Phase scope](../roadmap/phase06-continuity-and-production-acceptance.md) · [Prior preparation](phase06-preparation.md)
 
-**Recommendation for the release owner · Hold.** The local candidate is `b82c6da8ee3656e11104cf4fe15a8c6d58127623` on `development`, starting at `7428b93` after the [PR 8 merge](pr-8-remediation.md#merge-and-verification). No external outcomes accepted. Keep the existing installation, customer access policy, publishing authority and account mail settings unchanged. No production data, new infrastructure, bank operation, live probe or delivery was used. [ADR-20](../decisions/20-shared-cx33-preparation.md), [ADR-22](../decisions/22-application-transfers.md) and the [hosted mail restriction](../reviews/owner.md#hodeconnect-integration) still apply.
+**28 December 2026, Istanbul · [PR 9 merged](pr-9-remediation.md#merge-and-verification).** The follow-up is on Master at `9b3ad52`. Both acceptance commands ran again on that revision with no external receipts. They returned 2 and held all six stages. The task counts [below](#external-evidence-and-next-actions) still apply. Start with a new verified baseline. The following engineering results retain their original revision and date.
+
+**Recommendation for the release owner · Hold.** The initial local candidate was `b82c6da8ee3656e11104cf4fe15a8c6d58127623` on `development`, starting at `7428b93` after the [PR 8 merge](pr-8-remediation.md#merge-and-verification). No external outcomes accepted. Keep the existing installation, customer access policy, publishing authority and account mail settings unchanged. No production data, new infrastructure, bank operation, live probe or delivery was used. [ADR-20](../decisions/20-shared-cx33-preparation.md), [ADR-22](../decisions/22-application-transfers.md) and the [hosted mail restriction](../reviews/owner.md#hodeconnect-integration) still apply.
 
 ## Changes and independent review
 

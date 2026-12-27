@@ -8,7 +8,7 @@
 
 **Application checkout.** [ADR-22](decisions/22-application-transfers.md) · [Contract](reference/contracts.md#application-checkout-v1) · [Workforce review](reviews/portal-experience.md#application-checkout-and-workforce-menus) · [Recovery](runbooks/cx33-production.md#application-checkout-rehearsal)
 
-**Master `abb25c7` · 25 December 2026.** [PR 8 merge and validation](evidence/pr-8-remediation.md#merge-and-verification) · [Portal experience](reviews/portal-experience.md)
+**Master `9b3ad52` · 28 December 2026, Istanbul.** [PR 9 merge and verification](evidence/pr-9-remediation.md#merge-and-verification) · [HodeConnect pairing](evidence/hodeconnect-m4f.md#reviewed-product-contract) · [Security and recovery](evidence/security-maintenance.md#second-rehearsal) · [PR 8](evidence/pr-8-remediation.md#merge-and-verification) · [Portal experience](reviews/portal-experience.md)
 
 **Service monitoring.** [Readiness and traffic collection](runbooks/service-monitoring.md) · [ADR-21](decisions/21-service-monitoring.md) · [Local verification and limits](evidence/service-monitoring.md)
 
