@@ -22,7 +22,7 @@ def validate(db):
 def validate_release(stage):
     # Only the trusted release installed separately can run.
     subprocess.run(["/opt/uptimefinch/node", "/opt/uptimefinch/current/validate.mjs"],
-                   env={"CREDENTIALS_DIRECTORY": str(Path("host").resolve()), "UF_DISPOSABLE": os.getenv("UF_DISPOSABLE","")},
+                   env={"CREDENTIALS_DIRECTORY": str(Path("host").resolve())},
                    cwd=stage, check=True, timeout=300)
 
 
@@ -102,6 +102,18 @@ def quarantine(db):
                    "lookupRetry=0,lookupFailures=0,lookupFault=NULL")
     db.execute("DELETE FROM sessions")
     db.execute("DELETE FROM challenges")
+    # Rebuild page memberships from accepted team grants (operations), or clear
+    # the invitation-pilot ACL so no injected membership survives recovery.
+    db.execute("DELETE FROM members")
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='team_grant'").fetchone():
+        db.execute("""INSERT INTO members(page,principal,role)
+          SELECT p.id,g.principal,
+           CASE max(CASE g.role WHEN 'viewer' THEN 1 WHEN 'responder' THEN 2 ELSE 3 END)
+           WHEN 1 THEN 'viewer' WHEN 2 THEN 'responder' ELSE 'editor' END
+          FROM pages p JOIN team_grant g ON g.domain=p.domain AND g.page IN ('',p.id)
+          JOIN platforms pl ON pl.domain=p.domain AND pl.owner<>g.principal
+          WHERE p.state='active' AND g.role IN ('viewer','responder','publisher','backup')
+          GROUP BY p.id,g.principal""")
     db.execute("DELETE FROM approvals WHERE page IN (SELECT id FROM pages WHERE state!='active')")
     db.execute("UPDATE letters SET state='held' WHERE state='queued'")
     db.execute("UPDATE letters SET payload=NULL")
@@ -162,9 +174,18 @@ def approve(db, digest):
     for since, tables in checks.items():
         if version >= since and any(db.execute("SELECT 1 FROM " + table + " LIMIT 1").fetchone() for table in tables):
             raise ValueError("Restored authority still active")
+    if db.execute("""SELECT 1 FROM members m JOIN pages p ON p.id=m.page JOIN principals u ON u.id=m.principal
+        WHERE m.role NOT IN ('editor','viewer','responder') OR u.portal<>'management' OR m.principal=p.owner
+        LIMIT 1""").fetchone():
+        raise ValueError("Invalid page membership")
     db.execute("DROP TABLE recovery_hold")
     db.execute("INSERT INTO events(actor,action,entity,at) VALUES('operator','restore-approved',?,unixepoch()*1000)",
                (digest,))
+    # Recheck after the insert so a hidden trigger cannot restore live sessions.
+    for table in ("sessions", "challenges", "account_session", "account_challenge"):
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+            if db.execute("SELECT 1 FROM " + table + " LIMIT 1").fetchone():
+                raise ValueError("Restored authority still active")
 
 
 def main():

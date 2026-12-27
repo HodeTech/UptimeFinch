@@ -1,3 +1,4 @@
+import { maintenanceRead } from './web/portal-assets.ts';
 import { existsSync } from 'node:fs';
 import { servePlacement } from './services/placement.ts';
 import path from 'node:path';
@@ -46,7 +47,7 @@ jobs?.unref();
 const server = serve({
   port: config.port, hostname: config.bindHost,
   fetch: (request, environment) => {
-    if (installing() && !(request.method === 'GET' && new URL(request.url).pathname === '/staff/login')) {
+    if (installing() && !maintenanceRead(request, staffHost)) {
       return new Response(null, { status: 503, headers: { 'Retry-After': '60', 'Cache-Control': 'no-store' } });
     }
     const host = (request.headers.get('host') ?? new URL(request.url).host).toLowerCase();

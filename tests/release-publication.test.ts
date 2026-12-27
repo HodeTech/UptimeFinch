@@ -9,7 +9,7 @@ import { Store, migrationsForRelease, day } from '../src/release/core.ts';
 import { Database } from '../src/db/database.ts';
 import { publishOne } from '../src/release/publication.ts';
 import { execFileSync } from 'node:child_process';
-import { reader } from '../src/release/public.ts';
+import { reader } from './support/reader.ts';
 import { identity, auditLegacy, services } from '../src/release/identity.ts';
 
 const settings = {

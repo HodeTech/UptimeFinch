@@ -157,6 +157,4 @@ if generated != (host / approved_name).read_bytes():
 if sys.argv[1] == "capture":
     # Catch mispaired keys or a concurrent incompatible rollout before advancing backup freshness.
     env = {"CREDENTIALS_DIRECTORY": str(host.resolve())}
-    if os.environ.get("UF_DISPOSABLE") == "1":
-        env["UF_DISPOSABLE"] = "1"
     subprocess.run(["/opt/uptimefinch/node", release / "validate.mjs"], env=env, check=True, timeout=300)

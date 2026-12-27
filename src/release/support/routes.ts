@@ -17,6 +17,7 @@ export function supportRoutes(management: Hono, admin: Hono, store: Store) {
       return c.html(page(c, portal, t(c)('Support cases', 'Destek talepleri'), content, user));
     });
     app.post('/support', async (c) => {
+      account(c, store, portal);
       const fields = await body(c, 40000),
         user = account(c, store, portal, fields);
       try {

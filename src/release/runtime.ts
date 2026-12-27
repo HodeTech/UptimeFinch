@@ -1,3 +1,4 @@
+import { privateFile } from '../lib/private-file.ts';
 import { connect, createServer } from 'node:net';
 import { readFileSync, readdirSync, chmodSync, rmSync, lstatSync, realpathSync } from 'node:fs';
 import { once } from 'node:events';
@@ -34,7 +35,9 @@ export const revision = readFileSync(new URL('./REVISION', import.meta.url), 'ut
 if (!/^[\da-f]{40}$/u.test(revision)) throw new Error('Invalid revision');
 export const metrics = new Telemetry(revision);
 export function config(file: string) {
-  return parseStrictJson(readFileSync(configDir + '/' + file, 'utf8'), 131072, 10);
+  const path = configDir + '/' + file;
+  const data = file === 'production.json' ? privateFile(path, 131072) : readFileSync(path);
+  return parseStrictJson(new TextDecoder('utf-8', { fatal: true }).decode(data), 131072, 10);
 }
 export const hosts = config('hosts.json') as string[];
 if (

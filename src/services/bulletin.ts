@@ -70,7 +70,7 @@ export class BulletinReader {
     }), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
       'X-UptimeFinch-Bulletin': hostname,
       ...(copy.withdrawn ? { 'X-UptimeFinch-Withdrawn': 'true' } : { 'X-UptimeFinch-Main': new URL(main).hostname }),
-      'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'" } });
+      'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" } });
   }
 }
 

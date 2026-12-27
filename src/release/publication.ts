@@ -156,7 +156,9 @@ function pageRole(store: Store, r: PageRecord, user?: Actor) {
     return;
   }
   if (user.id === r.owner) return 'owner';
-  return store.db.get<{ role: string }>('SELECT role FROM members WHERE page=? AND principal=?', [r.id, user.id])?.role;
+  const role = store.db.get<{ role: string }>('SELECT role FROM members WHERE page=? AND principal=?', [r.id, user.id])
+    ?.role;
+  return role === 'editor' || role === 'viewer' || role === 'responder' ? role : undefined;
 }
 export function getPage(store: Store, id: string, user?: Actor, version?: string) {
   const r = store.db.get<PageRecord>('SELECT * FROM pages WHERE id=?', [id]);

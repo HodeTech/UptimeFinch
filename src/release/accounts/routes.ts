@@ -26,7 +26,7 @@ import { sso } from './sso.ts';
 import { issuerRoutes } from './issuer.ts';
 import { passkeyRoutes } from './passkeys.ts';
 import { backupCode, custody, individual } from './recovery.ts';
-import { freshActor, invalidate, issue, linked, locked, principal, sessionState } from './sessions.ts';
+import { endSessions, freshActor, issue, linked, locked, principal, sessionState } from './sessions.ts';
 
 export function accountRoutes(management: Hono, admin: Hono, store: Store) {
   sso(management, store);
@@ -79,7 +79,7 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
             c,
             '/account/custody',
             input('target', tr('Verified account reference', 'Doğrulanmış hesap referansı')) +
-              input('evidence', tr('Evidence digest (SHA-256)', 'Kanıt özeti (SHA-256)'), '', 'maxlength="64"') +
+              input('evidence', tr('Evidence digest (SHA-256)', 'Kanıt özeti (SHA-256)'), '', 'maxlength="64" required') +
               input(
                 'subject',
                 tr('Issuer subject for migration only', 'Yalnızca geçiş için sağlayıcı kimliği'),
@@ -165,7 +165,7 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
               confirmAction(c, tr('Terminate all sessions', 'Tüm oturumları kapat'), 'terminate', true),
               actor
             ) +
-            '</section><section class="work-panel"><h2>' +
+            '</section>' + (migrated ? '' : '<section class="work-panel"><h2>' +
             tr('Passkeys', 'Geçiş anahtarları') +
             '</h2><p>' +
             tr(
@@ -206,13 +206,14 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
                   actor
                 )
               : '') +
-            '</section>' +
+            '</section>') +
             custodians,
           actor
         )
       );
     });
     app.post('/account', async (c) => {
+      account(c, store, realm);
       const f = await body(c, 4096);
       const actor = account(c, store, realm, f);
       const action = field(f, 'action');
@@ -220,7 +221,7 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
       store.limit('account-action', actor.id, 15);
       const response = store.db.transaction(() => {
         if (action === 'terminate') {
-          invalidate(store, actor.id, 'active');
+          endSessions(store, actor.id);
           store.event(actor.id, 'account_terminate', actor.id);
           return () => {
             setCookie(c, cookie, '', { ...locked, maxAge: 0 });
@@ -279,6 +280,7 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
     });
   }
   admin.post('/account/custody', async (c) => {
+    account(c, store, 'admin');
     const f = await body(c, 2048);
     const actor = account(c, store, 'admin', f);
     store.limit('custody', actor.id, 20);

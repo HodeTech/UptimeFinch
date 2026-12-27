@@ -11,7 +11,7 @@ import { decryptText, encryptText, sha256Hex } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
 import { AuditService } from './audit.ts';
 import { retainConsent } from './consent.ts';
-import { closeMaskedMaintenance } from './editorial.ts';
+import { closeMaskedReports } from './editorial.ts';
 import { SnapshotFiles } from './snapshots.ts';
 import { Suppression } from './suppression.ts';
 import { cleanNotices, LocalMailSink } from './mail.ts';
@@ -72,7 +72,7 @@ function identifier(key: string): string {
 }
 
 function tableNames(db: Database): string[] {
-  return db.all<{ name: string }>("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name <> 'schema_migrations' ORDER BY name")
+  return db.all<{ name: string }>("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*' AND name <> 'schema_migrations' ORDER BY name")
     .map((row) => row.name);
 }
 
@@ -339,7 +339,7 @@ export class Archives {
             db.run('UPDATE updates SET masked_at=COALESCE(masked_at,created_at) WHERE id=?', [entry.id]);
           }
         }
-        closeMaskedMaintenance(db, scope.pageId, formatUtc(Math.floor(now / 1000) * 1000));
+        closeMaskedReports(db, scope.pageId, formatUtc(Math.floor(now / 1000) * 1000));
         const gate = db.get<{ numeric_approval_version: number }>(`UPDATE pages SET numeric_public_approved=0,
           numeric_approval_version=numeric_approval_version+1 WHERE id=? RETURNING numeric_approval_version`, [scope.pageId]);
         if (!gate) throw new AppError(409, 'conflict', 'restored page unavailable');

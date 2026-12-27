@@ -14,7 +14,7 @@ import { arrangement, bucket, load, traffic, vote, gateway } from './release-eva
 import { Database } from '../src/db/database.ts';
 import { day, minute, migrationsForRelease, origins } from '../src/release/core.ts';
 import { reminderWork } from '../src/release/operations/deadlines.ts';
-import { totpCode } from '../src/lib/crypto.ts';
+import { randomToken, totpCode } from '../src/lib/crypto.ts';
 import { mailRoute as config } from './support/hodeconnect.ts';
 import { discover, validateRoutes } from '../src/release/hodeconnect/catalog.ts';
 import { MailError, utc, type Client, type Message, type Page } from '../src/release/hodeconnect/client.ts';
@@ -131,6 +131,9 @@ test('HodeConnect exact scope, private target, distinct roles, strict direct con
   discover(route, 'accounts', 'messages.write', cap);
   for (const invalid of [
     { senders: [] },
+    ...['other@bad-.example', 'other@' + 's'.repeat(64) + '.test'].map((address) => ({
+      senders: [...cap.senders, { ...cap.senders[0]!, profile: 'other', address }],
+    })),
     { policyRevision: 2 },
     { content: ['template'] },
     { apiVersion: 1 },
@@ -1088,7 +1091,7 @@ test('secret mismatch stops store reopening before any new recipients are proces
   const dir = mkdtempSync(join(tmpdir(), 'uf-key-'));
   const file = join(dir, 'store.sqlite');
   const { store } = release(t, false, file);
-  assert.throws(() => new Store(file, { ...store.config, secret: 'x'.repeat(43) }));
+  assert.throws(() => new Store(file, { ...store.config, secret: randomToken() }));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
 });
 test('an aged 404 requires signed individual disposition before restart, with independent suppression merge', async (t) => {
@@ -1814,4 +1817,27 @@ test('a completed cancellation barrier retires the transient lookup alarm', asyn
   advance(3000);
   await run.work();
   assert.equal(mailHealth(store).hc_accounts_held, 0);
+});
+
+test('post-dispatch status remains read-only after withdrawal and stops polling at retention', async (t) => {
+  const { store, step, api, response, events, access, current, advance, run, requests } = example(t);
+  await access();
+  await step();
+  await step();
+  consume(store, feed(store, scope), events(response('submitted', 2)));
+  store.db.run('UPDATE hc_outbox SET cancel=1,cancelCheck=2');
+  let reads = 0;
+  api.status = async () => response('delayed', 3 + reads++);
+  assert.equal(await run.cancel(), 'idle');
+  assert.equal(await run.status(), 'delayed');
+  assert.equal(current().cancelCheck, 2);
+  assert.equal(await run.status(), 'idle');
+  advance(5 * minute);
+  assert.equal(await run.status(), 'delayed');
+  advance(32 * day);
+  assert.equal(await run.status(), 'idle');
+  assert.equal(reads, 2);
+  assert.equal(requests.length, 1);
+  assert.equal(await run.cancel(), 'idle');
+  assert.equal(current().state, 'delayed');
 });

@@ -324,6 +324,7 @@ export function openingRoutes(management: Hono, store: Store) {
     );
   });
   management.post('/opening', async (c) => {
+    account(c, store, 'management');
     const f = await body(c);
     const user = account(c, store, 'management', f);
     store.limit('opening', user.id, 20);

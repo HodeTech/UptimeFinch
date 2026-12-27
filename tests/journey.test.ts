@@ -67,6 +67,9 @@ test('J02 QR, recovery, rotated sessions and single-use factors', async (t) => {
   const recovered = auth.prove(login, codes[0]!, 'a', true);
   assert.throws(() => auth.session(token));
   const fresh = auth.session(recovered.token);
+  const resumed = auth.session((await auth.enter(email, pw, 'a'))!);
+  assert.equal(resumed.stage, 'email');
+  assert.throws(() => auth.setup(resumed), { status: 403 });
   advance(minute);
   auth.prove(fresh, totpCode(auth.setup(fresh), clock()), 'a');
   const again = auth.session((await auth.enter(email, pw, 'a'))!);
@@ -173,7 +176,11 @@ test('J02 interrupted setup supersedes the old key and isolates held account not
   const initial = (await auth.enter(email, pw, 'a', profile(email)))!;
   const first = auth.session(auth.prove(auth.session(initial), mail.get(email)!, 'a').token);
   const code = totpCode(auth.setup(first), clock());
-  const next = auth.session((await auth.enter(email, pw, 'a'))!);
+  const restart = auth.session((await auth.enter(email, pw, 'a'))!);
+  assert.equal(restart.stage, 'email');
+  assert.throws(() => auth.setup(restart));
+  auth.send(restart);
+  const next = auth.session(auth.prove(restart, mail.get(email)!, 'a').token);
   assert.throws(() => auth.setup(first));
   assert.throws(() => auth.prove(first, code, 'a'));
   auth.prove(next, totpCode(auth.setup(next), clock()), 'a');

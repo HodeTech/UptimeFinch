@@ -497,6 +497,7 @@ export function caseRoutes(admin: Hono, store: Store) {
     return c.html(page(c, 'admin', t(c)('Investigations', 'İncelemeler'), content, user));
   });
   admin.post('/cases', async (c) => {
+    account(c, store, 'admin');
     const f = await body(c);
     const id = Number(field(f, 'id'));
     const user = account(c, store, 'admin', f);

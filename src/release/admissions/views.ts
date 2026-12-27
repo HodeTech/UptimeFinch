@@ -1,5 +1,6 @@
+import { transferWindow } from './reservations.ts';
 import { order } from './payment.ts';
-import { checkoutPage, paymentStatus, transfers } from './payment-view.ts';
+import { checkoutPage, paymentStatus, transfers, withdrawForm } from './payment-view.ts';
 import { describePreference } from '../monitoring/request-fields.ts';
 import { staffDomain } from '../accounts/enterprise.ts';
 import type { Context } from 'hono';
@@ -53,7 +54,14 @@ function wrap(c: Context, user: Actor, title: string, content: string, editing =
     translate
   );
 }
+function closedReason(c: Context, reason: string) {
+  const tr = t(c);
+  if (reason === 'expired') return tr('The seven-day approval period ended.', 'Yedi günlük onay süresi doldu.');
+  if (reason === 'withdrawn') return tr('You withdrew this application.', 'Başvuruyu geri çektiniz.');
+  return tr('Payment was not received.', 'Ödeme alınmadı.');
+}
 function state(c: Context, a: Pick<Application, 'state'> & { unpaid?: number }) {
+  if (a.unpaid && a.state === 'declined') return t(c)('Order closed', 'Sipariş kapandı');
   if (a.unpaid && a.state === 'submitted') return t(c)('Awaiting transfer approval', 'Havale onayı bekleniyor');
   const tr = t(c);
   return {
@@ -430,6 +438,9 @@ export function customer(
     d: Candidate = JSON.parse(a.candidate);
   const purchase = order(store, id);
   const unpaid = !!purchase?.total && !purchase.confirmed;
+  if (unpaid && a.state !== 'declined' && store.now >= purchase.created + transferWindow)
+    return wrap(c, user, tr('Transfer deadline passed', 'Havale onayı süresi doldu'),
+      paymentStatus(c, store, purchase, true) + link(c, path, tr('Back to applications', 'Başvurulara dön')));
   let actions = '';
   if (a.state === 'draft') {
     if (!purchase && !Object.keys(choices(store)).length) {
@@ -459,6 +470,7 @@ export function customer(
         progress(c, 1) +
           error +
           multipart(c, user, a, editor(c, store, a, download, fields, invalid, reviewed)) +
+          (unpaid ? withdrawForm(c, user, a) : '') +
           '<p class="apply-foot">' +
           tr(
             'Private preview. No live checks or email. Do not enter credentials or personal data.',
@@ -487,11 +499,11 @@ export function customer(
       '</summary>' +
       preview(c, d) +
       '</details>' +
-      form(c, path, revision(a) + button(tr('Edit application', 'Başvuruyu düzenle'), 'edit'), user);
+      form(c, path, revision(a) + button(tr('Edit application', 'Başvuruyu düzenle'), 'edit'), user) + (unpaid ? withdrawForm(c, user, a) : '');
   if (a.state === 'declined')
     actions =
       '<p>' +
-      esc(a.reason) +
+      (unpaid ? closedReason(c, a.reason) : esc(a.reason)) +
       ' · ' +
       tr('Contact support with your reference.', 'Başvuru numaranızla destek alın.') +
       '</p>';

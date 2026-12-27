@@ -1,3 +1,4 @@
+import { closeTransfer, expireTransfers } from './reservations.ts';
 import { confirmTransfer, discount, order, placeOrder, scopeMatches, transferOrder } from './payment.ts';
 import { transferPage } from './payment-view.ts';
 import { basisStamp } from './editor.ts';
@@ -33,7 +34,7 @@ import {
   type Candidate,
 } from './proposal.ts';
 import { activate, checkApproval, checkOwnership, mayReview, placement, review, sync, task } from './review.ts';
-import { multipart } from './upload.ts';
+import { admissionForm, multipart } from './upload.ts';
 import { confirm, customer, decision, path, paymentPage, queue, target, workspace } from './views.ts';
 
 function command(store: Store, user: Actor, f: URLSearchParams) {
@@ -117,6 +118,10 @@ function change(store: Store, user: Actor, f: URLSearchParams) {
       now,
     ]);
     notify(store, id + '/' + a.version + '/submitted', user.id, 'submitted');
+  } else if (action === 'withdraw') {
+    exact(f, ['unpaid']);
+    check(!store.onHold() && !store.continuity?.paused, 503);
+    check(field(f, 'unpaid') === 'yes' && closeTransfer(store, id, user.id, 'withdrawn'), 409);
   } else {
     exact(f, []);
     check(action === 'edit' && (a.state === 'submitted' || a.state === 'changes'), 409);
@@ -190,15 +195,16 @@ function applicationIssue(c: Context, key: string, fileKey: string) {
 async function applicant(c: Context, store: Store) {
   const actor = account(c, store, 'management');
   check(!staffDomain(store, actor.id), 403);
+  store.limit('application', actor.id, 120, minute);
   const multi = c.req.header('content-type')?.startsWith('multipart/');
-  const f = multi ? await multipart(c) : await body(c, 768 * 1024);
+  const f = multi ? await multipart(c, actor.id) : await admissionForm(c, actor.id);
   const user = account(c, store, 'management', f);
-  store.limit('application', user.id, 120, minute);
+  expireTransfers(store);
   const requested = field(f, 'action');
   // An unapplied code must return the buyer to review, even without JavaScript.
   const action = requested === 'submit' && field(f, 'code') ? 'coupon' : requested;
   const id = field(f, 'id');
-  check(action !== 'confirmTransfer', 403);
+  check(action !== 'confirmTransfer' && action !== 'closeTransfer', 403);
   if (action === 'create') {
     exact(f, ['plan']);
     const created = command(store, user, f).commit(() => {
@@ -410,11 +416,13 @@ function prove(
   return result;
 }
 async function staff(c: Context, store: Store, pending: Map<string, Promise<boolean>>) {
+  account(c, store, 'admin');
   const f = await body(c, 4096),
     user = account(c, store, 'admin', f);
   const action = field(f, 'action');
   if (action !== 'confirmTransfer') freshActor(store, user);
   store.limit('application-review', user.id, 100, minute);
+  expireTransfers(store);
   if (action === 'invite') {
     exact(f, ['email', 'plan', 'locale']);
     check(user.roles.includes('sales'), 403);
@@ -427,6 +435,17 @@ async function staff(c: Context, store: Store, pending: Map<string, Promise<bool
   }
   const id = field(f, 'id'),
     a = application(store, id);
+  if (action === 'closeTransfer') {
+    exact(f, ['reference', 'unpaid']);
+    check(!store.onHold() && !store.continuity?.paused, 503);
+    const o = transferOrder(store, user, a);
+    command(store, user, f).commit(() => {
+      check(String(a.version) === field(f, 'version') && field(f, 'reference') === o.reference &&
+        field(f, 'unpaid') === 'yes' && closeTransfer(store, id, user.id, 'unreceived'), 409);
+      return id;
+    });
+    return c.redirect(url(c, path), 303);
+  }
   if (action === 'confirmTransfer') {
     exact(f, ['reference', 'movement', 'verified', 'amount']);
     check(!store.onHold() && !store.continuity?.paused, 503);

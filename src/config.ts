@@ -1,3 +1,4 @@
+import { masterSecret } from './lib/crypto.ts';
 import path from 'node:path';
 import { canonicalizeHostname, isLoopbackOrigin } from './domain/domains.ts';
 
@@ -78,8 +79,8 @@ export function createConfig(overrides: ConfigOverrides = {}): AppConfig {
   const staffOrigin = overrides.staffOrigin ?? 'http://localhost:8787';
   const platformHostname = overrides.platformHostname ?? '127.0.0.1';
   const secret = overrides.secret;
-  if (!secret || secret.length < 16) {
-    throw new Error('UPTIMEFINCH_SECRET must be at least 16 characters');
+  if (!masterSecret(secret)) {
+    throw new Error('UPTIMEFINCH_SECRET requires a random base64 or base64url value from at least 32 bytes');
   }
   if (/change-me|replace-me|example-secret|local-synthetic-secret/iu.test(secret)) {
     throw new Error('UPTIMEFINCH_SECRET must not use a documented example value');

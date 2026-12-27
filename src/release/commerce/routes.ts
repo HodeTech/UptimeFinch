@@ -389,6 +389,7 @@ export function billingRoutes(management: Hono, admin: Hono, store: Store) {
       return c.html(page(c, portal, tr('Plans and billing', 'Paket ve faturalama'), content, user));
     });
     app.post(path, async (c) => {
+      account(c, store, portal);
       const f = await body(c, 2048),
         user = account(c, store, portal, f),
         tr = t(c),

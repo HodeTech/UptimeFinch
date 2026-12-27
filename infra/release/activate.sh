@@ -45,7 +45,8 @@ timeout 90 head -c 16777217 > "$scratch/archive.tar"
 [[ $(stat -c %s "$scratch/archive.tar") -le 16777216 ]]
 (cd "$scratch" && python3 -I "$root/archive.py" "$rev" "$digest")
 for item in production.json hosts.json; do
-  [[ -s /etc/uptimefinch/$item && $(stat -c '%u:%a' "/etc/uptimefinch/$item") == 0:600 ]]
+  file=/etc/uptimefinch/$item
+  [[ -s $file && -f $file && ! -L $file && $(stat -c '%u:%a:%h' "$file") == 0:600:1 ]]
 done
 python3 -I - "$scratch/bundle" <<'PROFILE'
 import json, pathlib, sys

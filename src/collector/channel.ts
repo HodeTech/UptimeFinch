@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { privateFile } from '../lib/private-file.ts';
 import http from 'node:http';
 import https from 'node:https';
 import type { TLSSocket } from 'node:tls';
@@ -12,7 +12,11 @@ export interface Identity {
 }
 const host = 'ingest.uptimefinch.com';
 export function credentials(files: Identity) {
-  return { ca: readFileSync(files.ca), key: readFileSync(files.key), cert: readFileSync(files.cert) };
+  return {
+    ca: privateFile(files.ca, 131072, true),
+    key: privateFile(files.key, 32768, true),
+    cert: privateFile(files.cert, 131072, true),
+  };
 }
 
 export class TransientDeliveryError extends Error {
@@ -26,7 +30,7 @@ export interface Channel {
 }
 export function channel(files: Identity & { bearer: string }, producer: string): Channel {
   const peer = credentials(files);
-  const bearer = readFileSync(files.bearer, 'utf8').trim();
+  const bearer = privateFile(files.bearer, 256, true).toString('utf8').trim();
   if (!isContractId(producer) || !/^[\w-]{43,128}$/u.test(bearer)) throw new Error('Invalid machine credential');
   return {
     producer,

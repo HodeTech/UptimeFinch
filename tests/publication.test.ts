@@ -12,7 +12,7 @@ import { outsideReadback } from '../src/services/domains.ts';
 import { encodePublicTransfer, MAX_PUBLIC_TRANSFER_BYTES, parsePublicTransfer } from '../src/services/public-transfer.ts';
 import { createConfig } from '../src/config.ts';
 import { DAY_MS, parseUtc } from '../src/domain/time.ts';
-import { generateTotpSecret, totpCode } from '../src/lib/crypto.ts';
+import { generateTotpSecret, randomToken, totpCode } from '../src/lib/crypto.ts';
 import { AppError } from '../src/lib/errors.ts';
 import { createRuntime } from '../src/runtime.ts';
 import { createPublicApp } from '../src/web/public.ts';
@@ -24,7 +24,7 @@ import { createStaffApp } from '../src/web/staff.ts';
 function fixture(t: TestContext) {
   let now = parseUtc('2026-12-01T10:00:00Z');
   const dataDir = mkdtempSync(path.join(tmpdir(), 'uptimefinch-'));
-  const config = createConfig({ dataDir, clock: () => now, secret: 'synthetic-tests-B7vXF9wY87' });
+  const config = createConfig({ dataDir, clock: () => now, secret: randomToken() });
   const runtime = createRuntime(config);
   const pages = ['alpha', 'beta'].map((productId) => runtime.registry.seedPage({
     orgId: 'review', productId, envId: `${productId}-review`, productName: productId,

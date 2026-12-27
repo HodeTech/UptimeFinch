@@ -34,7 +34,10 @@ FINGERPRINT=$fingerprint node --input-type=module <<'JS'
 import {randomBytes,createHash} from 'node:crypto';
 import {writeFileSync} from 'node:fs';
 const key=()=>randomBytes(32).toString('base64url');
-writeFileSync('/run/uf-test-credentials/production.json',JSON.stringify({subscribers:{mode:'qualification',account:'sandbox',region:'eu',key:key(),callback:key(),daily:100,rate:4,from:'updates@alerts.uptimefinch.com',recipients:[createHash('sha256').update('reader@example.invalid').digest('hex')]},secret:key(),mailKey:'re_'+key(),from:'mail@uptimefinch.com',staff:[{identity:'operator',certificate:process.env.FINGERPRINT,name:'Operator',email:'op@example.test',roles:['sales','support','integrations','operations','review','privacy'],privacyDomains:['example.net','example.com'],factor:'A'.repeat(32)},{identity:'peer',certificate:'b'.repeat(64),name:'Peer',email:'peer@example.test',roles:['review','operations','privacy'],privacyDomains:['example.net','example.com'],factor:'B'.repeat(32)}]}));
+const customers=['example.com','example.net','example.org','pending.net'].map((domain,i)=>({
+  domain,customer:'org'+i,platform:'product'+i,access:'owner',email:'publisher'+i+'@example.invalid'
+}));
+writeFileSync('/run/uf-test-credentials/production.json',JSON.stringify({customers,subscribers:{mode:'qualification',account:'sandbox',region:'eu',key:key(),callback:key(),daily:100,rate:4,from:'updates@alerts.uptimefinch.com',recipients:[createHash('sha256').update('reader@example.invalid').digest('hex')]},secret:key(),mailKey:'re_'+key(),from:'mail@uptimefinch.com',staff:[{identity:'operator',certificate:process.env.FINGERPRINT,name:'Operator',email:'op@example.test',roles:['sales','support','integrations','operations','review','privacy'],privacyDomains:['example.net','example.com'],factor:'A'.repeat(32)},{identity:'peer',certificate:'b'.repeat(64),name:'Peer',email:'peer@example.test',roles:['review','operations','privacy'],privacyDomains:['example.net','example.com'],factor:'B'.repeat(32)}]}));
 writeFileSync('/tmp/public/status.example.com.json',JSON.stringify({host:'status.example.com',title:'Offline',version:1,color:'forest',primary:'fr',languages:['fr'],services:['API'],items:[],expires:Date.now()+60000}));
 JS
 chown 1201:1301 /run/uf-test-credentials/production.json
@@ -43,8 +46,9 @@ setpriv --reuid=1203 --regid=1203 --groups=1301,1302 test ! -r /run/uf-test-cred
 chown 1201:1303 /tmp/public/status.example.com.json
 chmod 0640 /tmp/public/status.example.com.json
 printf '{\n local_certs\n skip_install_trust\n admin off\n https_port 9443\n http_port 9080\n}\n' >/tmp/Caddyfile
-# Enable real access logging on all three origins. Only the control should appear.
+# Enable real access logging on the public site and all three private origins.
 sed -e 's|/etc/uptimefinch/staff-ca.pem|/tmp/staff-ca.pem|' \
+  -e '/^uptimefinch\.com {/a\  log' \
   -e '/^\(subscribe\|admin\|management\)\.uptimefinch\.com {/a\  log' /edge.caddy >> /tmp/Caddyfile
 if printf '{}' | python3 -I /fixture/check-admin.py 2>/dev/null; then exit 1; fi
 HOME=/tmp/edge XDG_DATA_HOME=/tmp/edge setpriv --reuid=1203 --regid=1203 --groups=1301,1302 \
@@ -169,13 +173,15 @@ grep -qi '^retry-after: 60' /tmp/headers
 node -e 'const {error,reference}=JSON.parse(require("node:fs").readFileSync("/tmp/result")); if(error!=="unavailable" || !reference?.startsWith("ref-")) process.exit(1)'
 rm /tmp/controls/hold /tmp/controls/initialize
 [[ $(subscriber_status) == 200 ]]
-fetch management.uptimefinch.com '/signin?control=ACCESS_LOG_TEST'
+fetch uptimefinch.com '/?control=ACCESS_LOG_TEST'
 grep -q 'ACCESS_LOG_TEST' /tmp/edge.log
+fetch management.uptimefinch.com '/signin?preview=PRIVATE_VALUE'
 grep -q 'Welcome back' /tmp/result
 fetch admin.uptimefinch.com /signin
 grep -q 'Staff sign-in' /tmp/result
 for host in management.uptimefinch.com admin.uptimefinch.com uptimefinch.com; do
   fetch "$host" /ui/portal.css -D /tmp/headers
+  grep -qi '^strict-transport-security: max-age=31536000' /tmp/headers
   grep -qi '^content-type: text/css' /tmp/headers
   grep -qi '^x-content-type-options: nosniff' /tmp/headers
   [[ -s /tmp/result ]]
@@ -232,8 +238,11 @@ mkdir -m 0700 /tmp/db-copy
   if python3 -I /fixture/snapshot.py unused 2>/dev/null; then exit 1; fi
   [[ ! -e unused && ! -e platform.sqlite ]]
   python3 -I /fixture/snapshot.py
-  CREDENTIALS_DIRECTORY=/run/uf-test-credentials node --disable-warning=ExperimentalWarning /opt/uptimefinch/current/validate.mjs
-  if CREDENTIALS_DIRECTORY=/run/uf-test-credentials env -u UF_DISPOSABLE node /opt/uptimefinch/current/validate.mjs 2>/dev/null; then
+  # Model the validator's own credentials, separate from the running writer UID.
+  mkdir -m 0700 /tmp/validator-credentials
+  install -m 0600 /run/uf-test-credentials/*.json /tmp/validator-credentials/
+  CREDENTIALS_DIRECTORY=/tmp/validator-credentials node --disable-warning=ExperimentalWarning /opt/uptimefinch/current/validate.mjs
+  if CREDENTIALS_DIRECTORY=/tmp/validator-credentials env -u UF_DISPOSABLE node /opt/uptimefinch/current/validate.mjs 2>/dev/null; then
     exit 1
   fi
   python3 -I - <<'CHECK_DEVICE'

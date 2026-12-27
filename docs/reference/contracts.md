@@ -167,6 +167,10 @@ Submission requires the current session, CSRF, operation, application version an
 | Stale checkout or expired hold | Conflict, no order. Review the current total again. |
 | Short payment, conflicting reference or reused movement | Reject the decision and leave the order pending. |
 
+A new draft reserves no address. First submission reserves the domain and saved host through requested changes and editing. A saved replacement changes the host reservation atomically. The order fixes plan, domain, reference, amount and creation time. Reapplying an active discount cannot extend its hold.
+
+An unmatched positive order has seven days from initial submission for confirmation. At or after the deadline (UTC, exclusive), stop showing payment instructions and reject confirmation. The writer closes overdue orders in batches when operations resume. Before payment the owner can explicitly withdraw. A fresh scoped finance or workforce admin session can close an order after checking for missing credit. Closure releases the reservation and coupon capacity. Keep the order and reference for reconciliation. A late credit requires independent review. Confirmed and waived orders remain in technical review.
+
 The [authorized operator](access.md#commercial-access) enters the credited USD amount with up to two decimal places and the bank transaction ID, then confirms the reference. Record one keyed movement digest, actor, duty, amount and time bound to the order. Positive orders require a matching settlement. Never infer clearance from the browser, an estimate or an applicant claim. Technical review, domain proof, independent approval and public opening remain separate. At private readiness add one calendar month after the 15-day trial, clamping to the last day of the target UTC month. Access ends at the exclusive deadline. No automatic collection.
 
 ## Commercial operations v1

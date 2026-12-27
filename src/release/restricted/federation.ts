@@ -36,13 +36,21 @@ export function federation(b: Metadata, challenge: string, staff?: StaffRealm) {
     generateUniqueId: () => challenge,
   });
 }
-export function capacity(pending: Map<string, { scope: string; expires: number }>, scope: string, now: number) {
-  let count = 0;
+export function capacity(
+  pending: Map<string, { scope: string; network: string; expires: number }>,
+  scope: string,
+  network: string,
+  now: number
+) {
+  let count = 0, sameNetwork = 0;
   for (const [key, row] of pending) {
     if (row.expires <= now) pending.delete(key);
-    else if (row.scope === scope) count++;
+    else if (row.scope === scope) {
+      count++;
+      if (row.network === network) sameNetwork++;
+    }
   }
-  check(count < 32 && pending.size < 512, 429);
+  check(sameNetwork < 12 && count < 32 && pending.size < 512, 429);
 }
 function requireSignaturePolicy(doc: Awaited<ReturnType<typeof parseDomFromString>>) {
   const path = "/*/*[local-name()='Signature']/*[local-name()='SignedInfo']";
@@ -79,6 +87,13 @@ export async function assertion(saml: SAML, b: Metadata, challenge: string, resp
   const message = await parseDomFromString(Buffer.from(response, 'base64').toString('utf8'));
   requireSignaturePolicy(message);
   const root = message.documentElement;
+  const protocol = 'urn:oasis:names:tc:SAML:2.0:protocol';
+  const status = xpath.selectElements(message, "/*/*[local-name()='Status']");
+  const codes = xpath.selectElements(message, "/*/*[local-name()='Status']/*[local-name()='StatusCode']");
+  check(root.namespaceURI === protocol && status.length === 1 && status[0]!.namespaceURI === protocol &&
+    codes.length === 1 && codes[0]!.namespaceURI === protocol &&
+    codes[0]!.getAttribute('Value') === 'urn:oasis:names:tc:SAML:2.0:status:Success' &&
+    xpath.selectElements(codes[0]!, './*').length === 0, 403);
   const issuers = xpath.selectElements(message, "/*[local-name()='Response']/*[local-name()='Issuer']");
   check(
     root.getAttribute('Destination') === callbackUrl &&

@@ -7,7 +7,8 @@ import test from 'node:test';
 import { Hono } from 'hono';
 import { validatePublicStatusV1 } from '../src/domain/contracts.ts';
 import { DAY_MS } from '../src/domain/time.ts';
-import { reader, validSnapshot } from '../src/release/public.ts';
+import { reader } from './support/reader.ts';
+import { validSnapshot } from '../src/release/public.ts';
 import { api } from '../src/release/reader-data/api.ts';
 import { pollUpdates } from '../src/release/reader-data/api-client.ts';
 import { readBudget } from '../src/release/reader-data/budget.ts';
@@ -835,5 +836,56 @@ test('the reader retries a missing block once and caches one generation across t
     load.mock.restore();
     syncBuiltinESMExports();
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('cold hosts share bounded decode slots and byte credit while cached reads and retries remain available', async (t) => {
+  const { reader: publicReader } = await import('../src/release/public.ts');
+  const { s } = endpoint();
+  let now = at + 1000;
+  const hosts = Array.from({ length: 64 }, (_, i) => 'site-' + i + '.example.test');
+  const dir = mkdtempSync(join(tmpdir(), 'reader-admission-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const app = publicReader(dir, () => now, hosts);
+  const get = (host: string) => app.request('https://' + host + status, { headers: { 'x-real-ip': '192.0.2.1' } });
+  assert.equal((await app.request('https://' + hosts[0] + status)).status, 403);
+  // Give each file its real weight but let the fixture supply bytes only for admitted reads.
+  const size = 4 * 1024 * 1024;
+  const { truncateSync } = await import('node:fs');
+  for (const host of hosts) {
+    const file = join(dir, host + '.json');
+    writeFileSync(file, '');
+    truncateSync(file, size);
+  }
+  let resume!: () => void, started!: () => void;
+  const gate = new Promise<void>((resolve) => { resume = resolve; });
+  const full = new Promise<void>((resolve) => { started = resolve; });
+  let reads = 0;
+  const read = t.mock.method(fsPromises, 'readFile', async (path: string) => {
+    if (++reads === 4) started();
+    if (reads <= 4) await gate;
+    const host = path.slice(dir.length + 1, -5);
+    const raw = JSON.stringify({ ...s, host });
+    return raw + ' '.repeat(size - Buffer.byteLength(raw));
+  });
+  syncBuiltinESMExports();
+  try {
+    const first = Promise.all(hosts.slice(0, 4).map(get));
+    await full;
+    const busy = await Promise.all(hosts.slice(4).map(get));
+    assert.equal(read.mock.callCount(), 4);
+    assert.ok(busy.every((res) => res.status === 429 && res.headers.get('retry-after') === '1'));
+    resume();
+    assert.ok((await first).every((res) => res.ok));
+    assert.equal((await get(hosts[4]!)).status, 200);
+    assert.equal((await get(hosts[5]!)).status, 429);
+    assert.equal((await get(hosts[0]!)).status, 200);
+    assert.equal(read.mock.callCount(), 5);
+    now += 1000;
+    assert.equal((await get(hosts[5]!)).status, 200);
+  } finally {
+    resume();
+    read.mock.restore();
+    syncBuiltinESMExports();
   }
 });

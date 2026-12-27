@@ -1,3 +1,4 @@
+import { reservedApplication } from '../admissions/reservations.ts';
 import { reservedHost } from '../../domain/domains.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { isContractId } from '../../domain/contracts.ts';
@@ -125,7 +126,7 @@ export function checkDestination(store: Store, p: Preference, index: string) {
     store.db.get(
       `WITH RECURSIVE names(h) AS (SELECT ? UNION ALL SELECT substr(h,instr(h,'.')+1) FROM names WHERE instr(h,'.')>0)
       SELECT 1 FROM host_claim WHERE host IN names UNION ALL SELECT 1 FROM pages WHERE host IN names
-      UNION ALL SELECT 1 FROM admission_application WHERE host IN names AND state IN ('submitted','preparing','ready') LIMIT 1`,
+      UNION ALL SELECT 1 FROM admission_application a WHERE host IN names AND ${reservedApplication} LIMIT 1`,
       [name]
     )
   )

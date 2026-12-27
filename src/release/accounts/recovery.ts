@@ -1,7 +1,7 @@
 import { staffDomain, staffTrust } from './enterprise.ts';
 import { randomToken, safeEqualText } from '../../lib/crypto.ts';
 import { check, day, minute, type Actor, type Store } from '../core.ts';
-import { currentSession, freshActor, invalidate, linked, principal, type Principal } from './sessions.ts';
+import { currentSession, endSessions, freshActor, invalidate, linked, principal, type Principal } from './sessions.ts';
 
 export function individual(store: Store, p: Principal) {
   return (
@@ -139,13 +139,17 @@ export function custody(
   check(p && ['suspend', 'recover', 'reinstate', 'migrate', 'terminate'].includes(action), 422);
   const { db } = store;
   const now = store.now;
+  check(/^[a-f0-9]{64}$/u.test(evidence));
   if (action === 'suspend' || action === 'terminate') {
     check(p.status === 'active', 409);
-    invalidate(store, target, action === 'suspend' ? 'suspended' : 'active');
+    if (action === 'terminate') endSessions(store, target);
+    else {
+      check(p.portal !== 'admin' || !store.person(p.email)?.roles.includes('custody'), 403);
+      invalidate(store, target, 'suspended');
+    }
     store.event(actor.id, 'account_' + action, target);
     return 'applied';
   }
-  check(/^[a-f0-9]{64}$/u.test(evidence));
   const migration = action === 'migrate';
   const scope = migration && staffDomain(store, target);
   if (scope) check(scope === organization, 403);

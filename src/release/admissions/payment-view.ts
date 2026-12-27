@@ -1,3 +1,4 @@
+import { transferWindow } from './reservations.ts';
 import type { Context } from 'hono';
 import { PLANS, trialDays } from '../../domain/plans.ts';
 import { randomToken } from '../../lib/crypto.ts';
@@ -53,6 +54,20 @@ function couponEntry(c: Context, { existing, held, expired }: ReturnType<typeof 
     )}</small>`;
   return coupon;
 }
+export function withdrawForm(c: Context, user: Actor, a: Application) {
+  const tr = t(c);
+  return `<details class="work-more"><summary>${tr('Withdraw application', 'Başvuruyu geri çek')}</summary>${form(
+    c, path, fields(a) +
+    `<label class="apply-agreement"><input type="checkbox" name="unpaid" value="yes" required><span>${tr(
+      'I have not sent a transfer. Close this order and release the address and coupon.',
+      'Havale yapmadım. Siparişi kapatıp adresi ve kuponu serbest bırakmak istiyorum.'
+    )}</span></label>` + button(tr('Withdraw without payment', 'Ödeme yapmadan geri çek'), 'withdraw'), user
+  )}</details>`;
+}
+function deadline(c: Context, o: Order) {
+  return t(c)('Transfer approval deadline', 'Havale onayı için son tarih') + ' · ' + date(o.created + transferWindow);
+}
+
 export function checkoutPage(
   c: Context,
   store: Store,
@@ -94,6 +109,11 @@ export function checkoutPage(
             'Your original order stays in effect. No second payment is requested.',
             'İlk siparişiniz geçerli kalır. İkinci bir ödeme istenmez.'
           );
+  if (terms.total && !existing?.confirmed)
+    next += ' ' + (existing ? deadline(c, existing) : tr(
+      'Unconfirmed orders close seven days after submission. Contact support if you have already paid.',
+      'Onaylanmayan siparişler yedi gün sonra kapanır. Ödeme yaptıysanız destek ekibine ulaşın.'
+    ));
   const note = repeat
     ? tr('Your original plan and domain are fixed.', 'İlk başvurudaki paket ve alan adı sabittir.')
     : tr(
@@ -136,14 +156,15 @@ export function checkoutPage(
       ${button(action, 'submit')}`
     }`,
       user
-    )}</section>`;
+    )}${existing?.total && !existing.confirmed ? withdrawForm(c, user, a) : ''}</section>`;
   return page(c, 'management', tr('Payment and application', 'Ödeme ve başvuru'), html, user);
 }
 
 export function paymentStatus(c: Context, store: Store, o: Order, declined: boolean) {
   const tr = t(c);
-  const waiting = o.total > 0 && !o.confirmed && !declined;
-  const title = !o.total
+  const closed = declined || (!o.confirmed && store.now >= o.created + transferWindow);
+  const waiting = o.total > 0 && !o.confirmed && !closed;
+  const title = closed && o.total && !o.confirmed ? tr('Order closed', 'Sipariş kapandı') : !o.total
     ? tr('100% discount applied', '%100 indirim uygulandı')
     : o.confirmed
       ? tr('Transfer confirmed', 'Havale onaylandı')
@@ -166,7 +187,8 @@ export function paymentStatus(c: Context, store: Store, o: Order, declined: bool
           'Başvurunuz kaydedildi. Banka bilgileri henüz tanımlanmadı. Bilgiler burada görünene kadar para göndermeyin.'
         )}</p>`;
   }
-  if (declined && o.confirmed)
+  if (waiting) details += '<p>' + deadline(c, o) + '</p>';
+  if (closed && o.total)
     details = `<p>${tr(
       'Contact support with this reference to reconcile the transfer. Do not pay again.',
       'Havalenin incelenmesi için bu referansla destek ekibine ulaşın. Tekrar ödeme yapmayın.'
@@ -180,8 +202,9 @@ export function paymentStatus(c: Context, store: Store, o: Order, declined: bool
 export function transfers(c: Context, store: Store, user: Actor) {
   const scope = transferScope(store, user);
   if (!scope.admin && !scope.domains.length) return '';
-  const history = c.req.query('transfers') === 'confirmed';
-  const list = history ? path + '?transfers=confirmed' : path;
+  const filter = c.req.query('transfers');
+  const history = filter === 'confirmed' || filter === 'closed' ? filter : '';
+  const list = history ? path + '?transfers=' + history : path;
   const after = c.req.query('pendingAfter') ?? '';
   const q = c.req.query('transferSearch')?.trim() ?? '';
   if (q.length > 238 || (after && !/^\d{13}\.a[0-9a-f]{32}$/u.test(after))) {
@@ -198,19 +221,28 @@ function transferList(
   c: Context,
   store: Store,
   scope: ReturnType<typeof transferScope>,
-  history: boolean,
+  history: 'confirmed' | 'closed' | '',
   list: string,
   after: string,
   q: string
 ) {
   const tr = t(c);
-  const empty = history
-    ? tr('No confirmed transfers in this view.', 'Bu görünümde onaylanan havale yok.')
-    : tr('No pending transfers in this view.', 'Bu görünümde bekleyen havale yok.');
+  const closed = history === 'closed';
+  const empty = closed
+    ? tr('No closed orders in this view.', 'Bu görünümde kapatılan sipariş yok.')
+    : history
+      ? tr('No confirmed transfers in this view.', 'Bu görünümde onaylanan havale yok.')
+      : tr('No pending transfers in this view.', 'Bu görünümde bekleyen havale yok.');
+  const predicate = closed
+    ? "s.confirmed IS NULL AND a.state='declined'"
+    : history ? 's.confirmed IS NOT NULL' : "s.confirmed IS NULL AND a.state IN ('draft','submitted')";
+  const action = closed
+    ? tr('View order', 'Siparişi görüntüle')
+    : history ? tr('View confirmation', 'Onayı görüntüle') : tr('Check transfer', 'Havaleyi kontrol et');
   const rows = store.db.all<Order>(
     `SELECT o.*,s.confirmed FROM admission_order o JOIN admission_application a ON a.id=o.application
      LEFT JOIN admission_settlement s USING(application)
-     WHERE o.total>0 AND ${history ? 's.confirmed IS NOT NULL' : "s.confirmed IS NULL AND a.state='submitted'"}
+     WHERE o.total>0 AND ${predicate}
      AND (? OR o.domain IN (SELECT value FROM json_each(?)))
      AND (o.created,o.application)>(?,?) AND instr(lower(o.reference||' '||o.domain),lower(?))>0
      ORDER BY o.created,o.application LIMIT 26`,
@@ -218,7 +250,7 @@ function transferList(
   );
   const last = rows[24];
   const separator = history ? '&' : '?';
-  const mode = history ? hidden('transfers', 'confirmed') : '';
+  const mode = history ? hidden('transfers', history) : '';
   const content = rows
     .slice(0, 25)
     .map(
@@ -226,16 +258,20 @@ function transferList(
         o
       ) => `<li><a class="work-link" href="/applications?transfer=${esc(o.application)}&amp;lang=${tr('en', 'tr')}">
     <span><strong>${esc(o.domain)} · ${usd(c, o.total)}</strong><small>${PLANS[o.plan].name} · ${esc(o.reference)} · ${date(o.confirmed ?? o.created)}</small></span>
-    <span class="work-action">${history ? tr('View confirmation', 'Onayı görüntüle') : tr('Check transfer', 'Havaleyi kontrol et')} →</span></a></li>`
+    <span class="work-action">${action} →</span></a></li>`
     )
     .join('');
   return `<section id="transfers" class="work-panel"><h2>${tr('Bank transfers', 'Havale onayları')}</h2>
     ${views(c, tr('Transfer status', 'Havale durumu'), [
       [path, tr('Pending transfers', 'Onay bekleyenler'), !history],
-      [path + '?transfers=confirmed', tr('Confirmed transfers', 'Onaylananlar'), history],
+      [path + '?transfers=confirmed', tr('Confirmed transfers', 'Onaylananlar'), history === 'confirmed'],
+      [path + '?transfers=closed', tr('Closed orders', 'Kapatılan siparişler'), closed],
     ])}
     <p>${
-      history
+      closed ? tr(
+        'Check late transfers by reference or domain. Contact support to reconcile a payment.',
+        'Geç gelen havaleyi referans veya alan adıyla arayın. Mutabakat için destek ekibine ulaşın.'
+      ) : history
         ? tr(
             'Find a confirmed transfer by reference or domain.',
             'Onaylanan havaleyi referansı veya alan adıyla bulabilirsiniz.'
@@ -269,7 +305,8 @@ export function transferPage(c: Context, store: Store, user: Actor, a: Applicati
           'Check the exact USD amount, bank transaction ID and confirmation.',
           'USD tutarını, banka işlem numarasını ve onay kutusunu kontrol edin.'
         );
-  const confirm = !currentSession(store, user.id, user.sessionId, true)
+  const fresh = currentSession(store, user.id, user.sessionId, true);
+  const confirm = !fresh
     ? `<p class="work-notice">${tr(
         'Verify your identity again and return here within five minutes to confirm the transfer.',
         'Havaleyi onaylamak için kimliğinizi yeniden doğrulayın ve beş dakika içinde bu sayfaya dönün.'
@@ -297,15 +334,21 @@ export function transferPage(c: Context, store: Store, user: Actor, a: Applicati
     c,
     'admin',
     tr('Transfer approval', 'Havale onayı'),
-    link(c, o.confirmed ? path + '?transfers=confirmed' : path, tr('← Applications', '← Başvurular')) +
+    link(c, o.confirmed ? path + '?transfers=confirmed' : a.state === 'declined' ? path + '?transfers=closed' : path, tr('← Applications', '← Başvurular')) +
       `<section class="work-panel checkout"><h2>${esc(o.domain)}</h2><code>${esc(o.reference)}</code>
     ${totals(c, o, tr('Expected transfer', 'Beklenen havale'))}${error && error !== 401 ? alert(message) : ''}
     ${
       o.confirmed
         ? `<p role="status">${tr('Transfer confirmed', 'Havale onaylandı')} · ${date(o.confirmed)}</p>`
-        : a.state === 'submitted'
-          ? confirm
-          : tr('Application being edited.', 'Başvuru düzenleniyor.')
+        : a.state === 'declined' || store.now >= o.created + transferWindow
+          ? tr('Order closed. Reconcile any late transfer with support.', 'Sipariş kapandı. Geç gelen havaleyi destek ekibiyle inceleyin.')
+          : `<p>${deadline(c, o)}</p>` + (a.state === 'submitted' ? confirm : tr('Application being edited.', 'Başvuru düzenleniyor.')) +
+            (fresh ? `<details><summary>${tr('Close unpaid order', 'Ödenmemiş siparişi kapat')}</summary>${form(c, path,
+              fields(a) + hidden('reference', o.reference) +
+              `<label class="apply-agreement"><input type="checkbox" name="unpaid" required value="yes"><span>${tr(
+                'I verified that no payment arrived for this reference. Release the address and coupon.',
+                'Bu referans için ödeme gelmediğini doğruladım. Adresi ve kuponu serbest bırak.'
+              )}</span></label>` + button(tr('Close order', 'Siparişi kapat'), 'closeTransfer'), user)}</details>` : '')
     }</section>`,
     user
   );

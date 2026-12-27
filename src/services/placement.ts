@@ -1,6 +1,6 @@
 import { chmodSync, lstatSync } from 'node:fs';
 import { createServer, request } from 'node:http';
-import { isAbsolute } from 'node:path';
+import { dirname, isAbsolute } from 'node:path';
 import { isContractId } from '../domain/contracts.ts';
 import { parseOnboardingManifest, provisionOnboardingPage } from '../integrations/onboarding.ts';
 import { AppError } from '../lib/errors.ts';
@@ -20,7 +20,12 @@ function unavailable() {
 export function placementService(registry: Registry): Placement {
   return async (operation, reference, source) => {
     if (!isContractId(reference) || typeof source !== 'string') throw new AppError(422, 'invalid', 'Invalid request.');
-    const manifest = parseOnboardingManifest(source);
+    let manifest;
+    try {
+      manifest = parseOnboardingManifest(source);
+    } catch {
+      throw new AppError(422, 'invalid', 'Invalid onboarding manifest.');
+    }
     const { scope, page } = manifest;
     if (scope.stage !== 'local' || scope.orgId === 'platform-operations' ||
         [page.hostname, new URL(page.fallbackUrl).hostname].some(host => isReservedServiceHost(registry.stores, host))) {
@@ -38,6 +43,9 @@ export function placementService(registry: Registry): Placement {
 /** The socket directory is writable only by management. Its group may connect, never replace it. */
 export function servePlacement(socketPath: string, registry: Registry) {
   if (!isAbsolute(socketPath)) throw new Error('absolute placement socket path required');
+  const directory = lstatSync(dirname(socketPath));
+  if (!directory.isDirectory() || directory.uid !== process.getuid?.() || (directory.mode & 0o027))
+    throw new Error('Private placement directory required');
   const old = lstatSync(socketPath, { throwIfNoEntry: false });
   if (old) throw new Error('placement socket already exists');
   const execute = placementService(registry);

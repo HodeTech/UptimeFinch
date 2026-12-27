@@ -220,10 +220,12 @@ function restricted(store: Store, user: Actor, offset: number) {
 }
 export function decisions(admin: Hono, store: Store) {
   admin.post('/sender', async (c) => {
+    account(c, store, 'admin');
     const f = await body(c, 2048),
       user = account(c, store, 'admin', f);
     const { db, now } = store;
     check(user.roles.includes('operations') && user.issued > now - 5 * minute, 403);
+    store.limit('sender-action', user.id, 120, minute);
     const item = field(f, 'item'),
       action = field(f, 'action');
     db.transaction(() => {

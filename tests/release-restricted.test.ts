@@ -87,6 +87,7 @@ interface Options {
   authenticated?: number;
   sessionEnd?: number;
   context?: string;
+  status?: string;
 }
 function signed(b: Pick<Binding, 'issuer' | 'id'>, request: string, options: Options) {
   const {
@@ -111,7 +112,7 @@ function signed(b: Pick<Binding, 'issuer' | 'id'>, request: string, options: Opt
  <saml:AttributeStatement><saml:Attribute Name="ufRole"><saml:AttributeValue>${role}</saml:AttributeValue></saml:Attribute><saml:Attribute Name="email"><saml:AttributeValue>same@synthetic.test</saml:AttributeValue></saml:Attribute></saml:AttributeStatement></saml:Assertion>`;
   const response = `<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="_${randomToken()}" Version="2.0" IssueInstant="${at}" InResponseTo="${correlation}" Destination="${destination}">
  <saml:Issuer xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">${issuer}</saml:Issuer>
- <samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status>
+ ${options.status === '' ? '' : `<samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:${options.status ?? 'Success'}"/></samlp:Status>`}
  ${sign(xml, 'Assertion', key)}</samlp:Response>`;
   return Buffer.from(sign(response, 'Response', key)).toString('base64');
 }
@@ -257,6 +258,7 @@ test('signed response scope, destination, role and correlation stay tenant speci
   const b = await j.approve(await j.propose());
   await j.grant(b);
   for (const mismatch of [
+    { status: 'Responder' }, { status: '' },
     { issuer: 'https://two.invalid/idp' },
     { destination: origin + '/other' },
     { recipient: origin + '/other' },
@@ -810,7 +812,7 @@ test('Scale staff SAML requires independent migration, MFA and a current custome
         body: new URLSearchParams({ RelayState: target.searchParams.get('RelayState')!, SAMLResponse: response }),
       });
   }
-  for (const opts of [{ role: 'viewer' }, { context: 'password' }, { subject: 'other' }, { recipient: acs }]) {
+  for (const opts of [{ status: 'Responder' }, { status: '' }, { role: 'viewer' }, { context: 'password' }, { subject: 'other' }, { recipient: acs }]) {
     const post = await start(opts);
     assert.equal((await post()).status, 403);
   }

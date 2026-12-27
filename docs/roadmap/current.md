@@ -42,6 +42,8 @@
 
 **27 December · Messaging and Identity.** [REST v2 engineering and independent review](../evidence/hodeconnect.md) completed locally under F06-02. [M4f](../evidence/hodeconnect-m4f.md) adds schema v25 for profile controls, shared event ownership and delivery evidence. The [reviewed REST v2 pair](../evidence/hodeconnect-m4f.md#reviewed-product-contract) passed locally on `37686ff` and HodeConnect `5380b20`. The four existing scopes remain separate. The [delivery form](../integrations/hodeconnect.md) records the missing private handoff, subscriber evidence and provider approvals. F06-06 remains open. No deployment or traffic change.
 
+**27 December · F06-06.** [Local maintenance and synthetic validation](../evidence/security-maintenance.md) cover the reader, account and application controls, recovery and isolated mail handling. Hosted acceptance remains open.
+
 ## Where we stand
 
 | Scope | Last recorded state | Pending action |
@@ -49,7 +51,7 @@
 | Private CX33 | PR 2 merged as `87787ee`. Deployment of that release on the reviewed target remains unverified. | Keep isolated pending a newly approved build. No public DNS change, live delivery or paid activation follows from this plan. |
 | Master | The PR head `71cf3f5` and merge `abb25c7` share a tree. [Validation, packaging, monthly monitoring history and both SonarCloud gates](../evidence/pr-8-remediation.md#merge-and-verification) passed. Deployment was skipped. | Qualify the [platform v20 and journal v4 transition](../runbooks/cx33-production.md#existing-stores-before-helper-installation) and [order recovery](../runbooks/cx33-production.md#application-checkout-rehearsal) before activation. |
 | Shared CX33 | The [held profile](../runbooks/shared-cx33.md) passed isolated checks on the merge. | Complete F06-01. Preserve the [legacy test boundary](../runbooks/helsinki-preview.md#latest-hosted-test), email hold and separate opening authority. |
-| Commercial acceptance | 19 outstanding decisions. 14 open, 2 in progress and 3 blocked. | P1-UAT needs verified PR coverage import, triage and owner UAT. P4-INCIDENT and P6-PRIVACY need sender evidence. Keep paid access and customer opening under separate approvals. |
+| Commercial acceptance | 19 outstanding decisions. 14 open, 2 in progress and 3 blocked. | P1-UAT needs verified PR coverage output, import on Master, triage and owner UAT. P4-INCIDENT and P6-PRIVACY need sender evidence. Keep paid access and customer opening under separate approvals. |
 
 ## Delivery phases
 
@@ -108,7 +110,7 @@ Carry each ID forward unchanged. The last column gives the implementation input 
 
 | ID | Status / record | Required evidence | Responsible work and lead |
 | --- | --- | --- | --- |
-| P1-UAT | Blocked | [PR 8 and Master analysis](../evidence/pr-8-remediation.md#merge-and-verification) passed. Confirm [PR coverage import](../runbooks/journey.md#quality-and-release-evidence), triage current findings including carryovers from [PR 7](../evidence/phase05-commerce.md#merge-and-verification) and [PR 6](../evidence/phase04-operations.md#merge-and-verification), and record owner UAT on the intended release. | [F01-01](phase01-subscriptions-and-notifications.md#f01-01--freeze-the-release-baseline-and-page-identity) · Product with the GitHub and SonarCloud administrators |
+| P1-UAT | Blocked | [PR 8 and Master analysis](../evidence/pr-8-remediation.md#merge-and-verification) passed. Confirm [the PR coverage artifact and the import on Master](../runbooks/journey.md#quality-and-release-evidence), triage current findings including carryovers from [PR 7](../evidence/phase05-commerce.md#merge-and-verification) and [PR 6](../evidence/phase04-operations.md#merge-and-verification), and record owner UAT on the intended release. | [F01-01](phase01-subscriptions-and-notifications.md#f01-01--freeze-the-release-baseline-and-page-identity) · Product with the GitHub and SonarCloud administrators |
 | P1-HOST | Open | Comparable hosted runtime results, identity recovery and J01–J02 | [F06-01](phase06-continuity-and-production-acceptance.md#f06-01--choose-the-runtime-from-measurements) with [F04-01](phase04-customer-and-support-operations.md#f04-01--separate-customer-and-workforce-identity) · Platform |
 | P2-PROOF | Open | Ownership, transfer, minimization and J03–J05 | [F04-03](phase04-customer-and-support-operations.md#f04-03--review-prove-ownership-and-activate-exactly-once) · Privacy |
 | P3-TRANSPORT | Open | Authenticated handoff, isolated workers and outside observers | [F02-02](phase02-monitoring-history-and-api.md#f02-02--operate-two-independent-observers-and-authenticated-intake) with [F04-03](phase04-customer-and-support-operations.md#f04-03--review-prove-ownership-and-activate-exactly-once) · Integration |

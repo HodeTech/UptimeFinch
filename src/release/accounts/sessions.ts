@@ -124,6 +124,15 @@ export function freshUntil(store: Store, actor: Actor) {
 export function freshActor(store: Store, actor: Actor) {
   check(store.config.operations && actor.operations && currentSession(store, actor.id, actor.sessionId, true), 401);
 }
+// Rotate the session generation without losing an active applicant's backup code.
+export function endSessions(store: Store, id: string) {
+  const p = principal(store, id);
+  check(p?.status === 'active', 409);
+  store.db.run('DELETE FROM sessions WHERE principal=?', [id]);
+  store.db.run('DELETE FROM challenges WHERE portal=? AND email=?', [p.portal, p.email]);
+  store.db.run('UPDATE account_state SET generation=generation+1 WHERE principal=?', [id]);
+  store.db.run('UPDATE account_recovery SET generation=generation+1 WHERE principal=? AND generation=?', [id, p.generation]);
+}
 export function invalidate(store: Store, id: string, status: Principal['status']) {
   const p = principal(store, id);
   check(p, 403);

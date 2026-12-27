@@ -33,7 +33,7 @@ Before enabling a separately approved region, install the pinned executable as `
 
 ## Transport and scheduling
 
-Each command takes an absolute path to strict JSON. Each identity has `ca`, `cert` and `key` file paths. Producers also provide a `bearer` file path. Use absolute paths, isolated credentials and supervised processes.
+Each command takes an absolute path to strict JSON. Each identity has `ca`, `cert` and `key` file paths. Producers also provide a `bearer` file path. Use absolute paths, isolated credentials and supervised processes. Install configuration and identity material as regular single-link files owned by the service user or root with mode 0400 or 0600. A root-owned file may also grant read access to the service's primary group (0440 or 0640). Avoid symlinks. Rotate by atomically replacing the file in the protected directory. Keep settings, CA and certificate files within 128 KiB each, keys within 32 KiB and bearer files within 256 bytes.
 
 | Command after `node monitor.mjs` | Input and behavior |
 | --- | --- |

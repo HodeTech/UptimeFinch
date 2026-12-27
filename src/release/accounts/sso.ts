@@ -13,6 +13,7 @@ const audience = (domain: string) => origins.management + '/sso/sp/' + domain;
 const staffRealm = (domain: string) => ({ kind: 'staff' as const, callback: callback(), audience: audience(domain) });
 type Attempt = {
   scope: string;
+  network: string;
   domain: string;
   pin: string;
   relay: string;
@@ -63,8 +64,9 @@ export function sso(app: Hono, store: Store) {
           )
         )
       );
+    const network = store.hash('sso-pending', ip(c));
     pending.delete(sha256Hex(getCookie(c, cookie) ?? ''));
-    capacity(pending, domain, store.now);
+    capacity(pending, domain, network, store.now);
     const relay = randomToken(),
       browser = randomToken(),
       challenge = newChallenge();
@@ -72,11 +74,12 @@ export function sso(app: Hono, store: Store) {
     const seq = store.db.get<{ seq: number }>('SELECT coalesce(max(seq),0) seq FROM events')!.seq;
     const expires = store.now + 5 * minute;
     const location = await client.getAuthorizeUrlAsync(relay, {});
-    capacity(pending, domain, store.now);
+    capacity(pending, domain, network, store.now);
     check(!store.onHold() && expires > store.now && metadata(store, domain)?.stamp === trust.stamp, 403);
     pending.set(sha256Hex(browser), {
       client,
       scope: domain,
+      network,
       domain,
       challenge,
       relay,

@@ -92,7 +92,7 @@ export function reviewedSource(db: Database, envId: string, pageId: string, repo
     throw new AppError(409, 'conflict', 'wait for the approved notice or explicitly notify the correction');
   }
   if (command.action === 'correct' && source && !command.notify &&
-      (stableKeys(JSON.parse(source.keys_json) as string[]) !== stableKeys(command.keys) ||
+      (source.next_at !== timestamp(command.nextAt) || stableKeys(JSON.parse(source.keys_json) as string[]) !== stableKeys(command.keys) ||
        source.impact !== (command.impact ?? null) || source.until_at !== timestamp(command.untilAt) ||
        source.begins_at !== timestamp(command.beginsAt) || source.ends_at !== timestamp(command.endsAt))) {
     throw new AppError(422, 'invalid', 'confirm a corrective notice for the material change');
@@ -155,13 +155,15 @@ function countEditorialAttempt(db: Database, pageId: string, actor: string, now:
   });
 }
 
-export function closeMaskedMaintenance(db: Database, pageId: string, at: string): void {
+const latestMasked = `(
+  SELECT masked_at FROM updates WHERE report_id=reports.id AND public_visible=1 AND action<>'translate'
+  AND logical_event_id=(SELECT logical_event_id FROM updates WHERE report_id=reports.id AND action='publish' ORDER BY revision DESC LIMIT 1)
+  ORDER BY revision DESC LIMIT 1
+) IS NOT NULL`;
+
+export function closeMaskedReports(db: Database, pageId: string, at: string): void {
   db.run(`UPDATE reports SET status='closed',closed_at=?,updated_at=?
-    WHERE page_id=? AND kind='maintenance' AND status='open' AND (
-      SELECT masked_at FROM updates WHERE report_id=reports.id AND public_visible=1 AND action<>'translate'
-      AND logical_event_id=(SELECT logical_event_id FROM updates WHERE report_id=reports.id AND action='publish' ORDER BY revision DESC LIMIT 1)
-      ORDER BY revision DESC LIMIT 1
-    ) IS NOT NULL`, [at, at, pageId]);
+    WHERE page_id=? AND status='open' AND ${latestMasked}`, [at, at, pageId]);
 }
 
 export class Editorial {
@@ -191,7 +193,7 @@ export class Editorial {
           WHERE u.report_id=? AND u.public_visible=1
         ) UPDATE updates SET masked_at=COALESCE(masked_at,?) WHERE report_id=? AND revision IN descendants RETURNING revision`,
         [root, row.report_id, at, row.report_id]);
-        closeMaskedMaintenance(db, scope.pageId, at);
+        closeMaskedReports(db, scope.pageId, at);
         db.run('UPDATE pages SET editorial_version=editorial_version+1 WHERE id=?', [scope.pageId]);
         requestProjection(this.stores, scope, 'privacy-mask');
         this.audit.record({ scope, actor: { type: 'staff', id: session.userId }, action: 'editorial.mask', targetType: 'update',
@@ -295,7 +297,11 @@ export class Editorial {
             throw new AppError(422, 'invalid', 'incident cannot carry a maintenance interval');
           }
           const source = reviewedSource(db, envId, pageId, report?.id ?? '', command);
+          if (command.action === 'correct' && command.notify && command.nextAt !== null && command.nextAt <= now)
+            throw new AppError(422, 'invalid', 'next update must be in the future');
           if (command.action === 'publish') {
+            if (report && db.get(`SELECT 1 FROM reports WHERE id=? AND ${latestMasked}`, [report.id]))
+              throw new AppError(409, 'conflict', 'start a new report after a privacy withdrawal');
             validatePublication(command, report, now);
             if (kind === 'maintenance') {
               const previousInterval = report && db.get<{ begins_at: string | null; ends_at: string | null }>(`SELECT begins_at,ends_at FROM updates

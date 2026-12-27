@@ -263,6 +263,7 @@ export class StaffAccess {
       this.denied('staff.login', row?.id ?? 'unidentified');
       throw new AppError(401, 'auth', 'verification failed');
     }
+    const upgrade = row.password_hash.startsWith('scrypt$16384$8$1$') ? await hashPassword(password) : undefined;
     const challenge = randomToken();
     const id = `mfa-${randomUUID()}`;
     const csrf = hmacSha256Hex(this.csrfKey, id);
@@ -270,6 +271,7 @@ export class StaffAccess {
       const active = this.db.get('SELECT id FROM staff_users WHERE id = ? AND status = ? AND password_hash = ? AND recovery_pending = 0',
         [row.id, 'active', row.password_hash]);
       if (!active) throw new AppError(401, 'auth', 'verification failed');
+      if (upgrade) this.db.run('UPDATE staff_users SET password_hash=? WHERE id=?', [upgrade, row.id]);
       this.db.run('DELETE FROM mfa_challenges WHERE user_id = ? OR expires_at <= ?', [row.id, formatUtc(this.now)]);
       this.db.run(`INSERT INTO mfa_challenges (id,user_id,token_hash,csrf_token,expires_at,created_at)
         VALUES (?,?,?,?,?,?)`, [id, row.id, this.digest(challenge, 'challenge'), csrf, formatUtc(this.now + CHALLENGE_MS), formatUtc(this.now)]);

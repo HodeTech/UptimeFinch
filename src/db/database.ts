@@ -13,6 +13,12 @@ export interface Migration {
   sql: string;
 }
 
+// SQLite reserves the literal prefix `sqlite_` (case-insensitive). GLOB is
+// case-sensitive, so a LIKE pattern would treat `_` as a wildcard and hide
+// attacker-named objects such as `sqliteXhidden`.
+export const schemaObjectsSql =
+  "SELECT type,name,sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' ORDER BY type,name";
+
 function preparePath(filePath:string){
     const memory = filePath === ':memory:';
     const info = memory ? undefined : fs.lstatSync(filePath, { throwIfNoEntry: false });

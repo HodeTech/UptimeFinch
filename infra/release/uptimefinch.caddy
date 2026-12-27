@@ -9,7 +9,7 @@
 		respond "Service unavailable" {err.status_code}
 	}
 	header {
-		Strict-Transport-Security "max-age=86400"
+		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin"
 		Permissions-Policy "camera=(), microphone=(), geolocation=()"
@@ -36,6 +36,7 @@
 	}
 }
 www.uptimefinch.com {
+	import uf_common
 	redir https://uptimefinch.com{uri} permanent
 }
 uptimefinch.com {
@@ -71,6 +72,7 @@ admin.uptimefinch.com {
 	}
 }
 management.uptimefinch.com {
+	log_skip
 	import uf_common
 	header X-Robots-Tag "noindex, nofollow"
 	@applications {

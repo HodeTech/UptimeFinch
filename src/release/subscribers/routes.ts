@@ -217,7 +217,7 @@ export function removals(getJournal: () => Journal, store?: Store, held: () => b
       422: w.invalid,
     };
     const msg = errors[code] ?? w.expired;
-    if (code === 429 || code === 503) c.header('Retry-After', code === 429 ? '3600' : '60');
+    if (code === 429 || code === 503) c.header('Retry-After', code === 429 && e instanceof AppError ? String(e.retryAfterSeconds ?? 3600) : '60');
     return c.html(screen(l, msg, nextSteps(c, l, store)), code as 422);
   });
   app.use('*', async (c, next) => {
@@ -227,6 +227,9 @@ export function removals(getJournal: () => Journal, store?: Store, held: () => b
       'Content-Security-Policy',
       "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
     );
+    c.header('Cross-Origin-Opener-Policy', 'same-origin');
+    c.header('Cross-Origin-Resource-Policy', 'same-origin');
+    c.header('X-Frame-Options', 'DENY');
     c.header('X-Content-Type-Options', 'nosniff');
     check((c.req.header('host') ?? new URL(c.req.url).host) === new URL(origin).host, 403);
     check(['GET', 'HEAD', 'POST'].includes(c.req.method), 405);
@@ -393,6 +396,7 @@ export function subscribe(store: Store, journal: Journal, held: () => boolean = 
     check(!held(), 503);
     const { digest, csrf } = session(c, journal, 'preferences');
     check(safeEqualText(field(f, 'csrf'), csrf), 403);
+    store.limit('preference-changes', digest, 30, minute);
     const { info } = managed(store, digest);
     const l = language(c, info.settings.languages, info.settings.primary);
     try {
@@ -405,6 +409,7 @@ export function subscribe(store: Store, journal: Journal, held: () => boolean = 
   });
   app.post('/events', async (c) => {
     check(!c.req.header('content-encoding') && c.req.header('content-type') === 'application/json', 415);
+    store.limit('subscriber-event', ip(c), 300, minute);
     const raw = await readText(c, 8192);
     const time = c.req.header('x-event-time') ?? '',
       signature = c.req.header('x-event-signature') ?? '';

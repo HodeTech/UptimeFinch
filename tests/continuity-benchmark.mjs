@@ -17,7 +17,7 @@ import { evaluateOne } from '../src/release/monitoring/evaluate.ts';
 import { publishOne } from '../src/release/publication.ts';
 import { identity, services } from '../src/release/identity.ts';
 import { validateDutyRoster } from '../src/release/monitoring/config.ts';
-import { reader } from '../src/release/public.ts';
+import { reader } from './support/reader.ts';
 
 function sample(values, attempts = values.length) {
   values.sort((a, b) => a - b);

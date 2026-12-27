@@ -318,7 +318,8 @@ function urgentRetry(job: Job, state: string, cancelReady: boolean) {
   return cancelReady && job.cancelCheck !== 2 && ['queued', 'scheduled', 'retry_wait'].includes(state);
 }
 async function follow(store: Store, client: Client, item: Job, route: Route, prevent: boolean, cancelReady: boolean) {
-  const cancel = !allowed(store, route, item);
+  // Authority is deliberately erased at handoff. These states are read-only.
+  const cancel = handedOff(item) ? !!item.cancel : !allowed(store, route, item);
 
   const job = store.db.get<Job>(
     `UPDATE hc_outbox SET epoch=epoch+1,lease=?,cancel=?,cancelCheck=?
@@ -340,7 +341,7 @@ async function follow(store: Store, client: Client, item: Job, route: Route, pre
           Number(cancel),
           Number(cancel && !prevent && urgentRetry(job, result.state, cancelReady)),
           store.now,
-          store.now + (result.state === 'unknown' ? 5 * minute : 15000),
+          store.now + (['unknown', 'submitted', 'delayed'].includes(result.state) ? 5 * minute : 15000),
           job.id,
         ]
       );
@@ -371,6 +372,9 @@ function followFailure(store: Store, job: Job, prevent: boolean, e: unknown) {
   throw e;
 }
 
+function handedOff(job: Job) {
+  return job.state === 'submitted' || job.state === 'delayed';
+}
 function cancellable(job: Job) {
   return ['scheduled', 'queued', 'retry_wait', 'dispatching'].includes(job.state);
 }
@@ -603,16 +607,21 @@ export function worker(
   // by an urgent message cancellation. Pending submissions always keep their lease.
   function candidate(lane: 'status' | 'lookup' | 'cancel', prior: Feed) {
     const filter = {
-      status: "message IS NOT NULL AND lease<=? AND (NOT cancel OR cancelCheck<>0 OR state='unknown' OR ?)",
+      status: `message IS NOT NULL AND lease<=? AND (NOT cancel OR cancelCheck<>0 OR state='unknown' OR ?
+        OR state IN ('submitted','delayed'))`,
       lookup: "state='pending' AND uncertain AND lease<=? AND (cancelCheck<>0 OR result IS NOT NULL OR ((NOT cancel OR ?) AND lookup<>2))",
       cancel: `cancel AND cancelCheck=0 AND result IS NULL AND state<>'unknown' AND (message IS NOT NULL OR (uncertain AND lease<=?))`,
     }[lane];
-    const params = [scope, profile, store.now, store.now];
+    const postDispatch = lane === 'status' && prior.phase === 'live'
+      ? " OR (state IN ('submitted','delayed') AND admitted>?)" : '';
+    const params = [scope, profile, store.now];
+    if (postDispatch) params.push(store.now - prior.retentionDays * day);
+    params.push(store.now);
     if (lane !== 'cancel') params.push(Number(disabled('cancel') || prior.cancelRetry > store.now));
     const index = lane === 'lookup' ? 'hc_reconcile_due' : 'hc_profile_jobs';
     return store.db.get<Job>(
       `SELECT * FROM hc_outbox INDEXED BY ${index} WHERE scope=? AND purpose=? AND api=2 AND due<=?
-       AND state IN ('pending','scheduled','queued','retry_wait','dispatching','unknown')
+       AND (state IN ('pending','scheduled','queued','retry_wait','dispatching','unknown')${postDispatch})
        AND coalesce(reason,'') NOT LIKE 'reconcile_%' AND ${filter}
        ${prior.phase === 'held' ? "AND reason='policy_drift' AND message IS NOT NULL" : ''}
        ORDER BY due,rowid LIMIT 1`, params);
@@ -621,7 +630,7 @@ export function worker(
     const { prior } = cycle;
     const item = candidate(lane, prior);
     if (!item) return 'idle';
-    if (!item.cancel && withdraw(store, route, item)) {
+    if (!item.cancel && !handedOff(item) && withdraw(store, route, item)) {
       store.db.run('UPDATE hc_outbox SET cancel=1 WHERE id=? AND epoch=?', [item.id, item.epoch]);
       if (lane === 'lookup' || (cancellable(item) && !item.cancelCheck)) return 'withdrawn';
     }

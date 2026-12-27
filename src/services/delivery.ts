@@ -175,7 +175,7 @@ export class Delivery {
         AND u.public_visible=1 AND u.action IN ('publish','correct') ORDER BY u.created_at,u.rowid LIMIT 20`, [envId]);
       for (const update of updates) {
         const publishedAt = update.released_at;
-        const deadline = Math.min(parseUtc(update.created_at) + EXPIRY,
+        const deadline = Math.min(publishedAt + EXPIRY,
           update.stage === 'scheduled' && update.begins_at ? parseUtc(update.begins_at) : Infinity,
           update.stage === 'active' && update.ends_at ? parseUtc(update.ends_at) : Infinity);
         if (deadline <= now || this.supersededProgress(db, update)) {

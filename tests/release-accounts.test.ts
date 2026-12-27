@@ -282,3 +282,18 @@ test('The plan chooser describes the active capacity policy', async (t) => {
   assert.match(await (await env.request('management', '/signup')).text(), /shared across/u);
   assert.match(await (await env.request('management', '/signup?lang=tr')).text(), /ortak/u);
 });
+
+test('ending sessions preserves an applicant’s backup while custody actions require evidence and protect peers', async (t) => {
+  const j = release(t, true);
+  const { a, b } = await custodians(j);
+  const user = await j.signIn('management', address);
+  assert.equal((await user.post('/account', { action: 'backup' })).status, 200);
+  assert.ok(canRecover(j.store, user.principal));
+  assert.equal((await user.post('/account', { action: 'terminate' })).status, 303);
+  assert.equal((await user.get('/account')).status, 401);
+  assert.ok(canRecover(j.store, user.principal));
+  assert.equal((await a.post('/account/custody', { target: user.principal, action: 'suspend' })).status, 422);
+  assert.equal((await a.post('/account/custody', { target: b.principal, action: 'suspend', evidence })).status, 403);
+  assert.equal((await b.get('/account')).status, 200);
+  validateAccounts(j.store.db.raw);
+});

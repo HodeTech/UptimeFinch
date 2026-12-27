@@ -95,12 +95,7 @@ function validateContactFields(data: URLSearchParams) {
 export function receive(site: Hono, store: Store) {
   site.post('/contact', async (c) => {
     const network = ip(c);
-    try {
-      store.limit('contact-ip', network, 5);
-    } catch (error) {
-      if (!(error instanceof AppError) || error.status !== 429) throw error;
-      return contactDraft(c, store, await body(c, 40000), 429);
-    }
+    store.limit('contact-ip', network, 5);
     const data = await body(c, 40000);
     let issue = 'email';
     try {
@@ -396,8 +391,10 @@ export function inbox(app: Hono, store: Store) {
     );
   });
   app.post('/inbox', async (c) => {
+    account(c, store, 'admin');
     const f = await body(c, 1024),
       user = account(c, store, 'admin', f);
+    store.limit('inbox-action', user.id, 120, 60000);
     const id = field(f, 'id'),
       action = field(f, 'action');
     db.transaction(() => {

@@ -1,6 +1,6 @@
 import { Database } from '../../db/database.ts';
 import { randomToken } from '../../lib/crypto.ts';
-import { check, day, type Store } from '../core.ts';
+import { check, checkSchema, day, type Store } from '../core.ts';
 import { staffFactors } from '../accounts/recovery.ts';
 import { reminders } from './deadlines.ts';
 
@@ -86,10 +86,19 @@ export class Continuity {
   ) {
     check(store.config.operations && !store.continuity, 503);
     const local = anchor(store);
-    this.db = new Database(file, ledgerSchema, store.clock, undefined, (db) => {
-      check(!local && initialize, 503);
-      db.run('INSERT INTO anchor VALUES(1,?,0)', [randomToken()]);
-    });
+    this.db = new Database(
+      file,
+      ledgerSchema,
+      store.clock,
+      (db) => {
+        const applied = db.all<{ version: number }>('SELECT version FROM schema_migrations ORDER BY version');
+        checkSchema(db, ledgerSchema.slice(0, applied.length));
+      },
+      (db) => {
+        check(!local && initialize, 503);
+        db.run('INSERT INTO anchor VALUES(1,?,0)', [randomToken()]);
+      }
+    );
     try {
       this.db.exec('PRAGMA synchronous=FULL; PRAGMA secure_delete=ON');
       const row = this.db.get<{ nonce: string; revision: number }>('SELECT * FROM anchor WHERE id=1');

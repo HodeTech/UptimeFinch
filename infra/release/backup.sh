@@ -3,6 +3,9 @@ set -euo pipefail
 umask 077
 : "${RESTIC_REPOSITORY:?}" "${CREDENTIALS_DIRECTORY:?}"
 export RESTIC_PASSWORD_FILE=$CREDENTIALS_DIRECTORY/backup.password
+for file in "$RESTIC_PASSWORD_FILE" "$CREDENTIALS_DIRECTORY/backup.env"; do
+  [[ -f $file && -s $file && ! -L $file && $(stat -c '%a:%h' "$file") =~ ^[46]00:1$ ]]
+done
 cd /var/lib/uf-backup
 exec 9>backup.lock
 flock -n 9

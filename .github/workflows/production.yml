@@ -132,10 +132,9 @@ jobs:
           systemd-analyze verify --man=no "$RUNNER_TEMP"/units/*
       - name: Import LCOV into the configured SonarQube Cloud project
         if: >-
-          github.event_name == 'pull_request' &&
+          github.event_name == 'push' &&
+          github.ref == 'refs/heads/Master' &&
           github.repository == 'HodeTech/UptimeFinch' &&
-          github.event.pull_request.head.repo.full_name == github.repository &&
-          github.head_ref == 'development' &&
           vars.SONAR_CI_ENABLED == 'true'
         uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
         env:

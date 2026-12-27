@@ -6,6 +6,67 @@ import { check } from '../core.ts';
 const limit = 768 * 1024;
 const headerLimit = 2048 - 2; // The opening CRLF was consumed with the preceding delimiter.
 
+// Bound concurrent form readers and slow uploads independently of the total
+// account budget, matching the logo reader's resource discipline.
+let reading = 0;
+const readers = new Map<string, number>();
+function busy() {
+  throw new AppError(429, 'throttled', 'Upload busy', { retryAfterSeconds: 5 });
+}
+function reserve(actor: string) {
+  const count = readers.get(actor) ?? 0;
+  if (reading >= 8 || count >= 2) busy();
+  reading += 1;
+  readers.set(actor, count + 1);
+  return () => {
+    reading -= 1;
+    const remaining = readers.get(actor)! - 1;
+    if (remaining) readers.set(actor, remaining);
+    else readers.delete(actor);
+  };
+}
+async function readBounded(c: Context, actor: string, maxBytes: number): Promise<Buffer> {
+  const declared = c.req.header('content-length');
+  check(declared === undefined || (/^\d+$/u.test(declared) && Number(declared) <= maxBytes), 413);
+  const body = c.req.raw.body;
+  check(body && !body.locked, 400);
+  const release = reserve(actor);
+  const stream = body.getReader();
+  let timedOut = false;
+  const deadline = setTimeout(() => {
+    timedOut = true;
+    void stream.cancel().catch(() => {});
+  }, 10_000);
+  let data = Buffer.alloc(0);
+  let size = 0;
+  try {
+    for (;;) {
+      const chunk = await stream.read();
+      check(!timedOut, 408);
+      if (chunk.done) break;
+      check(size + chunk.value.byteLength <= maxBytes, 413);
+      const required = size + chunk.value.byteLength;
+      if (required > data.length) {
+        const grown = Buffer.alloc(Math.min(maxBytes, Math.max(required, data.length * 2, 1024)));
+        data.copy(grown, 0, 0, size);
+        data = grown;
+      }
+      data.set(chunk.value, size);
+      size += chunk.value.byteLength;
+    }
+    check(declared === undefined || Number(declared) === size, 400);
+    return data.subarray(0, size);
+  } catch (error) {
+    void stream.cancel().catch(() => {});
+    if (error instanceof AppError) throw error;
+    throw new AppError(timedOut ? 408 : 400, 'invalid', timedOut ? 'Upload timed out' : 'Malformed UTF-8 form');
+  } finally {
+    clearTimeout(deadline);
+    stream.releaseLock();
+    release();
+  }
+}
+
 // Only a complete boundary line terminates a part. A closing line can also end at EOF.
 function boundary(data: Buffer, marker: Buffer, offset: number, eof: boolean) {
   for (let end = data.indexOf(marker, offset); end >= 0; end = data.indexOf(marker, end + 1)) {
@@ -61,43 +122,22 @@ function multipartReader(delimiter: string) {
   };
 }
 
-async function readMultipart(c: Context, delimiter: string) {
-  const declared = c.req.header('content-length');
-  check(declared === undefined || (/^\d+$/u.test(declared) && Number(declared) <= limit), 413);
-  const stream = c.req.raw.body?.getReader();
-  check(stream, 400);
-  const data = Buffer.alloc(limit);
-  const scan = multipartReader(delimiter);
-  let size = 0;
-  try {
-    for (;;) {
-      const chunk = await stream.read();
-      if (chunk.done) break;
-      check(size + chunk.value.byteLength <= limit, 413);
-      data.set(chunk.value, size);
-      size += chunk.value.byteLength;
-      scan(data.subarray(0, size), false);
-    }
-    check(declared === undefined || Number(declared) === size, 400);
-    return scan(data.subarray(0, size), true);
-  } catch (error) {
-    void stream.cancel().catch(() => {});
-    if (error instanceof AppError) throw error;
-    throw new AppError(400, 'invalid', 'Malformed UTF-8 form');
-  } finally {
-    stream.releaseLock();
-  }
-}
-
 // Browser-generated form subset, UTF-8 only, no nested bodies, encoding or extra files.
 // Bound the stream independently of any Content-Length.
-export async function multipart(c: Context) {
+export async function multipart(c: Context, actor: string) {
   const match = /^multipart\/form-data;\s*boundary=(?:"([\w.+-]{1,70})"|([\w.+-]{1,70}))$/iu.exec(
     c.req.header('content-type') ?? ''
   );
   check(match && !c.req.header('content-encoding'), 415);
   const delimiter = '--' + (match[1] ?? match[2]);
-  const parts = await readMultipart(c, delimiter);
+  const data = await readBounded(c, actor, limit);
+  let parts: string[];
+  try {
+    parts = multipartReader(delimiter)(data, true);
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+    throw new AppError(400, 'invalid', 'Malformed UTF-8 form');
+  }
   const f = new URLSearchParams();
   const seen = new Set<string>();
   for (const part of parts) {
@@ -130,4 +170,18 @@ export async function multipart(c: Context) {
     f.set(name, data);
   }
   return f;
+}
+
+export async function admissionForm(c: Context, actor: string) {
+  check(
+    !c.req.header('content-encoding') &&
+      /^application\/x-www-form-urlencoded(?:;\s*charset=utf-8)?$/iu.test(c.req.header('content-type') ?? ''),
+    415
+  );
+  const data = await readBounded(c, actor, limit);
+  try {
+    return new URLSearchParams(new TextDecoder('utf-8', { fatal: true }).decode(data));
+  } catch {
+    throw new AppError(400, 'invalid', 'Malformed UTF-8 form');
+  }
 }

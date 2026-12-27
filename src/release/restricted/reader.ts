@@ -1,3 +1,4 @@
+import { AppError } from '../../lib/errors.ts';
 import { Hono, type Context } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
 import { randomToken, safeEqualText, sha256Hex } from '../../lib/crypto.ts';
@@ -68,9 +69,15 @@ export function restrictedReader(store: Store) {
   const app = new Hono();
   const pending = new Map<
     string,
-    { scope: string; browser: string; saml: ReturnType<typeof federation>; roster: number; expires: number }
+    { scope: string; network: string; browser: string; saml: ReturnType<typeof federation>; roster: number; expires: number }
   >();
-  app.onError((_, c) => denied(c));
+  app.onError((error, c) => {
+    if (error instanceof AppError && (error.status === 429 || error.status === 503)) {
+      c.header('Retry-After', String(error.retryAfterSeconds ?? 60));
+      return c.text(t(c)('Please try again later.', 'Lütfen daha sonra tekrar deneyin.'), error.status);
+    }
+    return denied(c);
+  });
   app.notFound(denied);
   app.use('*', async (c, next) => {
     c.header('cache-control', 'private, no-store');
@@ -81,7 +88,9 @@ export function restrictedReader(store: Store) {
     c.header('x-robots-tag', 'noindex, nofollow, noarchive');
     c.header('referrer-policy', 'no-referrer');
     c.header('x-content-type-options', 'nosniff');
-    c.header('cross-origin-resource-policy', 'same-origin');
+    c.header('Cross-Origin-Opener-Policy', 'same-origin');
+    c.header('Cross-Origin-Resource-Policy', 'same-origin');
+    c.header('X-Frame-Options', 'DENY');
     check(store.config.operations === true && !store.onHold() && new URL(c.req.url).origin === origin, 403);
     await next();
   });
@@ -94,7 +103,8 @@ export function restrictedReader(store: Store) {
         pending.delete(key);
         store.db.run('DELETE FROM restricted_request WHERE relay=?', [key]);
       }
-    capacity(pending, c.req.param('id'), now);
+    const network = store.hash('private-pending', ip(c));
+    capacity(pending, c.req.param('id'), network, now);
     store.db.run('DELETE FROM restricted_request WHERE expires<=?', [now]);
     store.db.run('DELETE FROM restricted_session WHERE expires<=? OR lastSeen<=?', [now, now - 15 * minute]);
     const b = binding(store, c.req.param('id'));
@@ -104,7 +114,7 @@ export function restrictedReader(store: Store) {
     const saml = federation(b, challenge);
     const location = await saml.getAuthorizeUrlAsync(relay, {});
     check(binding(store, b.id).roster === b.roster, 403);
-    capacity(pending, b.id, store.now);
+    capacity(pending, b.id, network, store.now);
     check(store.now < now + approvalWindow, 403);
     const key = sha256Hex(relay);
     store.db.run('INSERT INTO restricted_request VALUES(?,?,?,?,?)', [
@@ -116,6 +126,7 @@ export function restrictedReader(store: Store) {
     ]);
     pending.set(key, {
       scope: b.id,
+      network,
       browser: sha256Hex(browser),
       saml,
       roster: b.roster,

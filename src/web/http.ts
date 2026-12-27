@@ -90,9 +90,11 @@ export function configureHttp(app: Hono, staffOrigin?: string, workforce = false
       (c.res.status === 304 && c.res.headers.has('Vary') && !c.req.path.startsWith('/v1/'));
     // HTML forms need a real Origin on navigation POSTs. Omit paths and query proofs from referrers.
     c.header('Referrer-Policy', html ? 'strict-origin' : 'no-referrer');
+    c.header('Cross-Origin-Opener-Policy', 'same-origin');
+    c.header('Cross-Origin-Resource-Policy', 'same-origin');
     c.header('X-Frame-Options', 'DENY');
     const styles = staffOrigin && html ? "style-src 'unsafe-inline' 'self'; img-src 'self'; font-src 'self'" : "style-src 'unsafe-inline'";
-    c.header('Content-Security-Policy', `default-src 'none'; ${styles}; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`);
+    if (!c.res.headers.has('Content-Security-Policy')) c.header('Content-Security-Policy', `default-src 'none'; ${styles}; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`);
     if (!c.res.headers.get('Cache-Control')) c.header('Cache-Control', 'no-store');
   });
   app.onError(async (error, c) => {
@@ -107,20 +109,28 @@ export function configureHttp(app: Hono, staffOrigin?: string, workforce = false
 }
 
 export async function readText(c: Context, maxBytes: number): Promise<string> {
+  if ((c.req.header('content-encoding') ?? 'identity').trim().toLowerCase() !== 'identity')
+    throw new AppError(415, 'invalid', 'unsupported content encoding');
   const declared = c.req.header('content-length');
   if (declared !== undefined && (!/^\d+$/u.test(declared) || Number(declared) > maxBytes)) {
     throw new AppError(413, 'size', 'request body exceeds limit');
   }
   const reader = c.req.raw.body?.getReader();
   if (!reader) throw new AppError(400, 'invalid', 'request body required');
+  let timedOut = false;
+  const deadline = setTimeout(() => {
+    timedOut = true;
+    void reader.cancel().catch(() => {});
+  }, 10_000);
   let bytes = Buffer.alloc(0);
   let size = 0;
   try {
     while (true) {
       const value = await reader.read();
+      if (timedOut) throw new AppError(408, 'invalid', 'request timed out');
       if (value.done) break;
       if (size + value.value.length > maxBytes) {
-        await reader.cancel();
+        void reader.cancel().catch(() => {});
         throw new AppError(413, 'size', 'request body exceeds limit');
       }
       const required = size + value.value.length;
@@ -137,6 +147,7 @@ export async function readText(c: Context, maxBytes: number): Promise<string> {
     if (error instanceof AppError) throw error;
     throw new AppError(400, 'invalid', 'request body is not valid UTF-8');
   } finally {
+    clearTimeout(deadline);
     reader.releaseLock();
   }
 }

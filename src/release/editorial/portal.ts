@@ -278,6 +278,7 @@ export function editorialRoutes(management: Hono, store: Store) {
     });
   });
   management.post('/updates', async (c) => {
+    account(c, store, 'management');
     const f = await body(c, 80 * 1024);
     const user = account(c, store, 'management', f);
     const id = field(f, 'id'),

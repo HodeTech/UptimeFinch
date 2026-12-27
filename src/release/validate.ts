@@ -1,3 +1,4 @@
+import { privateFile } from '../lib/private-file.ts';
 import { knownEdition } from './hodeconnect/content.ts';
 import type { Profile } from './hodeconnect/catalog.ts';
 import { ledgerSchema } from './operations/continuity.ts';
@@ -9,8 +10,8 @@ import { validateMigration } from './migration/schema.ts';
 import { validateCosts } from './commerce/resources.ts';
 import { validateBook } from './commerce/book.ts';
 import { validateCommerce } from './commerce/schema.ts';
-import { validateTerms } from './operations/terms.ts';
-import { validateTeam } from './team/schema.ts';
+import { validateOwnership, validateTerms } from './operations/terms.ts';
+import { validateMembers, validateTeam } from './team/schema.ts';
 import { validateAccounts } from './accounts/schema.ts';
 import { validateAdmissions } from './admissions/validate.ts';
 import { Database, verifyMigrations } from '../db/database.ts';
@@ -42,7 +43,7 @@ import {
 
 const dir = process.env.CREDENTIALS_DIRECTORY ?? process.env.UF_CONFIG ?? '/etc/uptimefinch';
 check(dir.startsWith('/'));
-const config = parseStrictJson(readFileSync(dir + '/production.json', 'utf8'), 131072, 10) as Settings & {
+const config = parseStrictJson(new TextDecoder('utf-8', { fatal: true }).decode(privateFile(dir + '/production.json', 131072)), 131072, 10) as Settings & {
   mailKey: string;
 };
 productionSettings(config);
@@ -151,6 +152,10 @@ try {
   } finally {
     if (prefix) reference.close();
   }
+  check(!db.prepare(`SELECT 1 FROM events WHERE typeof(at)<>'integer' OR typeof(actor)<>'text'
+    OR typeof(action)<>'text' OR action='' OR typeof(entity)<>'text' LIMIT 1`).get());
+  validateMembers(db);
+  validateOwnership(db, config);
   if (revision >= 19) validateRequestStore(db);
   if (revision >= 15) validateCommerce(db);
   if (revision >= 16) {

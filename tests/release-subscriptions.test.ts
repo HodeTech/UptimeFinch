@@ -16,7 +16,7 @@ import { hmacSha256Hex } from '../src/lib/crypto.ts';
 import { removals } from '../src/release/subscribers/routes.ts';
 import { portals } from '../src/release/app.ts';
 import { Telemetry } from '../src/release/telemetry.ts';
-import { reader } from '../src/release/public.ts';
+import { reader } from './support/reader.ts';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -639,6 +639,7 @@ test('uncertain handoff retains usage across rollover, callback correlation, glo
       body: raw,
       headers: {
         'content-type': 'application/json',
+        'x-real-ip': '192.0.2.1',
         'x-event-time': stamp,
         'x-event-signature': signed ? hmacSha256Hex(store.config.subscribers!.callback, stamp + '.' + raw) : 'bad',
       },
@@ -1405,6 +1406,7 @@ test('callback content, window, quarantine and known-message replay', async (t) 
       body: raw,
       headers: {
         'content-type': 'application/json',
+        'x-real-ip': '192.0.2.1',
         'x-event-time': String(at),
         'x-event-signature': hmacSha256Hex(store.config.subscribers!.callback, at + '.' + raw),
         ...extra,

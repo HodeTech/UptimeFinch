@@ -1,4 +1,4 @@
-import { reader } from '../src/release/public.ts';
+import { reader } from './support/reader.ts';
 import { rotation } from '../src/release/monitoring/rotation.ts';
 import { mkdtempSync, writeFileSync, rmSync, symlinkSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';

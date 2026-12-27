@@ -1,3 +1,4 @@
+import { reservedApplication } from './reservations.ts';
 import {
   validatePreferences,
   checkDestination,
@@ -285,7 +286,7 @@ export function validateProposal(store: Store, a: Application, data: Candidate, 
       !store.db.get(
         `SELECT 1 FROM platforms WHERE domain=?
       UNION ALL SELECT 1 FROM trial_history WHERE domain=?
-      UNION ALL SELECT 1 FROM admission_application WHERE domain=? AND id<>? AND state IN ('submitted','preparing','ready') LIMIT 1`,
+      UNION ALL SELECT 1 FROM admission_application a WHERE domain=? AND id<>? AND ${reservedApplication} LIMIT 1`,
         [d.domain, d.domain, d.domain, a.id]
       ),
       409
@@ -318,7 +319,7 @@ export function validateProposal(store: Store, a: Application, data: Candidate, 
     !store.db.get(
       `SELECT 1 FROM pages WHERE host IN (SELECT value FROM json_each(?))
  UNION ALL SELECT 1 FROM host_claim WHERE host IN (SELECT value FROM json_each(?))
- UNION ALL SELECT 1 FROM admission_application WHERE id<>? AND host IN (SELECT value FROM json_each(?)) AND state IN ('submitted','preparing','ready')
+ UNION ALL SELECT 1 FROM admission_application a WHERE id<>? AND host IN (SELECT value FROM json_each(?)) AND ${reservedApplication}
  LIMIT 1`,
       [names, names, a.id, names]
     ),

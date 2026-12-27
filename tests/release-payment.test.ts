@@ -171,6 +171,22 @@ test('Scoped coupons are reserved, rechecked, removable and cannot silently fall
   validate();
 });
 
+test('Reapplying an active admission coupon keeps its original absolute expiry', async (t) => {
+  const { env, app, store, coupon, campaign, validate } = await prepare(t);
+  const code = campaign(100);
+  assert.equal((await coupon(code)).status, 303);
+  const first = store.db.get<{ expires: number }>('SELECT expires FROM admission_discount WHERE application=?', [
+    app.id,
+  ])!;
+  env.advance(4 * minute);
+  assert.equal((await coupon(code)).status, 303);
+  assert.equal(
+    store.db.get<{ expires: number }>('SELECT expires FROM admission_discount WHERE application=?', [app.id])?.expires,
+    first.expires
+  );
+  validate();
+});
+
 test('Partial discount still needs transfer. Staff admin may confirm once, after fresh verification', async (t) => {
   const { env, app, store, submit, coupon, campaign, draft, validate } = await prepare(t, 'launch');
   assert.equal((await coupon(campaign(25))).status, 303);
@@ -445,4 +461,95 @@ test('a full hold recovers only editable values from an invalid reviewed candida
     assert.doesNotMatch(copy, /private-owner|private-digest| · forest| · en\n/);
     assert.equal(app.get().candidate, before);
   }
+});
+
+test('an order keeps its address through changes and edits, but a saved initial draft reserves nothing', async (t) => {
+  const { env, app, draft, validate } = await prepare(t);
+  const other = await draft('second@example.test', app.fields.domain);
+  const submit = await other.payment();
+  await app.submit();
+  const { first, act } = await reviewers(env, app);
+  assert.equal((await act(first, 'claim')).status, 303);
+  assert.equal((await act(first, 'changes', { reason: 'Check service' })).status, 303);
+  assert.equal((await other.user.post(path, submit)).status, 409);
+  assert.equal((await app.user.post(path, { ...app.data(), action: 'edit' })).status, 303);
+  assert.equal((await other.user.post(path, submit)).status, 409);
+  await app.apply();
+  assert.equal(app.get().state, 'submitted');
+  validate();
+});
+
+test('unpaid orders close without a settlement and return capacity, even during an edit', async (t) => {
+  const { env, app, submit, campaign, coupon, validate, store, draft } = await prepare(t);
+  const code = campaign(25);
+  assert.equal((await coupon(code)).status, 303);
+  const receipt = await submit();
+  const withdrawal = { ...app.data(), action: 'withdraw', unpaid: 'yes' };
+  assert.match(await (await app.user.get(path + '?id=' + app.id)).text(), /Withdraw application/);
+  assert.equal((await app.user.post(path, { ...withdrawal, unpaid: '' })).status, 409);
+  assert.equal((await app.user.post(path, { ...app.data(), action: 'edit' })).status, 303);
+  assert.equal((await app.user.post(path, withdrawal)).status, 409);
+  env.advance(7 * day - 1);
+  store.cleanup();
+  assert.equal(app.get().state, 'draft');
+  env.advance(1);
+  store.cleanup();
+  assert.equal(app.get().reason, 'expired');
+  assert.equal(order(store, app.id)?.reference, receipt.reference);
+  validate();
+  const next = await draft('replacement@example.test', app.fields.domain);
+  assert.equal((await next.user.post(path, await next.payment())).status, 303);
+  const close = { ...next.data(), action: 'withdraw', unpaid: 'yes' };
+  for (let i = 0; i < 2; i++) assert.equal((await next.user.post(path, close)).status, 303);
+  assert.equal(next.get().reason, 'withdrawn');
+  validate();
+});
+
+test('only scoped transfer staff can close an unpaid order and a stale confirmation cannot reopen it', async (t) => {
+  const { env, app, submit, validate, store, campaign, coupon, draft } = await prepare(t);
+  const code = campaign(50);
+  assert.equal((await coupon(code)).status, 303);
+  const receipt = await submit();
+  const close = { ...app.data(), action: 'closeTransfer', reference: receipt.reference, unpaid: 'yes' };
+  assert.equal((await app.user.post(path, close)).status, 403);
+  const finance = env.staff[0]!;
+  finance.roles.push('finance');
+  finance.financeDomains = ['other.example.org'];
+  const wrong = await env.signIn('admin', finance.email);
+  assert.equal((await wrong.post(path, close)).status, 403);
+  finance.financeDomains = [app.fields.domain];
+  env.advance(minute);
+  const staff = await env.signIn('admin', finance.email);
+  assert.equal((await staff.post(path, close)).status, 303);
+  assert.equal((await staff.post(path, receipt)).status, 409);
+  assert.equal(order(store, app.id)?.confirmed, null);
+  const closed = path + '?transfers=closed&transferSearch=' + receipt.reference;
+  assert.ok((await (await staff.get(closed)).text()).includes(receipt.reference));
+  const details = await (await staff.get(path + '?transfer=' + app.id)).text();
+  assert.match(details, /Order closed/);
+  assert.doesNotMatch(details, /value="confirmTransfer"/);
+  const other = await draft('next@example.test', app.fields.domain);
+  assert.equal((await other.user.post(path, { ...other.data(), action: 'coupon', code })).status, 303);
+  assert.equal((await other.user.post(path, await other.payment())).status, 303);
+  validate();
+});
+
+test('settled and fully discounted orders stay in review beyond the unpaid deadline', async (t) => {
+  const { env, store, app, submit, validate, draft, campaign } = await prepare(t);
+  const receipt = await submit();
+  const admin = env.staff[0]!;
+  admin.roles.push('admin');
+  const staff = await env.signIn('admin', admin.email);
+  assert.equal((await staff.post(path, receipt)).status, 303);
+  const free = await draft('free@example.test', 'free.example.org');
+  const code = campaign(100);
+  assert.equal((await free.user.post(path, { ...free.data(), action: 'coupon', code })).status, 303);
+  assert.equal((await free.user.post(path, await free.payment())).status, 303);
+  assert.equal(order(store, free.id)?.total, 0);
+  for (const item of [app, free])
+    assert.equal((await item.user.post(path, { ...item.data(), action: 'withdraw', unpaid: 'yes' })).status, 409);
+  env.advance(7 * day);
+  store.cleanup();
+  for (const item of [app, free]) assert.equal(item.get().state, 'submitted');
+  validate();
 });

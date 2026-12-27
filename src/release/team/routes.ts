@@ -65,6 +65,7 @@ export function teamRoutes(management: Hono, admin: Hono, store: Store) {
       return c.html(screen(c, store, user, receipt(c, store, user)));
     });
     app.post('/team', async (c) => {
+      account(c, store, portal);
       const fields = await body(c, 4096),
         user = account(c, store, portal, fields);
       check(user.operations && (portal === 'management' || user.roles.includes('review')), 403);

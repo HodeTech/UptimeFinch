@@ -407,6 +407,7 @@ export function portfolioRoutes(management: Hono, admin: Hono, store: Store) {
     });
   }
   admin.post(path, async (c) => {
+    account(c, store, 'admin');
     const f = await body(c, 4096),
       user = account(c, store, 'admin', f);
     check(authority(user), 403);

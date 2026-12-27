@@ -147,7 +147,7 @@ if (process.argv.includes('--stopped')) {
   });
   gateway.listen('/run/uf-subscriber/gateway.sock');
   await once(gateway, 'listening');
-  for (const [index, domain] of ['example.com', 'example.net'].entries()) {
+  for (const [index, domain] of ['example.com', 'example.net', 'example.org', 'pending.net'].entries()) {
     const site = 'status.' + domain,
       publisher = 'publisher' + index,
       page = 'public' + index;
@@ -174,6 +174,11 @@ if (process.argv.includes('--stopped')) {
       publisher + '@example.invalid',
       factor
     );
+    // The recovery rehearsal also needs two registered owners without a live page.
+    if (index >= 2) {
+      db.exec('COMMIT');
+      continue;
+    }
     db.prepare('INSERT INTO sessions VALUES(?,?,?,?,?,NULL)').run(hash(session), publisher, token, now, until);
     db.prepare('INSERT INTO trial_history VALUES(?,?,?)').run(publisher, domain, now);
     db.prepare("INSERT INTO platforms VALUES(?,?,'launch',?,?)").run(domain, publisher, until, until);

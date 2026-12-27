@@ -215,7 +215,9 @@ export class Identity {
         const fresh = this.account(current.id);
         ensure(fresh.password === current.password, 401);
         if (fresh.factor) return this.rotate(fresh.id, 'login');
-        return this.rotate(fresh.id, fresh.verified ? 'enroll' : 'email');
+        // A password cannot replace an interrupted enrollment or recovery.
+        ensure(!fresh.elevated, 403);
+        return this.rotate(fresh.id, 'email');
       });
     }
     ensure(plan(profile.plan) && profile.catalog === PLAN_CATALOG && profile.zone.length < 80);
@@ -234,7 +236,10 @@ export class Identity {
     return token;
   }
   send(s: Session) {
-    ensure(s.stage === 'email' && !this.account(s.subject).verified, 403);
+    const account = this.account(s.subject);
+    ensure(s.stage === 'email' && !account.factor && !account.elevated &&
+      this.db.get("SELECT 1 FROM entry_sessions WHERE token=? AND subject=? AND stage='email' AND expires>?",
+        [s.token, s.subject, this.now]), 403);
     ensure(!this.db.get('SELECT 1 FROM challenges WHERE subject=? AND issued>?', [s.subject, this.now - minute]), 429);
     this.budget('send:' + s.subject, 5);
     const code = String(randomInt(1_000_000)).padStart(6, '0');
@@ -281,7 +286,7 @@ export class Identity {
         [a.id, this.now - 10 * minute]
       );
       ensure(
-        !a.verified && challenge && safeEqualText(challenge.digest, hmacSha256Hex(this.key, 'mail:' + a.id + ':' + code)),
+        !a.factor && !a.elevated && challenge && safeEqualText(challenge.digest, hmacSha256Hex(this.key, 'mail:' + a.id + ':' + code)),
         403
       );
       return this.db.transaction(() => {
@@ -315,6 +320,7 @@ export class Identity {
       const codes: string[] = [];
       if (enrolling) {
         this.db.run('DELETE FROM entry_sessions WHERE subject=? AND token<>?', [a.id, s.token]);
+        this.db.run('DELETE FROM challenges WHERE subject=?', [a.id]);
         for (let i = 0; i < 6; i++) {
           const recovery = randomToken(12);
           this.db.run('INSERT INTO recovery_keys VALUES(?,?)', [a.id, sha256Hex(a.id + recovery)]);

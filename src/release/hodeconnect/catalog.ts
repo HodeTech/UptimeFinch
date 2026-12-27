@@ -153,8 +153,9 @@ const slug = (value: unknown) => typeof value === 'string' && /^[a-z][a-z0-9_-]{
 function senderAddress(value: unknown) {
   if (typeof value !== 'string') return false;
   const [local, domain, extra] = value.split('@');
-  return extra === undefined && !!local && !!domain && !local.endsWith("'") &&
+  return extra === undefined && !!local && !!domain && value.length <= 254 && local.length <= 64 && !local.endsWith("'") &&
     local.split('.').every((part) => /^[A-Za-z0-9_'+-]+$/u.test(part)) &&
+    domain.split('.').every((label) => label.length <= 63 && !label.endsWith('-')) &&
     /^(?:[A-Za-z0-9][A-Za-z0-9-]*\.)+[A-Za-z]{2,}$/u.test(domain);
 }
 function checkSenders({ senders, defaultProfile, defaultAddress, validitySeconds }: Capabilities) {

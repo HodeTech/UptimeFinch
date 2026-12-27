@@ -31,6 +31,7 @@ writeFileSync(
   dir + '/private/production.json',
   JSON.stringify({
     from: 'mail@uptimefinch.com',
+    customers: [{ access: 'owner', domain: 'example.com', customer: 'fixture', platform: 'fixture', email: 'owner@example.test' }],
     secret: key(),
     mailKey: 're_' + key(),
     staff: [

@@ -12,6 +12,8 @@ sed -i 's|/etc/uptimefinch/|/tmp/config/|g; s|/usr/local/lib/uptimefinch|/tmp/ho
 sed -i 's|uf-writer:uf-gateway:700|1201:1301:700|; s|%U:%G:%a|%u:%g:%a|' checkpoint.sh
 sed -i 's|/etc/uptimefinch/staff-ca.pem|/tmp/staff-ca.pem|; s|/etc/uptimefinch/uptimefinch.caddy|/edge.caddy|; s|/etc/systemd/system|/fixture|; s|/usr/local/sbin/uf-activate|/fixture/activate.sh|' host.py
 sed -i 's|/opt/uptimefinch/node|/usr/local/bin/node|' recover.py host.py
+# Only the copied Docker harness authorizes its synthetic qualification settings.
+sed -i 's/"CREDENTIALS_DIRECTORY":/"UF_DISPOSABLE": "1", "CREDENTIALS_DIRECTORY":/' recover.py host.py
 cp /run/uf-test-credentials/*.json /tmp/config/
 printf 'RESTIC_REPOSITORY=synthetic\n' >/tmp/config/backup.env
 printf 'synthetic\n' >/tmp/config/backup.password
@@ -48,7 +50,7 @@ assert db.execute("PRAGMA journal_mode").fetchone() == ("wal",)
 db.execute("PRAGMA foreign_keys=ON")
 with db:
     db.execute("INSERT INTO principals VALUES('staff','admin','staff@example.test','unused',0)")
-    db.execute("INSERT INTO pages(id,owner,domain,host,settings,state,proof,updated) VALUES('pending-page','staff','pending.net','status.pending.net','{}','submitted','unused',1)")
+    db.execute("INSERT INTO pages(id,owner,domain,host,settings,state,proof,updated) VALUES('pending-page','publisher3','pending.net','status.pending.net','{}','submitted','unused',1)")
     db.execute("INSERT INTO challenges(digest) VALUES('pending')")
     db.execute("""INSERT INTO hc_feed(scope,polled,lag,retry,fault,backlog,writeRetry,controlRetry,cancelRetry)
         VALUES('fixture',1,99,500,'retry',1,500,500,500)""")
@@ -66,8 +68,8 @@ with db:
         VALUES('fixture','fixture',1,500,1,'delivered',1,100)""")
     db.execute("INSERT INTO promotions(id,operation,digest,label,kind,amount,starts,ends,maxUses,maxPeople,perPerson) VALUES('expired','op','digest','label','days',1,1,2,1,1,1)")
     db.execute("INSERT INTO trial_history VALUES('trial-id','example.org',100)")
-    db.execute("INSERT INTO platforms VALUES('example.org','staff','team',1296000100,1382400100)")
-    db.execute("INSERT INTO grants VALUES('example.org','expired','staff',1,NULL,1382400100)")
+    db.execute("INSERT INTO platforms VALUES('example.org','publisher2','team',1296000100,1382400100)")
+    db.execute("INSERT INTO grants VALUES('example.org','expired','publisher2',1,NULL,1382400100)")
     db.execute('''INSERT INTO delivery_intent(id,domain,page,binding,challenge,due,created,expires,state,reason,canceled,started)
         SELECT 'adjusted',domain,page,binding,'adjusted',1,1,2,'abandoned','adjusted',3,1 FROM delivery_intent LIMIT 1''')
     db.execute("INSERT INTO letters(id,state) VALUES('previous','held')")
@@ -357,7 +359,7 @@ db.close()
 PY
 touch "$UF_CONTROL/hold" "$UF_CONTROL/reprove"
 # Before reproof the separate reader still serves the last approved projection.
-curl -qfs --max-time 2 --unix-socket /run/uf-reader/public.sock http://status.example.net/ -o /tmp/last-approved
+curl -qfs --max-time 2 -H 'X-Real-IP: 192.0.2.1' --unix-socket /run/uf-reader/public.sock http://status.example.net/ -o /tmp/last-approved
 grep -q 'Controlled' /tmp/last-approved
 setpriv --reuid=1201 --regid=1301 --groups=1303 node writer.mjs >/tmp/restored.log 2>&1 &
 restored=$!
@@ -398,7 +400,7 @@ db.close()
 PY
 curl -qfs --unix-socket /run/uf-reader/monitor.sock http://localhost/ready >/dev/null
 curl -qfs --unix-socket /run/uf-withdrawal/monitor.sock http://localhost/ready >/dev/null
-status=$(curl -qsS --max-time 2 --unix-socket /run/uf-reader/public.sock \
+status=$(curl -qsS --max-time 2 -H 'X-Real-IP: 192.0.2.1' --unix-socket /run/uf-reader/public.sock \
   http://status.example.net/ -o /tmp/unproved -w '%{http_code}')
 [[ $status == 503 ]]
 grep -q 'Current status unknown' /tmp/unproved

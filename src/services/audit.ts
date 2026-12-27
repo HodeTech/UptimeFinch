@@ -1,4 +1,4 @@
-import { readdirSync, rmSync } from 'node:fs';
+import { lstatSync, readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import type { Clock } from '../config.ts';
 import type { StoreManager } from '../db/stores.ts';
@@ -159,6 +159,12 @@ export class AuditService {
         throw error;
       }
       for (const file of names) {
+        if (/^\.snapshot-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(file)) {
+          const target = path.join(directory, file);
+          const entry = lstatSync(target, { throwIfNoEntry: false });
+          if (entry?.isFile() && entry.nlink === 1 && entry.mtimeMs < now - DAY_MS)
+            rmSync(target, { force: true });
+        }
         if (/^staff-[a-f0-9-]{36}\.json$/u.test(file) && !db.get('SELECT 1 FROM staff_invitations WHERE id=?', [file.slice(0,-5)])) {
           rmSync(path.join(directory, file), { force: true });
         }

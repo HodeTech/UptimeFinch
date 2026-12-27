@@ -1,3 +1,4 @@
+import { expireTransfers } from './admissions/reservations.ts';
 import { integritySchema, validateIdentifiers } from './commerce/integrity.ts';
 import { paymentSchema } from './admissions/payment-schema.ts';
 import { financeSchema, followupSchema } from './commerce/finance-schema.ts';
@@ -38,9 +39,9 @@ import { commercial } from './schema.ts';
 import { networkKey } from '../web/network.ts';
 import type { Context, Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
-import { Database, type Migration } from '../db/database.ts';
+import { Database, schemaObjectsSql, type Migration } from '../db/database.ts';
 import { AppError } from '../lib/errors.ts';
-import { decryptText, encryptText, hmacSha256Hex, randomToken, safeEqualText, sha256Hex } from '../lib/crypto.ts';
+import { decryptText, encryptText, hmacSha256Hex, masterSecret, randomToken, safeEqualText, sha256Hex } from '../lib/crypto.ts';
 import { readForm } from '../web/http.ts';
 import { PLANS, type Plan } from '../domain/plans.ts';
 import { escapeHtml as esc } from '../web/html.ts';
@@ -336,8 +337,7 @@ function validateInvitations(invitations: readonly Invitation[], staff: readonly
     check(owner && owner.customer === row.customer && owner.platform === row.platform);
   }
 }
-export const releaseSchema =
-  "SELECT type,name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name";
+export const releaseSchema = schemaObjectsSql;
 export function checkSchema(db: Database, migrations: Migration[]) {
   const reference = new Database(':memory:', migrations, Date.now);
   try {
@@ -367,7 +367,7 @@ export class Store {
     readonly clock: () => number = Date.now,
     migrations: Migration[] = []
   ) {
-    check(/^[A-Za-z0-9_-]{43,128}$/u.test(config.secret) && email(config.from) === config.from);
+    check(masterSecret(config.secret) && /^[A-Za-z0-9_-]{43,128}$/u.test(config.secret) && email(config.from) === config.from);
     validateTransfer(config);
     const staff = config.staff;
     check(
@@ -477,6 +477,13 @@ export class Store {
     );
     this.db.raw.function('writer_ms', () => this.now);
     this.db.exec(`
+      CREATE TEMP TRIGGER event_immutable BEFORE UPDATE ON main.events BEGIN
+        SELECT RAISE(ABORT,'Immutable event');
+      END;
+      CREATE TEMP TRIGGER event_retention BEFORE DELETE ON main.events
+      WHEN OLD.at IS NULL OR OLD.at>=writer_ms()-${400 * day} BEGIN
+        SELECT RAISE(ABORT,'Retained event');
+      END;
       CREATE TEMP TRIGGER private_hold BEFORE UPDATE OF state ON main.restricted_binding
       WHEN NEW.state='held' AND OLD.state<>'held' BEGIN
         SELECT withdraw_private(OLD.id);
@@ -527,12 +534,15 @@ export class Store {
     this.db.run('INSERT INTO events(actor,action,entity,at) VALUES(?,?,?,?)', [actor, action, entity, this.now]);
   }
   limit(scope: string, value: string, max: number, period = 15 * minute) {
-    const count = this.db.get<{ hits: number }>(
+    const count = this.db.get<{ hits: number; expires: number }>(
       `INSERT INTO budget VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET
- hits=CASE WHEN expires<=? THEN 1 ELSE hits+1 END, expires=CASE WHEN expires<=? THEN excluded.expires ELSE expires END RETURNING hits`,
+ hits=CASE WHEN expires<=? THEN 1 ELSE hits+1 END, expires=CASE WHEN expires<=? THEN excluded.expires ELSE expires END RETURNING hits,expires`,
       [this.hash(scope, value), this.now + period, this.now, this.now]
     );
-    check(count && count.hits <= max, 429);
+    if (!count || count.hits > max)
+      throw new AppError(429, 'throttled', 'Too many attempts', {
+        retryAfterSeconds: Math.max(1, Math.ceil(((count?.expires ?? this.now + period) - this.now) / 1000)),
+      });
   }
   enqueue(
     kind: string,
@@ -611,6 +621,7 @@ export class Store {
   }
   cleanup() {
     if (this.config.operations) {
+      expireTransfers(this);
       cleanupSupport(this);
       this.expireCustomerData();
     }
@@ -630,7 +641,7 @@ export class Store {
       'DELETE FROM admission_discount WHERE rowid IN (SELECT rowid FROM admission_discount WHERE expires<=? LIMIT 200)',
       [this.now]
     );
-    this.db.run('DELETE FROM events WHERE at<?', [this.now - 365 * day]);
+    this.db.run('DELETE FROM events WHERE at<?', [this.now - 400 * day]);
     this.db.run('DELETE FROM contacts WHERE closed<=?', [this.now - 90 * day]);
   }
 }
@@ -954,7 +965,7 @@ export function protect(app: Hono, surface: Surface, federation = false) {
     failure(e);
     const code = e instanceof AppError ? e.status : 503;
     const tr = t(c);
-    if (code === 429 && ['/billing', '/billing/statement'].includes(c.req.path)) c.header('Retry-After', '900');
+    if (e instanceof AppError && code === 429) c.header('Retry-After', String(e.retryAfterSeconds ?? 60));
     if (surface === 'management' && c.req.path.startsWith('/v1/pages/'))
       return c.json(
         {
@@ -986,6 +997,9 @@ export function protect(app: Hono, surface: Surface, federation = false) {
       "default-src 'none'; img-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'" +
         (surface === 'management' && c.req.path === '/updates' ? "; connect-src 'self'" : '')
     );
+    c.header('Cross-Origin-Opener-Policy', 'same-origin');
+    c.header('Cross-Origin-Resource-Policy', 'same-origin');
+    c.header('X-Frame-Options', 'DENY');
     c.header('X-Content-Type-Options', 'nosniff');
     check((c.req.header('host') ?? new URL(c.req.url).host) === host, 403);
     check(['GET', 'HEAD', 'POST'].includes(c.req.method), 405);

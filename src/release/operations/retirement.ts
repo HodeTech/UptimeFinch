@@ -236,6 +236,7 @@ export function retirementRoutes(management: Hono, admin: Hono, store: Store) {
       );
     });
     app.post(path, async (c) => {
+      account(c, store, portal);
       const f = await body(c),
         user = account(c, store, portal, f);
       store.limit('retirement', user.id, 12, minute);

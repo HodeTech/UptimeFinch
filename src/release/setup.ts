@@ -839,6 +839,7 @@ export function setup(management: Hono, admin: Hono, store: Store) {
     );
   });
   admin.post('/reviews', async (c) => {
+    account(c, store, 'admin');
     const f = await body(c),
       user = freshReviewer(c, store, f),
       action = field(f, 'action'),

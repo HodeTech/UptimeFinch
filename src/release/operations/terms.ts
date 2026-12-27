@@ -1,5 +1,71 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { check, type Store } from '../core.ts';
+import { check, type Invitation, type Store } from '../core.ts';
+
+export function validateOwnership(
+  db: DatabaseSync,
+  config: { operations?: boolean; customers?: readonly Invitation[] }
+) {
+  const hasTable = (name: string) =>
+    Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name));
+  const hasTerm = hasTable('platform_term');
+  const hasTransfer = hasTable('team_transfer');
+  const hasWorkspace = hasTable('admission_workspace');
+  const owners = new Map<string, string>();
+  for (const invitation of config.customers ?? [])
+    if (invitation.access === 'owner') owners.set(invitation.domain, invitation.email);
+  const principal = (email: string) =>
+    db.prepare("SELECT id FROM principals WHERE portal='management' AND email=?").get(email) as
+      | { id: string }
+      | undefined;
+  const platforms = db.prepare('SELECT domain,owner FROM platforms').all() as { domain: string; owner: string }[];
+  if (config.operations) {
+    // Operations ownership is also checked against admissions evidence and the
+    // transfer chain. Pilot invitations still anchor the original owner.
+    for (const row of platforms) {
+      const email = owners.get(row.domain);
+      if (email) {
+        const owner = principal(email);
+        const original = hasTerm
+          ? db.prepare('SELECT originalOwner FROM platform_term WHERE domain=?').get(row.domain)?.originalOwner
+          : row.owner;
+        if (!owner || original !== owner.id) throw new Error('Invalid platform ownership');
+      } else {
+        // Mixed profiles must also account for every non-invited platform.
+        const anchored =
+          hasWorkspace && hasTerm
+            ? db
+                .prepare(
+                  `SELECT 1 FROM admission_workspace w JOIN admission_application a ON a.id=w.application
+                   JOIN platform_term t ON t.domain=w.domain
+                   WHERE w.domain=? AND w.owner=? AND a.owner=t.originalOwner`
+                )
+                .get(row.domain, row.owner)
+            : undefined;
+        if (!anchored) throw new Error('Unanchored platform ownership');
+      }
+    }
+    return;
+  }
+  // Invitation pilot: config.customers is the external owner register.
+  for (const row of platforms) {
+    const email = owners.get(row.domain);
+    const owner = email ? principal(email) : undefined;
+    if (!owner || row.owner !== owner.id) throw new Error('Invalid platform ownership');
+    if (hasTerm) {
+      const term = db.prepare('SELECT originalOwner FROM platform_term WHERE domain=?').get(row.domain) as
+        | { originalOwner: string }
+        | undefined;
+      if (!term || term.originalOwner !== owner.id) throw new Error('Invalid platform ownership');
+    }
+  }
+  for (const row of db.prepare('SELECT domain,owner FROM pages').all() as { domain: string; owner: string }[]) {
+    const email = owners.get(row.domain);
+    const owner = email ? principal(email) : undefined;
+    if (!owner || row.owner !== owner.id) throw new Error('Invalid page ownership');
+  }
+  if (hasTransfer && db.prepare('SELECT 1 FROM team_transfer LIMIT 1').get())
+    throw new Error('Invalid ownership transfer');
+}
 
 export function registerPool(store: Store, domain: string, organization: string) {
   const pool = 'org/' + store.hash('organization', organization);
