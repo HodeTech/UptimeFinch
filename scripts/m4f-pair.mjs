@@ -247,10 +247,13 @@ async function oneClick(hc, a, b, url) {
   const allowed = await client.discovery('write');
   assert.ok(allowed.oneClickOrigins?.includes(new URL(url).origin));
   const message = { ...envelope(b, 'alerts', content), ...individual };
+  // Change only the scheme of the approved URL for the validation-only rejection case.
+  const insecure = new URL(url);
+  insecure.protocol = 'http:';
   for (const override of [
     { visibility: 'shared' },
     { unsubscribe: { ...unsubscribe, url: 'https://unapproved.example.org/stop' } },
-    { unsubscribe: { ...unsubscribe, url: 'http://subscribe.uptimefinch.com/stop' } },
+    { unsubscribe: { ...unsubscribe, url: insecure.href } },
   ]) {
     await assert.rejects(client.validate(JSON.stringify({ ...message, ...override })), invalid);
   }

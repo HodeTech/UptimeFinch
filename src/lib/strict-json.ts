@@ -8,7 +8,7 @@ export function parseStrictJson(text: string, maxBytes: number, maxDepth = 128):
   assertNoDuplicateKeys(text, maxDepth);
   try {
     return JSON.parse(text, (_key, value: unknown) => {
-      if (typeof value === 'number' && !Number.isFinite(value)) throw new RangeError();
+      if (typeof value === 'number' && !Number.isFinite(value)) throw new RangeError('JSON number is not finite');
       return value;
     }) as unknown;
   } catch {

@@ -12,9 +12,9 @@ export function countDelivery(store: Store, job: Job) {
   db.run('UPDATE hc_profile SET deliveredTotal=deliveredTotal+1 WHERE scope=? AND purpose=?', [job.scope, job.purpose]);
 }
 
-const tracked = ['submitted', 'delayed', 'delivered', 'unknown', 'bounced', 'complained'];
+const tracked = new Set(['submitted', 'delayed', 'delivered', 'unknown', 'bounced', 'complained']);
 export function seekProof(store: Store, job: Job, state: string, immediate = false) {
-  if (!immediate && !tracked.includes(state) && !(job.cancel && state === 'cancelled')) return;
+  if (!immediate && !tracked.has(state) && !(job.cancel && state === 'cancelled')) return;
   store.db.run(
     `INSERT INTO hc_proof(job,scope,generation,due)
      SELECT ?,scope,generation,? FROM hc_feed WHERE scope=?

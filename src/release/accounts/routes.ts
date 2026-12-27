@@ -1,4 +1,4 @@
-import type { Hono } from 'hono';
+import type { Context, Hono } from 'hono';
 import { setCookie } from 'hono/cookie';
 import { date } from '../setup.ts';
 import { totpStep } from '../../lib/crypto.ts';
@@ -19,6 +19,7 @@ import {
   page,
   t,
   url,
+  type Actor,
   type Store,
 } from '../core.ts';
 import { staffLink } from './enterprise.ts';
@@ -27,6 +28,58 @@ import { issuerRoutes } from './issuer.ts';
 import { passkeyRoutes } from './passkeys.ts';
 import { backupCode, custody, individual } from './recovery.ts';
 import { endSessions, freshActor, issue, linked, locked, principal, sessionState } from './sessions.ts';
+
+function passkeyPanel(c: Context, store: Store, actor: Actor, recent: boolean) {
+  const tr = t(c);
+  const keys = store.db.all<{ id: string; created: number }>(
+    'SELECT id,created FROM account_passkey WHERE principal=? ORDER BY created,id LIMIT 4',
+    [actor.id]
+  );
+  return (
+    '<section class="work-panel"><h2>' +
+    tr('Passkeys', 'Geçiş anahtarları') +
+    '</h2><p>' +
+    tr(
+      'Use a passkey on your device to verify your identity.',
+      'Kimliğinizi doğrulamak için cihazınızdaki geçiş anahtarını kullanın.'
+    ) +
+    ' · ' +
+    keys.length +
+    '/4</p>' +
+    (keys.length
+      ? form(
+          c,
+          '/account/passkey',
+          button(tr('Verify with passkey', 'Geçiş anahtarıyla doğrula'), 'verify'),
+          actor
+        )
+      : '') +
+    (recent && keys.length < 4
+      ? form(c, '/account/passkey', button(tr('Add a passkey', 'Geçiş anahtarı ekle'), 'register'), actor)
+      : '') +
+    keys
+      .map((key) =>
+        form(
+          c,
+          '/account',
+          hidden('key', key.id) +
+            date(key.created) +
+            confirmAction(c, tr('Remove passkey', 'Geçiş anahtarını kaldır'), 'remove', true),
+          actor
+        )
+      )
+      .join('') +
+    (recent && individual(store, principal(store, actor.id)!)
+      ? form(
+          c,
+          '/account',
+          button(tr('Create applicant recovery code', 'Başvuru kurtarma kodu oluştur'), 'backup'),
+          actor
+        )
+      : '') +
+    '</section>'
+  );
+}
 
 export function accountRoutes(management: Hono, admin: Hono, store: Store) {
   sso(management, store);
@@ -40,10 +93,6 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
       const transfer = realm === 'admin' ? (c.req.query('transfer') ?? '') : '';
       const returnTarget = /^a[0-9a-f]{32}$/u.test(transfer) ? hidden('transfer', transfer) : '';
       const migrated = linked(store, actor.id);
-      const keys = store.db.all<{ id: string; created: number }>(
-        'SELECT id,created FROM account_passkey WHERE principal=? ORDER BY created,id LIMIT 4',
-        [actor.id]
-      );
       const active = sessionState(store, actor.id, actor.sessionId!)!;
       const recent = active.issued > store.now - 5 * minute;
       const enterprise = migrated && staffLink(store, actor.id, migrated.revision);
@@ -165,48 +214,8 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
               confirmAction(c, tr('Terminate all sessions', 'Tüm oturumları kapat'), 'terminate', true),
               actor
             ) +
-            '</section>' + (migrated ? '' : '<section class="work-panel"><h2>' +
-            tr('Passkeys', 'Geçiş anahtarları') +
-            '</h2><p>' +
-            tr(
-              'Use a passkey on your device to verify your identity.',
-              'Kimliğinizi doğrulamak için cihazınızdaki geçiş anahtarını kullanın.'
-            ) +
-            ' · ' +
-            keys.length +
-            '/4</p>' +
-            (keys.length
-              ? form(
-                  c,
-                  '/account/passkey',
-                  button(tr('Verify with passkey', 'Geçiş anahtarıyla doğrula'), 'verify'),
-                  actor
-                )
-              : '') +
-            (recent && keys.length < 4
-              ? form(c, '/account/passkey', button(tr('Add a passkey', 'Geçiş anahtarı ekle'), 'register'), actor)
-              : '') +
-            keys
-              .map((key) =>
-                form(
-                  c,
-                  '/account',
-                  hidden('key', key.id) +
-                    date(key.created) +
-                    confirmAction(c, tr('Remove passkey', 'Geçiş anahtarını kaldır'), 'remove', true),
-                  actor
-                )
-              )
-              .join('') +
-            (!migrated && recent && individual(store, principal(store, actor.id)!)
-              ? form(
-                  c,
-                  '/account',
-                  button(tr('Create applicant recovery code', 'Başvuru kurtarma kodu oluştur'), 'backup'),
-                  actor
-                )
-              : '') +
-            '</section>') +
+            '</section>' +
+            (migrated ? '' : passkeyPanel(c, store, actor, recent)) +
             custodians,
           actor
         )

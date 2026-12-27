@@ -68,6 +68,33 @@ function deadline(c: Context, o: Order) {
   return t(c)('Transfer approval deadline', 'Havale onayı için son tarih') + ' · ' + date(o.created + transferWindow);
 }
 
+function checkoutNextStep(c: Context, { existing, terms }: ReturnType<typeof checkout>) {
+  const tr = t(c);
+  if (!terms.total || existing?.confirmed) {
+    if (existing)
+      return tr(
+        'Your original order stays in effect. No second payment is requested.',
+        'İlk siparişiniz geçerli kalır. İkinci bir ödeme istenmez.'
+      );
+    return tr(
+      'Your application goes directly to the setup team.',
+      'Başvurunuz doğrudan kurulum ekibine iletilir.'
+    );
+  }
+  if (existing)
+    return tr(
+      'Your original transfer reference is still valid. Setup review will wait for confirmation.',
+      'İlk havale referansınız geçerli. Kurulum incelemesi havale onayını bekleyecek.'
+    ) + ' ' + deadline(c, existing);
+  return tr(
+    'Submit to get your transfer reference. Setup review starts once the transfer is confirmed. Card payments are unavailable.',
+    'Başvurudan sonra size özel bir havale referansı verilir. Havale onaylanınca kurulum incelemesi başlar. Kartla ödeme alınmaz.'
+  ) + ' ' + tr(
+    'Unconfirmed orders close seven days after submission. Contact support if you have already paid.',
+    'Onaylanmayan siparişler yedi gün sonra kapanır. Ödeme yaptıysanız destek ekibine ulaşın.'
+  );
+}
+
 export function checkoutPage(
   c: Context,
   store: Store,
@@ -89,31 +116,7 @@ export function checkoutPage(
   let action = tr('Submit free application', 'Ücretsiz başvuruyu gönder');
   if (repeat) action = tr('Resubmit application', 'Başvuruyu yeniden gönder');
   else if (terms.total) action = tr('Apply for ', 'Başvuruyu gönder · ') + usd(c, terms.total);
-  let next = tr(
-    'Your application goes directly to the setup team.',
-    'Başvurunuz doğrudan kurulum ekibine iletilir.'
-  );
-  if (terms.total && !existing?.confirmed)
-    next = tr(
-      'Submit to get your transfer reference. Setup review starts once the transfer is confirmed. Card payments are unavailable.',
-      'Başvurudan sonra size özel bir havale referansı verilir. Havale onaylanınca kurulum incelemesi başlar. Kartla ödeme alınmaz.'
-    );
-  if (repeat)
-    next =
-      terms.total && !existing.confirmed
-        ? tr(
-            'Your original transfer reference is still valid. Setup review will wait for confirmation.',
-            'İlk havale referansınız geçerli. Kurulum incelemesi havale onayını bekleyecek.'
-          )
-        : tr(
-            'Your original order stays in effect. No second payment is requested.',
-            'İlk siparişiniz geçerli kalır. İkinci bir ödeme istenmez.'
-          );
-  if (terms.total && !existing?.confirmed)
-    next += ' ' + (existing ? deadline(c, existing) : tr(
-      'Unconfirmed orders close seven days after submission. Contact support if you have already paid.',
-      'Onaylanmayan siparişler yedi gün sonra kapanır. Ödeme yaptıysanız destek ekibine ulaşın.'
-    ));
+  const next = checkoutNextStep(c, quote);
   const note = repeat
     ? tr('Your original plan and domain are fixed.', 'İlk başvurudaki paket ve alan adı sabittir.')
     : tr(
@@ -160,15 +163,19 @@ export function checkoutPage(
   return page(c, 'management', tr('Payment and application', 'Ödeme ve başvuru'), html, user);
 }
 
+function paymentTitle(c: Context, o: Order, closed: boolean) {
+  const tr = t(c);
+  if (!o.total) return tr('100% discount applied', '%100 indirim uygulandı');
+  if (o.confirmed) return tr('Transfer confirmed', 'Havale onaylandı');
+  if (closed) return tr('Order closed', 'Sipariş kapandı');
+  return tr('Awaiting transfer approval', 'Havale onayı bekleniyor');
+}
+
 export function paymentStatus(c: Context, store: Store, o: Order, declined: boolean) {
   const tr = t(c);
   const closed = declined || (!o.confirmed && store.now >= o.created + transferWindow);
   const waiting = o.total > 0 && !o.confirmed && !closed;
-  const title = closed && o.total && !o.confirmed ? tr('Order closed', 'Sipariş kapandı') : !o.total
-    ? tr('100% discount applied', '%100 indirim uygulandı')
-    : o.confirmed
-      ? tr('Transfer confirmed', 'Havale onaylandı')
-      : tr('Awaiting transfer approval', 'Havale onayı bekleniyor');
+  const title = paymentTitle(c, o, closed);
   let details = '';
   if (waiting) {
     const bank = store.config.transfer;
@@ -217,28 +224,53 @@ export function transfers(c: Context, store: Store, user: Actor) {
   }
   return transferList(c, store, scope, history, list, after, q);
 }
+
+type TransferHistory = 'confirmed' | 'closed' | '';
+
+function transferView(c: Context, history: TransferHistory) {
+  const tr = t(c);
+  if (history === 'closed')
+    return {
+      predicate: "s.confirmed IS NULL AND a.state='declined'",
+      empty: tr('No closed orders in this view.', 'Bu görünümde kapatılan sipariş yok.'),
+      action: tr('View order', 'Siparişi görüntüle'),
+      description: tr(
+        'Check late transfers by reference or domain. Contact support to reconcile a payment.',
+        'Geç gelen havaleyi referans veya alan adıyla arayın. Mutabakat için destek ekibine ulaşın.'
+      ),
+    };
+  if (history === 'confirmed')
+    return {
+      predicate: 's.confirmed IS NOT NULL',
+      empty: tr('No confirmed transfers in this view.', 'Bu görünümde onaylanan havale yok.'),
+      action: tr('View confirmation', 'Onayı görüntüle'),
+      description: tr(
+        'Find a confirmed transfer by reference or domain.',
+        'Onaylanan havaleyi referansı veya alan adıyla bulabilirsiniz.'
+      ),
+    };
+  return {
+    predicate: "s.confirmed IS NULL AND a.state IN ('draft','submitted')",
+    empty: tr('No pending transfers in this view.', 'Bu görünümde bekleyen havale yok.'),
+    action: tr('Check transfer', 'Havaleyi kontrol et'),
+    description: tr(
+      'Match the amount and reference against a received bank transfer to release the application for setup review.',
+      'Başvuruyu incelemeye açmak için hesaba geçen tutarı ve havale açıklamasını eşleştirin.'
+    ),
+  };
+}
+
 function transferList(
   c: Context,
   store: Store,
   scope: ReturnType<typeof transferScope>,
-  history: 'confirmed' | 'closed' | '',
+  history: TransferHistory,
   list: string,
   after: string,
   q: string
 ) {
   const tr = t(c);
-  const closed = history === 'closed';
-  const empty = closed
-    ? tr('No closed orders in this view.', 'Bu görünümde kapatılan sipariş yok.')
-    : history
-      ? tr('No confirmed transfers in this view.', 'Bu görünümde onaylanan havale yok.')
-      : tr('No pending transfers in this view.', 'Bu görünümde bekleyen havale yok.');
-  const predicate = closed
-    ? "s.confirmed IS NULL AND a.state='declined'"
-    : history ? 's.confirmed IS NOT NULL' : "s.confirmed IS NULL AND a.state IN ('draft','submitted')";
-  const action = closed
-    ? tr('View order', 'Siparişi görüntüle')
-    : history ? tr('View confirmation', 'Onayı görüntüle') : tr('Check transfer', 'Havaleyi kontrol et');
+  const { empty, predicate, action, description } = transferView(c, history);
   const rows = store.db.all<Order>(
     `SELECT o.*,s.confirmed FROM admission_order o JOIN admission_application a ON a.id=o.application
      LEFT JOIN admission_settlement s USING(application)
@@ -265,22 +297,9 @@ function transferList(
     ${views(c, tr('Transfer status', 'Havale durumu'), [
       [path, tr('Pending transfers', 'Onay bekleyenler'), !history],
       [path + '?transfers=confirmed', tr('Confirmed transfers', 'Onaylananlar'), history === 'confirmed'],
-      [path + '?transfers=closed', tr('Closed orders', 'Kapatılan siparişler'), closed],
+      [path + '?transfers=closed', tr('Closed orders', 'Kapatılan siparişler'), history === 'closed'],
     ])}
-    <p>${
-      closed ? tr(
-        'Check late transfers by reference or domain. Contact support to reconcile a payment.',
-        'Geç gelen havaleyi referans veya alan adıyla arayın. Mutabakat için destek ekibine ulaşın.'
-      ) : history
-        ? tr(
-            'Find a confirmed transfer by reference or domain.',
-            'Onaylanan havaleyi referansı veya alan adıyla bulabilirsiniz.'
-          )
-        : tr(
-            'Match the amount and reference against a received bank transfer to release the application for setup review.',
-            'Başvuruyu incelemeye açmak için hesaba geçen tutarı ve havale açıklamasını eşleştirin.'
-          )
-    }</p>
+    <p>${description}</p>
     ${
       content || q || after
         ? `<form class="coupon-entry" method="get">${hidden('lang', tr('en', 'tr'))}${mode}
@@ -292,21 +311,16 @@ function transferList(
     ${last && rows.length > 25 ? link(c, list + separator + 'pendingAfter=' + last.created + '.' + last.application + '&transferSearch=' + encodeURIComponent(q), tr('Next transfers', 'Sonraki havaleler')) : ''}
     ${q || after ? link(c, list, tr('Reset transfer list', 'Havale listesini sıfırla')) : ''}</section>`;
 }
-export function transferPage(c: Context, store: Store, user: Actor, a: Application, error = 0) {
+
+function transferReturnPath(a: Application, o: Order) {
+  if (o.confirmed) return path + '?transfers=confirmed';
+  if (a.state === 'declined') return path + '?transfers=closed';
+  return path;
+}
+
+function confirmForm(c: Context, user: Actor, a: Application, o: Order, fresh: boolean) {
   const tr = t(c);
-  const o = transferOrder(store, user, a);
-  const message =
-    error === 409
-      ? tr(
-          'This request changed or the bank transaction has already been used. Review the current status.',
-          'Başvuru değişti veya banka işlem numarası daha önce kullanıldı. Güncel durumu kontrol edin.'
-        )
-      : tr(
-          'Check the exact USD amount, bank transaction ID and confirmation.',
-          'USD tutarını, banka işlem numarasını ve onay kutusunu kontrol edin.'
-        );
-  const fresh = currentSession(store, user.id, user.sessionId, true);
-  const confirm = !fresh
+  return !fresh
     ? `<p class="work-notice">${tr(
         'Verify your identity again and return here within five minutes to confirm the transfer.',
         'Havaleyi onaylamak için kimliğinizi yeniden doğrulayın ve beş dakika içinde bu sayfaya dönün.'
@@ -330,26 +344,56 @@ export function transferPage(c: Context, store: Store, user: Actor, a: Applicati
       ${button(tr('Confirm transfer', 'Havaleyi onayla'), 'confirmTransfer')}`,
       user
     )}`;
+}
+
+function closeForm(c: Context, user: Actor, a: Application, o: Order) {
+  const tr = t(c);
+  const agreement = `<label class="apply-agreement"><input type="checkbox" name="unpaid" required value="yes"><span>${tr(
+    'I verified that no payment arrived for this reference. Release the address and coupon.',
+    'Bu referans için ödeme gelmediğini doğruladım. Adresi ve kuponu serbest bırak.'
+  )}</span></label>`;
+  const content = fields(a) + hidden('reference', o.reference) + agreement +
+    button(tr('Close order', 'Siparişi kapat'), 'closeTransfer');
+  return `<details><summary>${tr('Close unpaid order', 'Ödenmemiş siparişi kapat')}</summary>${form(c, path, content, user)}</details>`;
+}
+
+function transferActions(c: Context, store: Store, user: Actor, a: Application, o: Order) {
+  const tr = t(c);
+  if (o.confirmed)
+    return `<p role="status">${tr('Transfer confirmed', 'Havale onaylandı')} · ${date(o.confirmed)}</p>`;
+  if (a.state === 'declined' || store.now >= o.created + transferWindow)
+    return tr(
+      'Order closed. Reconcile any late transfer with support.',
+      'Sipariş kapandı. Geç gelen havaleyi destek ekibiyle inceleyin.'
+    );
+  const fresh = currentSession(store, user.id, user.sessionId, true);
+  const action = a.state === 'submitted'
+    ? confirmForm(c, user, a, o, fresh)
+    : tr('Application being edited.', 'Başvuru düzenleniyor.');
+  return `<p>${deadline(c, o)}</p>` + action + (fresh ? closeForm(c, user, a, o) : '');
+}
+
+export function transferPage(c: Context, store: Store, user: Actor, a: Application, error = 0) {
+  const tr = t(c);
+  const o = transferOrder(store, user, a);
+  const message =
+    error === 409
+      ? tr(
+          'This request changed or the bank transaction has already been used. Review the current status.',
+          'Başvuru değişti veya banka işlem numarası daha önce kullanıldı. Güncel durumu kontrol edin.'
+        )
+      : tr(
+          'Check the exact USD amount, bank transaction ID and confirmation.',
+          'USD tutarını, banka işlem numarasını ve onay kutusunu kontrol edin.'
+        );
   return page(
     c,
     'admin',
     tr('Transfer approval', 'Havale onayı'),
-    link(c, o.confirmed ? path + '?transfers=confirmed' : a.state === 'declined' ? path + '?transfers=closed' : path, tr('← Applications', '← Başvurular')) +
+    link(c, transferReturnPath(a, o), tr('← Applications', '← Başvurular')) +
       `<section class="work-panel checkout"><h2>${esc(o.domain)}</h2><code>${esc(o.reference)}</code>
     ${totals(c, o, tr('Expected transfer', 'Beklenen havale'))}${error && error !== 401 ? alert(message) : ''}
-    ${
-      o.confirmed
-        ? `<p role="status">${tr('Transfer confirmed', 'Havale onaylandı')} · ${date(o.confirmed)}</p>`
-        : a.state === 'declined' || store.now >= o.created + transferWindow
-          ? tr('Order closed. Reconcile any late transfer with support.', 'Sipariş kapandı. Geç gelen havaleyi destek ekibiyle inceleyin.')
-          : `<p>${deadline(c, o)}</p>` + (a.state === 'submitted' ? confirm : tr('Application being edited.', 'Başvuru düzenleniyor.')) +
-            (fresh ? `<details><summary>${tr('Close unpaid order', 'Ödenmemiş siparişi kapat')}</summary>${form(c, path,
-              fields(a) + hidden('reference', o.reference) +
-              `<label class="apply-agreement"><input type="checkbox" name="unpaid" required value="yes"><span>${tr(
-                'I verified that no payment arrived for this reference. Release the address and coupon.',
-                'Bu referans için ödeme gelmediğini doğruladım. Adresi ve kuponu serbest bırak.'
-              )}</span></label>` + button(tr('Close order', 'Siparişi kapat'), 'closeTransfer'), user)}</details>` : '')
-    }</section>`,
+    ${transferActions(c, store, user, a, o)}</section>`,
     user
   );
 }

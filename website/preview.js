@@ -18,7 +18,9 @@ function dailyHistory(demo, track) {
     track.querySelector('.selected')?.classList.remove('selected');
     cell.classList.add('selected');
     const position = (i - Number(input.min)) / (days.length - 1 - Number(input.min));
-    tip.dataset.align = position < .3 ? 'start' : position > .7 ? 'end' : 'center';
+    if (position < .3) tip.dataset.align = 'start';
+    else if (position > .7) tip.dataset.align = 'end';
+    else tip.dataset.align = 'center';
   }
 
   function adjustRange() {

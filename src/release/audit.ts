@@ -38,7 +38,8 @@ function mac(secret: string, fields: unknown[]) {
 
 function boundary(db: DatabaseSync, secret: string) {
   const row = db.prepare('SELECT * FROM event_state WHERE id=1').get() as Boundary | undefined;
-  if (!row || row.proof !== mac(secret, ['range', row.floor, row.prior, row.head, row.stamp]))
+  if (!row) throw new Error('Invalid audit boundary');
+  if (row.proof !== mac(secret, ['range', row.floor, row.prior, row.head, row.stamp]))
     throw new Error('Invalid audit boundary');
   return row;
 }

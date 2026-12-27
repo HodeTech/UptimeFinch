@@ -49,7 +49,7 @@ export interface Delivery {
   deliveredAt?: string;
 }
 export interface Limits {
-  classifications?: Capabilities['classifications'];
+  classifications?: NonNullable<Capabilities['classifications']>;
   oneClickOrigins?: string[];
   end: number;
   perMinute: number;

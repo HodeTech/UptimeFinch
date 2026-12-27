@@ -129,9 +129,36 @@ setpriv --reuid=1204 --regid=1304 --clear-groups python3 -I /tmp/host-tools/host
 [[ ! -e host/Caddyfile && -f host/uptimefinch.slice && -s host/inventory.sig && ! -e host/backup-signing.pem ]]
 # Disposable signer to exercise checks that must still run on authentic but invalid input.
 install -o 1205 -m 0400 /tmp/backup-creds/backup-signing.pem /tmp/fixture-signer
-chmod 0666 /tmp/verification.pem
-if python3 -I /tmp/host-tools/host.py verify 2>/dev/null; then exit 1; fi
-chmod 0644 /tmp/verification.pem
+# Exercise both permission checks without ever allowing writes to the trust anchor.
+python3 -I - <<'KEY_MODE'
+import os
+from pathlib import Path
+import runpy
+import stat
+import sys
+from unittest.mock import patch
+
+key = Path("/tmp/verification.pem")
+lstat = Path.lstat
+
+def writable(path):
+    meta = lstat(path)
+    if path != key:
+        return meta
+    fields = list(meta)
+    fields[stat.ST_MODE] |= permission
+    return os.stat_result(fields)
+
+with patch.object(Path, "lstat", writable), patch.object(sys, "argv", ["/tmp/host-tools/host.py", "verify"]):
+    for permission in (stat.S_IWGRP, stat.S_IWOTH):
+        try:
+            runpy.run_path(sys.argv[0], run_name="__main__")
+        except ValueError as error:
+            if "root-owned trust anchor" not in str(error):
+                raise
+        else:
+            raise AssertionError("Accepted a writable trust anchor")
+KEY_MODE
 python3 -I /tmp/host-tools/host.py verify
 # A historical inventory needs its own authentic receipt, never a v6 signature bypass.
 mv host/inventory.sig /tmp/current-signature

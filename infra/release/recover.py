@@ -13,6 +13,8 @@ import subprocess
 import sys
 import tempfile
 
+ACTIVE_AUTHORITY = "Restored authority still active"
+
 
 def validate(db):
     if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
@@ -160,7 +162,7 @@ def approve(db, digest):
             OR EXISTS(SELECT 1 FROM delivery_intent WHERE state IN ('pending','leased','held','submitting'))
             OR EXISTS(SELECT 1 FROM promotions WHERE revoked IS NULL)
             OR EXISTS(SELECT 1 FROM pages WHERE verified!=0 OR checked!=0)""").fetchone() != (0,):
-        raise ValueError("Restored authority still active")
+        raise ValueError(ACTIVE_AUTHORITY)
     # Recheck every new capability on the reviewed copy. An operator may have
     # edited it during reconciliation, so a matching file digest alone is insufficient.
     checks = {
@@ -194,7 +196,7 @@ def approve(db, digest):
     version = db.execute("SELECT max(version) FROM schema_migrations").fetchone()[0]
     for since, tables in checks.items():
         if version >= since and any(db.execute("SELECT 1 FROM " + table + " LIMIT 1").fetchone() for table in tables):
-            raise ValueError("Restored authority still active")
+            raise ValueError(ACTIVE_AUTHORITY)
     if db.execute("""SELECT 1 FROM members m JOIN pages p ON p.id=m.page JOIN principals u ON u.id=m.principal
         WHERE m.role NOT IN ('editor','viewer','responder') OR u.portal<>'management' OR m.principal=p.owner
         LIMIT 1""").fetchone():
@@ -206,7 +208,7 @@ def approve(db, digest):
     for table in ("sessions", "challenges", "account_session", "account_challenge"):
         if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
             if db.execute("SELECT 1 FROM " + table + " LIMIT 1").fetchone():
-                raise ValueError("Restored authority still active")
+                raise ValueError(ACTIVE_AUTHORITY)
 
 
 def main():

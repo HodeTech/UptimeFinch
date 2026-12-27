@@ -110,13 +110,17 @@ export function configureHttp(app: Hono, staffOrigin?: string, workforce = false
   app.notFound((c) => c.json({ error: 'missing' }, 404));
 }
 
-export async function readText(c: Context, maxBytes: number): Promise<string> {
+function validateBodyHeaders(c: Context, maxBytes: number) {
   if ((c.req.header('content-encoding') ?? 'identity').trim().toLowerCase() !== 'identity')
     throw new AppError(415, 'invalid', 'unsupported content encoding');
   const declared = c.req.header('content-length');
   if (declared !== undefined && (!/^\d+$/u.test(declared) || Number(declared) > maxBytes)) {
     throw new AppError(413, 'size', 'request body exceeds limit');
   }
+}
+
+export async function readText(c: Context, maxBytes: number): Promise<string> {
+  validateBodyHeaders(c, maxBytes);
   const reader = c.req.raw.body?.getReader();
   if (!reader) throw new AppError(400, 'invalid', 'request body required');
   let timedOut = false;

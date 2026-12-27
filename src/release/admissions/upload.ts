@@ -122,6 +122,25 @@ function multipartReader(delimiter: string) {
   };
 }
 
+function hasManifest(filename: string | undefined, headers: string[], data: string) {
+  if (
+    !filename &&
+    !data &&
+    headers.length === 2 &&
+    /^content-type: *application\/octet-stream$/iu.test(headers[1]!)
+  )
+    return false;
+  check(
+    filename &&
+      /\.json$/iu.test(filename) &&
+      headers.length === 2 &&
+      /^content-type: *application\/(?:json(?:; *charset=(?:utf-8|"utf-8"))?|octet-stream)$/iu.test(headers[1]!),
+    415
+  );
+  check(data && Buffer.byteLength(data) <= MAX_MANIFEST_BYTES, data ? 413 : 400);
+  return true;
+}
+
 // Browser-generated form subset, UTF-8 only, no nested bodies, encoding or extra files.
 // Bound the stream independently of any Content-Length.
 export async function multipart(c: Context, actor: string) {
@@ -151,21 +170,7 @@ export async function multipart(c: Context, actor: string) {
     check(!seen.has(name), 400);
     seen.add(name);
     if (name === 'manifest') {
-      if (
-        !disposition[2] &&
-        !data &&
-        headers.length === 2 &&
-        /^content-type: *application\/octet-stream$/iu.test(headers[1]!)
-      )
-        continue;
-      check(
-        disposition[2] &&
-          /\.json$/iu.test(disposition[2]) &&
-          headers.length === 2 &&
-          /^content-type: *application\/(?:json(?:; *charset=(?:utf-8|"utf-8"))?|octet-stream)$/iu.test(headers[1]!),
-        415
-      );
-      check(data && Buffer.byteLength(data) <= MAX_MANIFEST_BYTES, data ? 413 : 400);
+      if (!hasManifest(disposition[2], headers, data)) continue;
     } else check(headers.length === 1 && disposition[2] === undefined, 400);
     f.set(name, data);
   }
