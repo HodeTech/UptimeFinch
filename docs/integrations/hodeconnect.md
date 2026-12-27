@@ -4,14 +4,14 @@
 
 ## Ownership and environments
 
-HodeTech/UptimeFinch on `development` started at `596a2a4`, implemented v2 at `ae1f18f` and reviewed it at `d2c7f81` and `5865133`. See the [PR 9 follow-up](../evidence/pr-9-remediation.md). The M4f contract source is HodeConnect `3d318314961e6823193362546b8082c391443c13`, its `docs/integrations/README.md`, 14 linked guides and `contracts/v2.openapi.json` (OpenAPI 3.1, API 2.0.0). Cemil ILIK owns product approval. Identity and Messaging own integration.
+HodeTech/UptimeFinch on `development` started at `596a2a4`, implemented v2 at `ae1f18f` and reviewed it at `d2c7f81` and `5865133`. See the [PR 9 follow-up](../evidence/pr-9-remediation.md). The M4f contract source is HodeConnect `3d318314961e6823193362546b8082c391443c13`, its `docs/integrations/README.md`, 16 linked guides and `contracts/v2.openapi.json` (OpenAPI 3.1, API 2.0.0). Cemil ILIK owns product approval. Identity and Messaging own integration.
 
 | Record | Local | Staging | Production |
 | --- | --- | --- | --- |
-| Writer scope | One `hodetech/uptimefinch/<profile>/development` per profile | Assigned application ending in `/staging` pending | Assigned application ending in `/production` pending. Shared maintenance rejects these settings |
-| Discovery | Four scopes, four single-right grants per scope, API 2, policy 1, quota off at revision 0, 32-day retention | Signed binding, expected and observed policy and quota pending | Binding, route and policy approval pending |
+| Writer scope | One `hodetech/uptimefinch/<profile>/development` per profile. Separate combined and neighbor applications only in the M4f exercise | Assigned application ending in `/staging` pending | Assigned application ending in `/production` pending. Shared maintenance rejects these settings |
+| Discovery | Four original scopes with four single-right grants each, API 2, policy 1, quota off at revision 0, 32-day retention. Combined scope also tests a restricted writer and quota warn, enforce and off at revisions 1–3 | Signed binding, expected and observed policy and quota pending | Binding, route and policy approval pending |
 | Network and identity | Loopback HTTPS, disposable CA and mutual TLS, isolated sink | Infrastructure to record peer, private DNS, SNI and trust bundle | Platform and Infrastructure to record restricted ingress, peer, firewall evidence and private receipt per scope |
-| Volume and cost | 30 bilingual samples and one workforce flow, one recipient each, no paid traffic | Finance to approve peak and retry budgets | Finance to approve forecast, peak rate and cost ceiling |
+| Volume and cost | 30 bilingual samples, one workforce sign-in and five M4f sink handoffs, one recipient each, no paid traffic | Finance to approve peak and retry budgets | Finance to approve forecast, peak rate and cost ceiling |
 | Acceptance | [Local results](../evidence/hodeconnect-m4f.md) | Duty owner, deputy and independent alarm route pending | Named rotation, incident channel, privacy, content and pilot cohort approval pending |
 
 No hosted action below is authorized by this handoff. Keep the installed pilot, shared maintenance profile and subscriber sender unchanged. A new environment needs its own signed record, identity, approval and rollback owner.
