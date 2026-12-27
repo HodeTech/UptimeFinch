@@ -1,6 +1,6 @@
 # Working in UptimeFinch
 
-**Email · 26 December 2026, Istanbul.** [Owner direction](docs/reviews/owner.md#hodeconnect-integration) and [HodeConnect handoff](docs/integrations/hodeconnect.md). Local integration and isolated synthetic testing are authorized. Preserve installed settings. Keep external provisioning, live notices, private cutover and provider qualification paused. Subscriber exercises use an isolated synthetic sink.
+**Email · 27 December 2026, Istanbul.** [Owner direction](docs/reviews/owner.md#hodeconnect-integration) and [HodeConnect REST v2 handoff](docs/integrations/hodeconnect.md). Local integration and isolated synthetic testing are authorized. Preserve installed settings. Keep external provisioning, live notices, private cutover and provider qualification paused. Subscriber exercises use an isolated synthetic sink.
 
 Read the [documentation map](docs/README.md), [owner decisions](docs/reviews/owner.md), [current plan](docs/roadmap/current.md) and the relevant phase file. The [original pilot register](docs/evidence/pilot-register.md) preserves historical ST identifiers. Check the actual worktree and any untracked work. The [2026-12-19 delegation](docs/reviews/owner.md#implementation-dispositions--2026-12-19) authorizes local implementation and synthetic tests for ST-00-01 to ST-06-03 on the `development` branch. It does not authorize external provisioning, paid services, live probes, real notices, real personal data, public deployment or opening, or sibling project changes.
 

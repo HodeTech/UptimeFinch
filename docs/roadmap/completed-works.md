@@ -2,7 +2,11 @@
 
 [Current plan](current.md) · [Open acceptance](current.md#acceptance-register) · [Feature inventory](../reviews/product-capabilities-tr.md)
 
-**Through 26 December 2026, Istanbul.** This is the completion record. Each section identifies the environment and evidence. Local implementation, a private deployment and an accepted commercial release are separate outcomes. For future entries add the date, phase task ID, result, revision, two reviews, verification scope and link to the evidence. Record the implementation once even if several acceptance decisions use it.
+**Through 27 December 2026, Istanbul.** This is the completion record. Each section identifies the environment and evidence. Local implementation, a private deployment and an accepted commercial release are separate outcomes. For future entries add the date, phase task ID, result, revision, two reviews, verification scope and link to the evidence. Record the implementation once even if several acceptance decisions use it.
+
+## HodeConnect REST v2 · 27 December 2026, Istanbul
+
+- [x] Replace the retired transport, add four scoped profiles and 13 bilingual transactional messages. Two independent review rounds, a paired synthetic exercise and [local evidence](../evidence/hodeconnect.md) · `ae1f18f` → `d2c7f81` → `5865133` → `49ecb69` → `db7e233`. Private qualification, subscriber sending and hosted rollout remain open.
 
 ## Phase 06 follow-up · 26 December 2026, Istanbul
 

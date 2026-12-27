@@ -117,3 +117,5 @@ The [journey](../product/customer-journey.md), [decision proposal](../decisions/
 ## HodeConnect integration
 
 **26 December 2026, Istanbul · Cemil ILIK.** Resume local email engineering and template preparation for UptimeFinch under the product name **HodeConnect**. This supersedes the engineering pause in the [22 December decision](#email-delivery--22-december-2026). Preserve existing installed settings. Private provisioning, live traffic, provider qualification, sibling changes and cutover remain separate. See [ADR-23](../decisions/23-hodeconnect.md).
+
+**27 December 2026, Istanbul · Cemil ILIK.** Replace the retired HodeConnect API with REST v2. Review the integration guides, existing email flows, delivery form and tests with independent agents. The [local results](../evidence/hodeconnect.md) cover UptimeFinch on development. Hosted access, provider approval, spending and real messages remain outside this change.

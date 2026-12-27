@@ -28,7 +28,7 @@ Use the [shared conventions](current.md#technical-conventions) and [release proc
 
 - [ ] The runtime decision cites comparable hosted evidence, residual risk, budget and custody.
 
-**Integration inputs** [Private pilot](../evidence/master-release.md#current-review) · [Platform v18 baseline, v20 candidate and journal v4](../runbooks/cx33-production.md#fingerprints-for-isolated-comparison) · [Sponsored cost assumptions](../evidence/phase05-commerce.md#planning-amounts) · **Regression starting point** [staging-capacity](../../tests/staging-capacity.test.ts) · [placement](../../tests/placement.test.ts)
+**Integration inputs** [Private pilot](../evidence/master-release.md#current-review) · [Platform v18 baseline, v20 on Master, v23 candidate and journal v4](../runbooks/cx33-production.md#fingerprints-for-isolated-comparison) · [Sponsored cost assumptions](../evidence/phase05-commerce.md#planning-amounts) · **Regression starting point** [staging-capacity](../../tests/staging-capacity.test.ts) · [placement](../../tests/placement.test.ts)
 
 Use [the comparison protocol](../runbooks/production-comparison.md) and [workload assumptions](../architecture/operations.md#comparison-method). Record fixture hashes, traffic shape, write and read operation counts, attempted and successful samples, p50/p95/p99, queue age, missing slots, locks, RSS, I/O, region, recovery and per-tenant monthly outlay. Use matching regions and repetition counts, and disclose unavoidable differences. Compare cold and warm paths separately.
 
@@ -54,7 +54,7 @@ Separate staging and production identities, networks, secrets, data, build autho
 
 Before changing shared DNS or Caddy, identify all affected sites, verify owner authorization and capture a reversal for each. Prepare two distinct staff devices, a separate backup destination and operator access. Confirm production checks on the reviewed Master SHA, test an interrupted activation and remove holds only after external readback. Leave mail domain setup on hold.
 
-**Messaging and Identity · 26 December.** [HodeConnect](../integrations/hodeconnect.md) local integration covers sign-in, staff impact and checkout term reminders. Additional contracts, private network, hosted verification and cutover remain open.
+**Messaging and Identity · 27 December.** [HodeConnect REST v2](../integrations/hodeconnect.md) covers account verification, login, recovery, workforce alerts, service reminders and operational messages. The [paired rehearsal](../evidence/hodeconnect.md) passed locally. Private connectivity, subscriber headers and provider receipts, hosted qualification and cutover remain open.
 
 **Verification case.** Exercise clean initialization, missing state, failed migration before writes, interrupted restart, a lost promotion acknowledgement and a rollback after writes. Verify the deployment switch, approved SHA and both dispatch actor checks in the workflow. Only a reviewed Master package may be promoted. Capture every write hold and its explicit release.
 

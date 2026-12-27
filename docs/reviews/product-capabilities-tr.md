@@ -97,7 +97,7 @@
 
 [Faz 01’in beş geliştirme işi](../roadmap/phase01-subscriptions-and-notifications.md) tamamlandı. Sayfaya veya belirli hizmetlere abone olma, doğrulama, tercih yönetimi, çıkış ve silme istekleri beş dilde kullanılabiliyor. İki müşterili provada yazıcı durduğunda da abonelikten çıkış ve doğru durum sayfasına dönüş çalıştı. Prova yalnızca sentetik adresler ve yerel test sunucusuyla yapıldı.
 
-[22 Aralık kararı](owner.md#email-delivery--22-december-2026) uyarınca gerçek abone gönderimleri kapalı. [HodeConnect](../integrations/hodeconnect.md) ile giriş, ekip durum bildirimi ve paket süresi hatırlatması yerel ortamda sınandı. Kayıt, kurtarma, başvuru, destek ve abone iletilerinde yeni sözleşmeler gerekiyor. Mevcut kurulum değişmedi.
+[HodeConnect REST v2](../integrations/hodeconnect.md) ile giriş, kayıt, kurtarma, ekip uyarıları, paket süresi, davetler, başvuru, destek ve iletişim bildirimleri için 13 işlem türünde Türkçe ve İngilizce içerikler [yerel ortamda sınandı](../evidence/hodeconnect.md). Gerçek e-posta gönderimi kapalıdır. Abone bildirimlerinde tek tıkla ayrılma ve sağlayıcı kabul kanıtı bekleniyor.
 
 Davetli ekipler UptimeFinch pilotunda kendi alan adlarında beş dilde hizmet duyurusu yayımlayabiliyor. Kesinti tespiti ve ölçüm geçmişi yerelde doğrulandı. Canlı izleme ve abone e-postaları için ayrı kabul gerekiyor. Ücretli, kendi kendine satın alınabilir bir hizmet olarak genel satışa hazır değil.
 

@@ -2,6 +2,8 @@
 
 **For the delivery operator.** Can the next email safely leave? Require a current grant, consent and a known prior outcome. Requires a delivery ledger, provider event access and an isolated sink. The [release package](../reference/delivery.md#release-package) supports intercepted qualification only. External subscriber mail remains held. Follow the [HodeConnect handoff](../integrations/hodeconnect.md) for the staged migration. Never forward unresolved Resend jobs to HodeConnect.
 
+For a transactional `UptimeFinchMailIntegration` alert, inspect the affected profile on the private diagnostics screen. Check pending age, unresolved submissions, poll age and identity expiry. Stop new work with `drain` when necessary. Preserve the original credentials for authorized reads and cancellation. Follow the [scope recovery sequence](../integrations/hodeconnect.md#qualification-and-reversal) before reopening. Keep the independent subscriber workflow below available.
+
 1. Scope the alert to product, update and channel. Compare due age, outbox progress, quota, hard bounces, complaints and feedback freshness. Check the public timeline. Escalate sustained failure to the communications owner for a delivery-delay notice.
 2. Pause affected consumers if suppression, receipt or recipient scope is uncertain. Keep revocation open. Record leased IDs and counts privately. A queue timeout alone is insufficient reason to send again.
 3. Compare the [ledger rules](../reference/delivery.md) with provider events. Quarantine mismatched destinations, honor hard bounces, resolve uncertain submissions by positive evidence and inspect dead letters. If evidence never arrives keep the intent uncertain for manual disposition. Never promise inbox receipt.

@@ -6,7 +6,7 @@ For the hosted commercial candidate, use the [deployment and hosting plan](comme
 
 [ADR-13](../decisions/13-production-runtime.md) proposes a portable writer for comparison with the edge design below. The [production design](production.md) retains independent public reading and emergency publication across both options.
 
-**Mail direction · 26 December 2026.** [HodeConnect](../integrations/hodeconnect.md) is available for isolated integration. Existing installations retain their configured routes. The diagrams show the proposed hosted boundary.
+**Mail direction · 27 December 2026.** The writer integrates [HodeConnect REST v2](../integrations/hodeconnect.md) for isolated transactional use. Existing installations retain their configured routes. The diagrams show the proposed hosted boundary. Subscriber sending remains separate.
 
 ## Context
 
