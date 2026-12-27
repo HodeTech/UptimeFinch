@@ -82,7 +82,7 @@ const samples = {
     { kind: 'application-decision' },
     { kind: 'application-received' },
     { kind: 'workspace-ready' },
-    { kind: 'owner-invite' },
+    { kind: 'owner-invite', plan: 'scale' },
     { kind: 'team-invite' },
     { kind: 'support-reply' },
     { kind: 'term-correction' },

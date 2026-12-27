@@ -1,9 +1,11 @@
+import { review } from '../scripts/reconcile-hodeconnect.mjs';
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { release } from './support/release.ts';
 import { fixture, reviewers } from './support/admissions.ts';
-import { arrangement, bucket, load, traffic } from './release-evaluate-fixture.ts';
-import { day, minute } from '../src/release/core.ts';
+import { arrangement, bucket, load, traffic, vote, gateway } from './release-evaluate-fixture.ts';
+import { Database } from '../src/db/database.ts';
+import { day, minute, migrationsForRelease } from '../src/release/core.ts';
 import { reminderWork } from '../src/release/operations/deadlines.ts';
 import { totpCode } from '../src/lib/crypto.ts';
 import { discover, validateRoutes, type Route, type Profile } from '../src/release/hodeconnect/catalog.ts';
@@ -504,6 +506,10 @@ test('delayed mail remains traceable for late complaints, failures raise a signa
   consume(store, feed(store, scope), events());
   cleanMail(store);
   assert.equal(current().state, 'delayed');
+  const config = store.config.hodeConnect;
+  store.config.hodeConnect = undefined;
+  assert.equal(mailHealth(store).hodeconnect_attention, 1);
+  store.config.hodeConnect = config;
   const late = { ...response('complained', 5), updatedAt: utc(store.now) };
   consume(store, feed(store, scope), { ...events(late), nextCursor: 'x'.repeat(16) });
   assert.equal(mailHealth(store).hc_accounts_recent_failures, 1);
@@ -543,4 +549,197 @@ test('admission receipts and workspace availability follow the current version, 
   const last = store.db.get<Job>('SELECT * FROM hc_outbox ORDER BY rowid DESC LIMIT 1')!;
   assert.notEqual(first.id, last.id);
   assert.ok(eligible(store, last));
+  store.db.run('UPDATE platforms SET until=?', [store.now]);
+  assert.equal(eligible(store, last), false);
+});
+
+test('permanent validation failure quarantines one job without blocking a different recipient', async (t) => {
+  const { request, access, staff, step, api, store, requests } = example(t);
+  await access();
+  await request('admin', '/access?lang=tr', { email: staff[0]!.email });
+  const validate = api.validate;
+  let n = 0;
+  api.validate = async (body) => {
+    if (!n++) throw new MailError(422, 'invalid_message');
+    return validate(body);
+  };
+  await step();
+  assert.equal(await step(), 'stopped');
+  assert.equal(mailHealth(store).hodeconnect_attention, 1);
+  assert.equal(await step(), 'admitted');
+  assert.equal(JSON.parse(requests[0]!.body).to[0].address, staff[0]!.email);
+});
+test('policy drift suspends admission, but still permits cancel of that specific queued message', async (t) => {
+  const { api, step, access, receipt, store, current } = example(t);
+  await access();
+  api.submit = async () => {
+    const r = receipt();
+    r.selection.policyRevision = 2;
+    return r;
+  };
+  await step();
+  await step();
+  assert.equal(feed(store, scope).phase, 'held');
+  assert.equal(await step(), 'cancelled');
+  assert.equal(current().state, 'cancelled');
+});
+test('drain stamps original pending work even when restarted before the next tick', async (t) => {
+  const { route, step, store, access, api, current } = example(t);
+  await access();
+  route.mode = 'drain';
+  await step();
+  assert.equal(current().cancel, 1);
+  route.mode = 'send';
+  assert.equal(await worker(store, 'accounts', () => api)(), 'stopped');
+});
+test('cancel revocation does not disable authorized event polling or status reading', async (t) => {
+  const { step, api, access, store } = example(t);
+  await access();
+  await step();
+  await step();
+  store.db.run('DELETE FROM challenges');
+  api.cancel = async () => {
+    throw new MailError(403, 'forbidden');
+  };
+  assert.equal(await step(), 'failed');
+  assert.equal(await step(11000), 'empty');
+  assert.equal(await step(), 'queued');
+  assert.equal(mailHealth(store).hodeconnect_attention, 1);
+});
+test('restored receipt-less intent is looked up without its payload and never resubmitted', async (t) => {
+  const { store, access, api, step, requests, receipt, current } = example(t);
+  const send = api.submit;
+  api.submit = async (...args) => {
+    await send(...args);
+    throw new MailError();
+  };
+  await access();
+  await step();
+  await step();
+  recoverFeed(store, feed(store, scope), true);
+  const answer = receipt();
+  api.lookup = async (key, expected) => {
+    assert.equal(key, requests[0]?.key);
+    assert.equal(typeof expected, 'object');
+    return answer;
+  };
+  assert.equal(current().payload, null);
+  assert.equal(await step(), 'reconcile');
+  assert.equal(current().submission, answer.id);
+  await step();
+  await step();
+  await step();
+  await step();
+  assert.equal(feed(store, scope).phase, 'held');
+  assert.equal(current().state, 'queued');
+  assert.equal(requests.length, 1);
+});
+test('connected registration cannot silently reuse a sign-in challenge or exceed the advertised attempts', async (t) => {
+  const { request, advance, store } = example(t);
+  const email = 'owner@one.test';
+  const start = await request('management', '/access', { email });
+  const cookie = start.headers.get('set-cookie')!.split(';')[0]!;
+  const blocked = await request('management', '/access', { email, plan: 'team' }, cookie);
+  assert.equal(blocked.status, 429);
+  assert.equal(blocked.headers.get('retry-after'), '60');
+  advance(minute);
+  const next = await request('management', '/access', { email, plan: 'team' }, cookie);
+  const verification = next.headers.get('set-cookie')!.split(';')[0]!;
+  assert.match(await next.text(), /eight-digit/u);
+  store.config.hodeConnect = undefined;
+  for (let i = 0; i < 5; i++) await request('management', '/verify', { code: '00000000' }, verification);
+  assert.equal((await request('management', '/verify', undefined, verification)).status, 401);
+});
+test('a reclassified failure or expired watermark cannot authorize old alert text', async (t) => {
+  const { store, register, start, run, staff } = await arrangement(t);
+  const a = register(gateway);
+  store.config.hodeConnect = { alerts: config('alerts') };
+  staff[1]!.monitorDomains = ['example.com'];
+  staff[1]!.alertLocale = 'tr';
+  for (const at of [start, start + minute])
+    load(store, [vote(a, at, 'a', 'timeout'), vote(a, at, 'b', 'timeout')]);
+  run(start + 180001);
+  const job = store.db.get<Job>('SELECT * FROM hc_outbox')!;
+  assert.ok(eligible(store, job));
+  const b = store.config.monitoring!.grants.find((g) => g.producer === 'runner-b')!;
+  const end = b.expires;
+  b.expires = store.now;
+  assert.equal(eligible(store, job), false);
+  b.expires = end;
+  run(start + 600001);
+  assert.equal(eligible(store, job), false);
+});
+test('retired populated migration is atomic and keeps suppression, never a dispatchable old payload', (t) => {
+  const db = new Database(':memory:', migrationsForRelease.slice(0, 21), Date.now);
+  t.after(() => db.close());
+  db.run('INSERT INTO hc_feed(scope,generation,cursor) VALUES(?,3,?)', [scope, 'old']);
+  db.run("INSERT INTO hc_stop VALUES(?, 'r', 'complained', 1)", [scope]);
+  for (let i = 0; i < 2; i++)
+    db.run(
+      "INSERT INTO hc_outbox(id,scope,purpose,business,recipient,series,created,expires,due,authority,payload,attempts) VALUES(?,?,'accounts',?,'r','s',1,2,1,'sealed','body',?)",
+      [String(i), scope, String(i), i]
+    );
+  const migrate = () =>
+    db.raw.exec(
+      migrationsForRelease
+        .slice(21)
+        .map((m) => m.sql)
+        .join('\n')
+    );
+  assert.throws(
+    () =>
+      db.transaction(() => {
+        migrate();
+        throw new Error('rollback');
+      }),
+    /rollback/u
+  );
+  assert.ok(db.get("SELECT 1 FROM hc_outbox WHERE payload='body'"));
+  migrate();
+  assert.ok(db.get("SELECT 1 FROM hc_feed WHERE phase='held' AND generation=4 AND cursor IS NULL"));
+  assert.equal(
+    db.get("SELECT 1 FROM hc_outbox WHERE state='pending' OR authority IS NOT NULL OR payload IS NOT NULL"),
+    undefined
+  );
+  assert.ok(db.get("SELECT 1 FROM hc_stop WHERE reason='complained'"));
+  const proof = 'a'.repeat(64);
+  assert.throws(() => review(db.raw, scope, 4, 1, proof, undefined));
+  review(db.raw, scope, 4, 1, proof, '1');
+  db.run('UPDATE hc_feed SET polled=1');
+  assert.throws(() => review(db.raw, scope, 4, 1, proof, undefined));
+  review(db.raw, scope, 4, 2, proof, undefined);
+  assert.ok(db.get("SELECT 1 FROM hc_feed WHERE phase='live' AND polled IS NULL"));
+  assert.ok(db.get("SELECT 1 FROM hc_stop WHERE reason='complained'"));
+});
+test('sales invitation follows the requested plan, excludes staff aliases and stops when accepted', async (t) => {
+  const env = release(t, true);
+  const { store, signIn } = env;
+  const sales = await signIn('admin', 'alice@one.test');
+  store.config.hodeConnect = { operations: config('operations') };
+  const invite = (email: string, n: string) =>
+    sales.post('/applications', { action: 'invite', plan: 'scale', locale: 'tr', email, operation: n.repeat(24) });
+  assert.equal((await invite('alice+sample@one.test', 'f')).status, 303);
+  assert.equal(store.db.get('SELECT 1 FROM hc_outbox'), undefined);
+  assert.equal((await invite('person@example.test', 'q')).status, 303);
+  const job = store.db.get<Job>('SELECT * FROM hc_outbox')!;
+  assert.ok(eligible(store, job));
+  const body = JSON.parse(JSON.parse(store.open('hc-body/' + job.id, job.payload)).body);
+  assert.match(body.content.text, /signup\?plan=scale&lang=tr/u);
+  await fixture(env);
+  assert.equal(eligible(store, job), false);
+});
+test('recovery only uses the remaining independent proof lifetime', async (t) => {
+  const { store, signIn, request, advance } = release(t, true);
+  const email = 'person@example.test';
+  const { principal } = await signIn('management', email);
+  advance(minute);
+  store.db.run(
+    "INSERT INTO account_recovery SELECT principal,generation,?,'proof','' FROM account_state WHERE principal=?",
+    [store.now + 2 * minute, principal]
+  );
+  store.config.hodeConnect = { accounts: config() };
+  assert.equal((await request('management', '/access', { email, recover: '1' })).status, 200);
+  const job = store.db.get<Job>('SELECT * FROM hc_outbox')!;
+  assert.ok(job && eligible(store, job));
+  assert.equal(job.expires, store.now + 2 * minute);
 });

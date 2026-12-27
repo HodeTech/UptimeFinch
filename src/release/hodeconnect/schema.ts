@@ -63,3 +63,17 @@ CREATE UNIQUE INDEX hc_receipt ON hc_outbox(scope,submission);
 CREATE INDEX hc_limits ON hc_outbox(scope,recipient,firstTry);
 CREATE INDEX hc_unmatched ON hc_event(scope,seen) WHERE pending IS NOT NULL;
 `;
+
+export const mailControlsSchema = `
+ALTER TABLE challenges ADD COLUMN connected INTEGER NOT NULL DEFAULT 0 CHECK(connected IN(0,1));
+UPDATE challenges SET connected=1 WHERE digits=6 OR (enrollment IS NULL AND
+  EXISTS(SELECT 1 FROM hc_outbox WHERE api=2 AND purpose='accounts') AND
+  NOT EXISTS(SELECT 1 FROM letters WHERE kind='access' AND reference=challenges.digest));
+ALTER TABLE hc_feed ADD COLUMN controlRetry INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE hc_feed ADD COLUMN controlFault TEXT;
+ALTER TABLE hc_feed ADD COLUMN controlFailures INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX hc_predecessor ON hc_outbox(series);
+CREATE INDEX hc_active ON hc_outbox(scope,due)
+ WHERE api=2 AND state IN ('pending','scheduled','queued','retry_wait','dispatching','unknown');
+CREATE INDEX hc_restore ON hc_outbox(scope,reason) WHERE state='review';
+`;

@@ -9,11 +9,11 @@ export type Variables =
   | { kind: CodeKind; code: string }
   | { kind: 'monitor-change'; monitor: string; state: 'degraded' | 'down' | 'recovered'; incidentId: string }
   | { kind: 'renewal-reminder'; plan: string; renewalDate: string }
-  | { kind: Operation; legacy?: boolean };
+  | { kind: Operation; legacy?: boolean; plan?: string };
 const targets: Record<Operation, string> = {
   'staff-inquiry': '/inbox',
   'owner-invite': '/signup',
-  'team-invite': '/team',
+  'team-invite': '/team?view=mine',
   'application-received': '/applications',
   'application-decision': '/applications',
   'workspace-ready': '/applications',
@@ -68,7 +68,13 @@ export function render(lang: Locale, v: Variables) {
             ? '/'
             : targets[v.kind];
   const origin = v.kind === 'staff-inquiry' || v.kind === 'monitor-change' ? origins.admin : origins.management;
-  const url = destination ? origin + destination + '?lang=' + (tr ? 'tr' : 'en') : '';
+  const path = destination ? new URL(destination, origin) : undefined;
+  if (v.kind === 'owner-invite' && v.plan) {
+    check(/^[a-z]{2,24}$/u.test(v.plan));
+    path!.searchParams.set('plan', v.plan);
+  }
+  path?.searchParams.set('lang', tr ? 'tr' : 'en');
+  const url = path?.href ?? '';
   const cta =
     v.kind === 'owner-invite' ? (tr ? 'Kaydı aç' : 'Open registration') : tr ? 'Panele git' : 'Open portal';
   const body =

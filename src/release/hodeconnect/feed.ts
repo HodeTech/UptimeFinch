@@ -12,6 +12,9 @@ export interface Feed {
   through: string;
   polled: number | null;
   retry: number;
+  controlRetry: number;
+  controlFault: string | null;
+  controlFailures: number;
   writeRetry: number;
   writeFault: string | null;
   writeFailures: number;
@@ -86,7 +89,8 @@ export function admit(store: Store, job: Job, r: Receipt) {
     ).changes,
     409
   );
-  if (mismatch) db.run("UPDATE hc_feed SET phase='held',version=version+1 WHERE scope=?", [job.scope]);
+  if (mismatch && feed(store, job.scope).phase === 'live')
+    db.run("UPDATE hc_feed SET phase='held',version=version+1 WHERE scope=?", [job.scope]);
   apply(store, job.scope, m);
   const generation = feed(store, job.scope).generation;
   for (const row of db.all<{ pending: string }>(
@@ -155,7 +159,8 @@ export function recoverFeed(store: Store, prior: Feed, restore = false) {
     if (restore)
       db.run(
         `UPDATE hc_outbox SET cancel=1,payload=NULL,authority=NULL,reason='restore',
-      state=CASE WHEN message IS NULL THEN 'review' ELSE state END WHERE scope=?`,
+      intentKey=CASE WHEN attempts>0 THEN intentKey END,
+      state=CASE WHEN message IS NOT NULL THEN state WHEN attempts=0 THEN 'stopped' ELSE 'review' END WHERE scope=? AND api=2`,
         [prior.scope]
       );
     // A late submit response cannot commit behind the recovery scan.
@@ -169,9 +174,39 @@ export function updateStatus(store: Store, job: Job, message: Message) {
   check(job.message === message.id, 409);
   check(apply(store, job.scope, message), 409);
 }
+// Restore has erased the body. A read by the original key must match the surviving
+// fixed single-recipient mapping. Never turn a lookup miss into a fresh admission.
+async function restoreReceipt(store: Store, client: Client, prior: Feed, job: Job) {
+  const key = store.open('hc-key/' + job.id, job.intentKey!);
+  check(store.hash('hc-key', key) === job.keyHash);
+  let receipt;
+  try {
+    receipt = await client.lookup(key, { purpose: job.purpose, locale: job.locale, expires: job.expires });
+  } catch (e) {
+    if (!(e instanceof MailError && e.status === 404 && e.code === 'missing')) throw e;
+  }
+  const found = receipt;
+  return store.db.transaction(() => {
+    if (!owns(store, prior)) return 'stale';
+    if (!found) quarantine(store, job, 'missing');
+    else if ('cancelled' in found)
+      store.db.run("UPDATE hc_outbox SET state='stopped',reason='barrier',intentKey=NULL,uncertain=0 WHERE id=?", [
+        job.id,
+      ]);
+    else store.db.transaction(() => admit(store, job, found));
+    store.db.run('UPDATE hc_feed SET version=version+1 WHERE scope=?', [prior.scope]);
+    return 'reconcile';
+  });
+}
 export async function readFeed(store: Store, client: Client, prior: Feed) {
   const { scope, through } = prior;
   if (prior.phase !== 'status') return consume(store, prior, await client.events(prior.cursor ?? undefined));
+  const missing = store.db.get<Job>(
+    `SELECT * FROM hc_outbox WHERE scope=? AND api=2 AND state='review' AND
+    message IS NULL AND intentKey IS NOT NULL AND reason='restore' AND attempts>0 LIMIT 1`,
+    [scope]
+  );
+  if (missing) return restoreReceipt(store, client, prior, missing);
   const job = store.db.get<Job>(
     'SELECT * FROM hc_outbox WHERE scope=? AND api=2 AND message IS NOT NULL AND message>? ORDER BY message LIMIT 1',
     [scope, through]

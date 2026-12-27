@@ -244,7 +244,9 @@ export function inbox(app: Hono, store: Store) {
           SELECT state FROM letters WHERE reference=?
           UNION ALL SELECT CASE
             WHEN state IN ('submitted','delayed') THEN 'accepted'
-            WHEN state='delivered' THEN 'delivered'
+            WHEN state='expired' OR (state='stopped' AND reason='expired') THEN 'expired'
+            WHEN state IN ('delivered','failed','bounced','complained','suppressed','unknown') THEN state
+            WHEN state='stopped' AND reason NOT IN ('ineligible','barrier') THEN 'failed'
             WHEN state IN ('cancelled','stopped') THEN 'canceled'
             WHEN state IN ('pending','queued','retry_wait','dispatching') THEN 'queued'
             ELSE 'held' END FROM hc_outbox WHERE related=?
@@ -260,6 +262,11 @@ export function inbox(app: Hono, store: Store) {
         queued: tr('Queued', 'Kuyrukta'),
         held: tr('On hold', 'Bekletildi'),
         expired: tr('Expired', 'Süresi doldu'),
+        failed: tr('Delivery failed','Gönderilemedi'),
+        bounced: tr('Returned by mail server','Posta sunucusu geri çevirdi'),
+        complained: tr('Complaint received','Şikâyet bildirildi'),
+        suppressed: tr('Blocked for this recipient','Alıcı için engellendi'),
+        unknown: tr('Outcome unknown','Sonuç belirsiz'),
         delivered: tr('Delivered to mail server', 'Posta sunucusuna iletildi'),
         accepted: tr('Accepted by provider', 'Sağlayıcı kabul etti'),
         canceled: tr('Cancelled', 'İptal'),
@@ -288,7 +295,7 @@ export function inbox(app: Hono, store: Store) {
             r.closed ? tr('Closed inquiries', 'Kapalı mesajlar') : tr('All inquiries', 'Tüm mesajlar')
           ) +
             `<section class="ticket">${stamp(r)}<p>${esc(to)}${r.plan ? ' · ' + esc(r.plan) : ''}</p><p class="verbatim">${esc(message)}</p><p>${owner(r)} · ${state(r)}</p>${form(c, '/inbox?id=' + id, hidden('id', id) + hidden('version', r.version) + choices, user)}</section>
- <section><h2>${tr('Activity', 'İşlem geçmişi')}</h2><p>${tr('Email notifications', 'E-posta bildirimleri')} · ${recipients.map((x) => describe(x.state) + ' ' + x.n).join(' · ')}</p>${activity}</section>`,
+ <section><h2>${tr('Activity', 'İşlem geçmişi')}</h2><p>${tr('Email notifications', 'E-posta bildirimleri')} · ${recipients.map((x) => describe(x.state) + ' ' + x.n).join(' · ') || '0'}</p>${activity}</section>`,
           user
         )
       );

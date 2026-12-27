@@ -42,11 +42,11 @@
   "recover-access": {
     "en-US": {
       "subject": "UptimeFinch account recovery",
-      "body": "Your recovery verification code is {{code}}. It expires in 10 minutes. Do not share it. If you did not request recovery, contact your administrator."
+      "body": "Your recovery verification code is {{code}}. It is valid for up to 10 minutes while your recovery request is active. Do not share it. If you did not request recovery, contact your administrator."
     },
     "tr-TR": {
       "subject": "UptimeFinch hesap kurtarma",
-      "body": "Erişim kurtarma kodunuz {{code}}. Kod 10 dakika geçerlidir. Kimseyle paylaşmayın. Talep size ait değilse yöneticinize bildirin."
+      "body": "Erişim kurtarma kodunuz {{code}}. Kod, kurtarma talebiniz etkin olduğu sürece en fazla 10 dakika geçerlidir. Kimseyle paylaşmayın. Talep size ait değilse yöneticinize bildirin."
     }
   },
   "application-decision": {

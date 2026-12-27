@@ -85,7 +85,7 @@ export function inviteOwner(store: Store, actor: Actor, address: string, plan: P
     store.now + day,
   ]);
   notify(store, id, key, 'invite');
-  ownerInvitation(store,id,address,locale);
+  ownerInvitation(store,id,address,locale,plan);
   store.event(actor.id, 'owner_invited', id);
   return id;
 }

@@ -38,7 +38,7 @@ def verify_schema(dest):
     expected = [(1, "finch-release"), (2, "managed-platforms"), (3, "correlated-delivery"),
                 (4, "publication-identity"), (5, "subscriber-consent"), (6, "subscriber-continuity"),
                 (7, "scoped-monitoring"), (8, "public-history"), (9, "monitoring-continuity"), (10, "page-appearance"), (11, "reviewed-publications"),
-                (12, "publication-recovery"), (13, "customer-operations"), (14, "customer-lifecycle"), (15, "commercial-agreements"), (16, "commercial-statements"), (17, "commercial-followup"), (18, "commercial-integrity"), (19, "monitoring-requests"), (20, "application-checkout"), (21, "hodeconnect-outbox"), (22, "hodeconnect-rest-v2")]
+                (12, "publication-recovery"), (13, "customer-operations"), (14, "customer-lifecycle"), (15, "commercial-agreements"), (16, "commercial-statements"), (17, "commercial-followup"), (18, "commercial-integrity"), (19, "monitoring-requests"), (20, "application-checkout"), (21, "hodeconnect-outbox"), (22, "hodeconnect-rest-v2"), (23, "mail-delivery-controls")]
     if mapping and len(migrations) >= 12:
         raise ValueError("Mapping is for legacy versions 3 through 11 only")
     if len(migrations) < (3 if mapping else 12) or migrations != expected[:len(migrations)]:

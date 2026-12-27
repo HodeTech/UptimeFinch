@@ -6,7 +6,7 @@ export function cleanMail(store: Store) {
   const { now, db } = store;
   db.run(
     `UPDATE hc_outbox SET state=CASE WHEN uncertain THEN 'review' ELSE 'stopped' END,
-  reason='expired',authority=NULL,payload=NULL,epoch=epoch+1 WHERE id IN
+  reason='expired',authority=NULL,payload=NULL,intentKey=CASE WHEN uncertain THEN intentKey END,epoch=epoch+1 WHERE id IN
   (SELECT id FROM hc_outbox WHERE state='pending' AND lease<=? AND expires<=? AND (uncertain=0 OR expires<=?) LIMIT 200)`,
     [now, now, now - day]
   );
@@ -33,7 +33,7 @@ export function mailHealth(store: Store) {
    count(*) FILTER(WHERE state='review' OR reason LIKE 'reconcile_%' OR state='unknown' OR uncertain OR (cancel AND state IN ${inFlight})) unresolved,
    count(*) FILTER(WHERE state IN ('complained','suppressed','bounced')) suppressed,
    count(*) FILTER(WHERE admitted IS NOT NULL) admitted,
-   count(*) FILTER(WHERE state IN ('failed','bounced','complained','suppressed') AND updated>?) recent_failures,
+   count(*) FILTER(WHERE (state IN ('failed','bounced','complained','suppressed') OR state='stopped' AND reason NOT IN('ineligible','barrier','expired','prior_api','restore')) AND updated>?) recent_failures,
    coalesce(max(max(0,(admitted-created)/1000)),0) max_admission_seconds,
    count(*) FILTER(WHERE submission IS NOT NULL) submissions,
    count(*) FILTER(WHERE state='delivered') delivered,
@@ -42,7 +42,7 @@ export function mailHealth(store: Store) {
       [now, now - 60 * minute, scope]
     )!;
     const health = db.get<Record<string, number>>(
-      `SELECT (phase<>'live' OR fault IS NOT NULL OR writeFault IS NOT NULL) held,
+      `SELECT (phase<>'live' OR fault IS NOT NULL OR writeFault IS NOT NULL OR controlFault IS NOT NULL) held,
    coalesce((?-polled)/1000, -1) feed_seconds,lag/1000 lag_seconds,coalesce((identityEnd-?)/1000,0) identity_seconds,
    (SELECT count(*) FROM hc_event e WHERE e.scope=f.scope AND e.pending IS NOT NULL AND e.seen<?) unmatched
    FROM hc_feed f WHERE scope=?`,
@@ -64,7 +64,8 @@ export function mailHealth(store: Store) {
       values.hodeconnect_attention = 1;
   }
   const missing = db.all<{ scope: string }>(
-    `SELECT DISTINCT scope FROM hc_outbox WHERE state IN ${inFlight} OR state IN ('pending','review')`
+    `SELECT DISTINCT scope FROM hc_outbox WHERE state IN ${inFlight} OR state IN ('pending','review','submitted','delayed')
+   OR reason LIKE 'reconcile_%' UNION SELECT scope FROM hc_event WHERE pending IS NOT NULL`
   );
   if (missing.some((row) => !profiles.some((p) => store.config.hodeConnect?.[p]?.scope === row.scope)))
     values.hodeconnect_attention = 1;

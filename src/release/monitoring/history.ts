@@ -77,7 +77,8 @@ export function liveDisplay(
   page: string,
   binding: number,
   now = store.now,
-  until?: ReadonlyMap<string, number>
+  until?: ReadonlyMap<string, number>,
+  reclassified?: Map<string,string>
 ) {
   const cursor = store.db.get<{ generation: number; watermark: number | null; display: string }>(
     'SELECT generation,watermark,display FROM m1_cursor JOIN page_identity USING(page,binding) WHERE page=? AND binding=?',
@@ -129,6 +130,7 @@ export function liveDisplay(
     : undefined;
   result.items = displayed.map((item) => {
     const raw = remaining?.get(item.key)?.raw;
+    reclassified?.set(item.key,raw?.state??'unknown');
     if (raw?.state === 'operational') return item;
     const state = raw?.state === 'down' ? item.state : (raw?.state ?? 'unknown');
     return {

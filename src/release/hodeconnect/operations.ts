@@ -1,9 +1,10 @@
-import { accountActive } from '../accounts/sessions.ts';
+import { staffDomain } from '../accounts/enterprise.ts';
+import { accountActive, localAllowed } from '../accounts/sessions.ts';
 import { accepting } from '../admissions/entry.ts';
 import { reviewAvailable, type Request } from '../team/commands.ts';
 import { customerScope, type Ticket } from '../support/model.ts';
 import { AppError } from '../../lib/errors.ts';
-import { email, day, type Duty, type Store } from '../core.ts';
+import { email, day, minute, mailbox, type Duty, type Store } from '../core.ts';
 import { locale } from './catalog.ts';
 import { enqueue } from './intent.ts';
 import type { Operation } from './content.ts';
@@ -16,6 +17,8 @@ export type OperationAuthority = {
   actor: string;
   version?: number;
   legacy?: boolean;
+  plan?: string;
+  invited?: string;
 };
 export function activeStaff(store: Store, to: string) {
   const p = store.db.get<{ id: string }>("SELECT id FROM principals WHERE portal='admin' AND email=?", [to]);
@@ -35,7 +38,16 @@ function send(
     store.db.get<{ email: string }>("SELECT email FROM principals WHERE id=? AND portal='management'", [a.actor])
       ?.email;
   if (!to || !operationAllowed(store, a, (recipient) => recipient === to, to)) return;
-  enqueue(store, to, locale(lang), a.subject, a.ref, a, { kind: a.event, legacy: a.legacy }, expires);
+  enqueue(
+    store,
+    to,
+    locale(lang),
+    a.subject,
+    a.ref,
+    a,
+    { kind: a.event, legacy: a.legacy, plan: a.plan },
+    expires
+  );
 }
 
 export function inquiry(store: Store, id: string, to: string) {
@@ -69,7 +81,7 @@ export function pageDecision(store: Store, id: string, version: number, owner: s
     lang
   );
 }
-export function ownerInvitation(store: Store, id: string, to: string, lang: 'en' | 'tr') {
+export function ownerInvitation(store: Store, id: string, to: string, lang: 'en' | 'tr', plan: string) {
   const address = email(to);
   send(
     store,
@@ -78,6 +90,8 @@ export function ownerInvitation(store: Store, id: string, to: string, lang: 'en'
       event: 'owner-invite',
       ref: id,
       subject: 'owner-invite',
+      plan,
+      invited: address,
       actor: store.hash('owner-invitation', address),
     },
     lang,
@@ -150,7 +164,14 @@ export function teamInvitation(store: Store, id: string) {
       },
       language(store, r.target),
       undefined,
-      r.expires
+      Math.min(
+        r.expires,
+        store.db.get<{ at: number }>('SELECT min(at) at FROM team_vote WHERE request=? AND generation=?', [
+          r.id,
+          r.generation,
+        ])!.at +
+          15 * minute
+      )
     );
 }
 export function termChange(store: Store, domain: string, ref: string, owner: string, version: number) {
@@ -183,13 +204,34 @@ export function operationAllowed(
   }
   if (!store.config.operations && !a.legacy) return false;
   if (a.event === 'owner-invite') {
+    const address = a.invited ?? invited;
+    if (
+      !address ||
+      !matches(address) ||
+      store.hash('owner-invitation', address) !== a.actor ||
+      store.config.staff.some((s) => mailbox(s.email) === mailbox(address))
+    )
+      return false;
+    const existing = db.get<{ id: string }>("SELECT id FROM principals WHERE email=? AND portal='management'", [
+      address,
+    ]);
+    if (
+      existing &&
+      (!localAllowed(store, existing.id) ||
+        staffDomain(store, existing.id) ||
+        db.get(
+          "SELECT 1 FROM admission_application WHERE owner=? AND state IN ('draft','submitted','changes','preparing')",
+          [existing.id]
+        ))
+    )
+      return false;
     const row = db.get<{ plan: Parameters<typeof accepting>[1]; issuer: string }>(
       'SELECT plan,issuer FROM admission_owner WHERE recipient=? AND id=? AND accepted IS NULL AND expires>?',
       [a.actor, a.ref, now]
     );
     return (
       !!row &&
-      (!invited || (matches(invited) && store.hash('owner-invitation', invited) === a.actor)) &&
+      row.plan === a.plan &&
       accepting(store, row.plan) &&
       accountActive(store, row.issuer) &&
       store.config.staff.some(
@@ -237,6 +279,15 @@ export function operationAllowed(
       }
     }
     default: {
+      if (
+        a.event === 'workspace-ready' &&
+        !db.get(
+          `SELECT 1 FROM admission_workspace w JOIN platforms p USING(domain,owner)
+       JOIN platform_term t USING(domain) WHERE w.id=? AND w.owner=? AND t.retired IS NULL AND w.ready<=? AND p.until>?`,
+          [a.subject, a.actor, now, now]
+        )
+      )
+        return false;
       const [, v, state] = a.ref.split('/');
       return !!db.get('SELECT 1 FROM admission_application WHERE id=? AND owner=? AND version=? AND state=?', [
         a.subject,

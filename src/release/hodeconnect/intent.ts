@@ -35,6 +35,7 @@ export interface Job {
   due: number;
   authority: string | null;
   keyHash: string;
+  intentKey: string | null;
   policyRevision: number;
   locale: Locale;
   checks: number;
@@ -146,6 +147,15 @@ export function signIn(
   codeKind: CodeKind
 ) {
   const staff = store.person(to);
+  if (codeKind === 'recover-access') {
+    const recovery = store.db.get<{ expires: number }>(
+      `SELECT r.expires FROM account_recovery r JOIN principals p ON r.principal=p.id
+      JOIN account_state s ON s.principal=p.id AND r.generation=s.generation WHERE p.email=? AND p.portal=?`,
+      [to, portal]
+    );
+    if (!recovery) return;
+    expires = Math.min(expires, recovery.expires);
+  }
   return enqueue(
     store,
     to,
@@ -306,7 +316,10 @@ export function eligible(store: Store, job: Job) {
     [a.id, a.generation, now, now, now, a.state, a.state, a.slot]
   );
   if (!item) return false;
-  const live = liveDisplay(store, item.page, item.binding);
+  const recomputed = new Map<string, string>();
+  const live = liveDisplay(store, item.page, item.binding, now, undefined, recomputed);
+  if (recomputed.has(item.key) && recomputed.get(item.key) !== (a.state === 'recovered' ? 'operational' : a.state))
+    return false;
   const current = live.items.find((i) => i.key === item.key);
   if (
     !current ||

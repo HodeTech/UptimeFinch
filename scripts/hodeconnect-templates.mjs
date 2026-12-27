@@ -11,6 +11,7 @@ mkdirSync(directory, { recursive: true });
 const examples = [];
 const drafts = [];
 const samples = {
+  'owner-invite': { plan: 'scale' },
   'sign-in-code': { code: '012345' },
   'verify-account': { code: '01234567' },
   'recover-access': { code: '01234567' },

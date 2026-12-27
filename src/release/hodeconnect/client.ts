@@ -57,10 +57,11 @@ export interface Receipt {
 }
 export type Blocked = { cancelled: true };
 export type Cancellation = Blocked | { id: string; recipientCount: 1; results: [Message] };
+type Expected = string | { purpose: Profile; locale: string; expires: number };
 export interface Client {
-  discovery: (part?: 'read' | 'write' | 'all') => Promise<Limits>;
+  discovery: (part?: 'read' | 'write' | 'all' | 'status' | 'events' | 'cancel') => Promise<Limits>;
   validate: (body: string) => Promise<{ valid: true; selection: Selection; recipientCount: 1 }>;
-  lookup: (key: string, body: string) => Promise<Receipt | Blocked>;
+  lookup: (key: string, body: Expected) => Promise<Receipt | Blocked>;
   cancelSubmission: (key: string) => Promise<Cancellation>;
   submit: (key: string, body: string) => Promise<Receipt>;
   status: (id: string) => Promise<Message>;
@@ -119,24 +120,23 @@ function message(m: Message) {
   );
   return m;
 }
-function checkSelection(selection: Selection, body: string) {
-  const original = JSON.parse(body);
+function checkSelection(selection: Selection, body: Expected) {
+  const original = typeof body === 'string' ? JSON.parse(body) : undefined;
   check(
     selection.mode === 'direct' &&
-      selection.senderProfile === original.sender.profile &&
-      selection.resolvedLocale === original.content.locale &&
+      selection.senderProfile === (typeof body === 'string' ? original.sender.profile : body.purpose) &&
+      selection.resolvedLocale === (typeof body === 'string' ? original.content.locale : body.locale) &&
       positive(selection.policyRevision) &&
       Object.keys(selection).length === 4
   );
 }
 const submission = /^sub_[\w-]{24}$/u;
-export function receipt(r: Receipt, body: string) {
-  const original = JSON.parse(body);
+export function receipt(r: Receipt, body: Expected) {
   check(
     valid(r.id, submission) &&
       time(r.acceptedAt) &&
       time(r.expiresAt) &&
-      r.expiresAt === original.expiresAt &&
+      r.expiresAt === (typeof body === 'string' ? JSON.parse(body).expiresAt : utc(body.expires)) &&
       r.acceptedAt < r.expiresAt &&
       Array.isArray(r.recipients) &&
       r.recipients.length === 1 &&
@@ -355,7 +355,7 @@ export function connect(profile: Profile, route: Route, ids: Identities, trace?:
     );
   }
   return {
-    async discovery(part: 'read' | 'write' | 'all' = 'all') {
+    async discovery(part: 'read' | 'write' | 'all' | 'status' | 'events' | 'cancel' = 'all') {
       if (route.ip) {
         const results = await Promise.race([
           lookup(url.hostname, { all: true }),
@@ -369,7 +369,13 @@ export function connect(profile: Profile, route: Route, ids: Identities, trace?:
         retentionDays = Infinity,
         quota: Capabilities['quota'] | undefined;
       for (const right of rights) {
-        if (part !== 'all' && (part === 'write') !== (right === 'messages.write')) continue;
+        const selected = {
+          write: 'messages.write',
+          events: 'events.read',
+          cancel: 'messages.cancel',
+          status: 'messages.read',
+        };
+        if (part === 'read' ? right === 'messages.write' : part !== 'all' && selected[part] !== right) continue;
         const identity = ids[right];
         check(identity && rights.every((r) => r === right || ids[r]?.token !== identity.token));
         const until = identityExpiry(identity);
@@ -408,7 +414,7 @@ export function connect(profile: Profile, route: Route, ids: Identities, trace?:
       check(valid(key, /^[\w-]{16,96}$/u) && body && Buffer.byteLength(body) <= 32768);
       return call<Receipt>('messages.write', 'messages', (m) => receipt(m, body), body, key);
     },
-    lookup(key: string, body: string) {
+    lookup(key: string, body: Expected) {
       check(valid(key, /^[\w-]{16,96}$/u));
       return call<Receipt | Blocked>(
         'messages.read',

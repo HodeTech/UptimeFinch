@@ -37,6 +37,7 @@ import {
 type Portal = 'admin' | 'management';
 interface Challenge {
   digits: 6 | 8;
+  connected:number;
   portal: Portal;
   email: string;
   plan: Plan | null;
@@ -257,11 +258,11 @@ function verifyScreen(c: Context, portal: Portal, row: Challenge, key?: string, 
     'If the address is eligible, a code will arrive shortly. It expires in 10 minutes.',
     'Adres uygunsa kodunuz kısa süre içinde ulaşır. Kod 10 dakika geçerlidir.'
   );
-  if ((row.digits === 6 || c.get('connectedMail')) && !row.enrollment) {
+  if (row.connected && !row.enrollment) {
     help = (row.digits===6 ? tr('If eligible, you will receive a six-digit code.', 'Adres uygunsa altı haneli bir kod alacaksınız.') :
       tr('If eligible, you will receive an eight-digit code.', 'Adres uygunsa sekiz haneli bir kod alacaksınız.')) +
-      tr(' Use the latest code within 10 minutes. You have five attempts. Wait 60 seconds before requesting another code.',
-        ' Son kodu 10 dakika içinde kullanın. Beş deneme hakkınız var. Yeni kod istemeden önce 60 saniye bekleyin.');
+      tr(' The latest code is valid for up to 10 minutes. You have five attempts. Wait 60 seconds before requesting another code.',
+        ' Son kod en fazla 10 dakika geçerlidir. Beş deneme hakkınız var. Yeni kod istemeden önce 60 saniye bekleyin.');
   } else if (c.get('qualifyingAccounts') && !row.enrollment) {
     const [user, domain] = row.email.split('@');
     const destination = escapeHtml(user!.slice(0, 1) + '…@' + domain);
@@ -449,13 +450,21 @@ export function access(app: Hono, store: Store, portal: Portal) {
       const previous=db.get<Challenge>(
         'SELECT * FROM challenges WHERE digest=? AND portal=? AND email=? AND enrollment IS NULL AND expires>?',
         [sha256Hex(getCookie(c,binding)??''),portal,to,store.now+9*minute]);
-      if(previous) return verifyScreen(c,portal,previous);
+      if(previous){
+        const ticket=recover?'recovery':staff&&/^[\w-]{24}$/u.test(field(f,'ticket'))?field(f,'ticket'):'';
+        if(previous.plan===(offer||intent||null)&&previous.ticket===ticket&&previous.register===Number(!!offer))
+          return verifyScreen(c,portal,previous);
+        c.header('Retry-After',String(Math.ceil((previous.expires-store.now-9*minute)/1000)));
+        if(recover)return recoveryScreen(c,portal,{status:429,fields:f});
+        return start(c,portal,offer?plan(offer):undefined,intent?plan(intent):undefined,{status:429,fields:f});
+      }
     }
     const nonce = randomToken(),
       digest = sha256Hex(nonce),
       code = login ? String(randomInt(1000000)).padStart(6, '0') : String(randomInt(10000000, 100000000));
     const row: Challenge = {
       digits: login ? 6 : 8,
+      connected:Number(connected),
       portal,
       email: to,
       plan: offer || intent ? plan(offer || intent) : null,
@@ -481,8 +490,8 @@ export function access(app: Hono, store: Store, portal: Portal) {
       if (!store.config.operations && !connected)
         db.run('DELETE FROM challenges WHERE digest=?', [sha256Hex(getCookie(c, binding) ?? '')]);
       db.run(
-        'INSERT INTO challenges(digest,portal,email,plan,register,ticket,proof,expires,digits) VALUES (?,?,?,?,?,?,?,?,?)',
-        [digest, portal, to, row.plan, row.register, row.ticket, allowed ? row.proof : '', row.expires, row.digits]
+        'INSERT INTO challenges(digest,portal,email,plan,register,ticket,proof,expires,digits,connected) VALUES (?,?,?,?,?,?,?,?,?,?)',
+        [digest, portal, to, row.plan, row.register, row.ticket, allowed ? row.proof : '', row.expires, row.digits,row.connected]
       );
       if (allowed) {
         try {
@@ -527,7 +536,7 @@ export function access(app: Hono, store: Store, portal: Portal) {
       'SELECT * FROM challenges WHERE digest=? AND portal=? AND attempts<7 AND expires>?',
       [digest, portal, store.now]
     );
-    check(row && (!(store.config.operations || row.digits===6 && !row.enrollment) || row.attempts < 5), 401);
+    check(row && (!(store.config.operations || row.connected && !row.enrollment) || row.attempts < 5), 401);
     return verifyScreen(
       c,
       portal,
@@ -549,7 +558,7 @@ export function access(app: Hono, store: Store, portal: Portal) {
       'SELECT * FROM principals WHERE portal=? AND email=?',
       [portal, row.email]
     );
-    if (store.config.operations || (row.digits===6 && !row.enrollment)) {
+    if (store.config.operations || (row.connected && !row.enrollment)) {
       check(row.attempts <= 5, 401);
       store.limit('account-proof-' + portal, row.email, 20);
     }
