@@ -102,14 +102,15 @@ export function pilotTools(t, urls, trial, plans = catalogPlans) {
 }
 
 function comparisonTable(t, rows, summary, terms, plans) {
-  const feature = (cell,i)=>`<td${plans[i].id==='team'?' class="team-limit"':''}><span aria-hidden="true">${plans[i].name}</span>${cell}</td>`;
+  const feature = (cell, plan) =>
+    `<td${plan.id === 'team' ? ' class="team-limit"' : ''}><span aria-hidden="true">${plan.name}</span>${cell}</td>`;
   return `<section class="comparison" id="compare" data-plans="${plans.length}">
     <h2>${t('Compare <em>plans.</em>', 'Paketleri <em>karşılaştırın.</em>')}</h2>
     <p>${summary}</p>
     <table>
       <caption class="sr">${t('Plan comparison', 'Paket karşılaştırması')}</caption>
       <thead><tr><th scope="col">${t('Features and limits','Özellikler ve sınırlar')}</th>${plans.map(p=>`<th scope="col">${p.name}</th>`).join('')}</tr></thead>
-      <tbody>${rows.map(([title,...cells])=>`<tr><th scope="row">${title}</th>${cells.map(feature).join('')}</tr>`).join('')}</tbody>
+      <tbody>${rows.map(([title,...cells])=>`<tr><th scope="row">${title}</th>${cells.map((cell, i) => feature(cell, plans[i])).join('')}</tr>`).join('')}</tbody>
     </table>
     ${terms}
   </section>`;
