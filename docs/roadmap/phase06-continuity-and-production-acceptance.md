@@ -54,7 +54,7 @@ Separate staging and production identities, networks, secrets, data, build autho
 
 Before changing shared DNS or Caddy, identify all affected sites, verify owner authorization and capture a reversal for each. Prepare two distinct staff devices, a separate backup destination and operator access. Confirm production checks on the reviewed Master SHA, test an interrupted activation and remove holds only after external readback. Leave mail domain setup on hold.
 
-**Messaging and Identity · 27 December.** [HodeConnect REST v2](../integrations/hodeconnect.md) covers account verification, login, recovery, workforce alerts, service reminders and operational messages. The [paired rehearsal](../evidence/hodeconnect.md) passed locally. Private connectivity, subscriber headers and provider receipts, hosted qualification and cutover remain open.
+**Messaging and Identity · 27 December.** [HodeConnect REST v2](../integrations/hodeconnect.md) covers account verification, login, recovery, workforce alerts, service reminders and operational messages. The [paired rehearsal](../evidence/hodeconnect-m4f.md#reviewed-product-contract) passed locally with HodeConnect `5380b20`. Recheck the source, product contract digest and paired tests on any new merge commit. Private connectivity, signed subscriber headers, provider receipts, hosted qualification and cutover remain open.
 
 **Verification case.** Exercise clean initialization, missing state, failed migration before writes, interrupted restart, a lost promotion acknowledgement and a rollback after writes. Verify the deployment switch, approved SHA and both dispatch actor checks in the workflow. Only a reviewed Master package may be promoted. Capture every write hold and its explicit release.
 

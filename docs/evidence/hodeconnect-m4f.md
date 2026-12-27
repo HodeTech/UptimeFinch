@@ -2,7 +2,33 @@
 
 **27 December 2026 UTC · [F06-02](../roadmap/current.md#engineering-tasks) · Local synthetic qualification only.** [Owner direction](../reviews/owner.md#hodeconnect-integration) · [ADR-24](../decisions/24-hodeconnect-m4f.md) · [Delivery form and triggers](../integrations/hodeconnect.md) · [Earlier evidence](hodeconnect.md)
 
-HodeTech/UptimeFinch `development` starts at `4db8880207c6a0fda5395f62e5f047ebc296fcf8`. The previous HodeConnect pin was `7937775cd39571388b7abdc15ee44fdae268b1ed`. Use the HodeConnect archive at `3d318314961e6823193362546b8082c391443c13` for all producer paths in this record, including `docs/integrations/README.md`, the linked guides and acceptance form, ADR 0020, M4f step 6, `contracts/v2.openapi.json` and the integration, contract and messaging tests. OpenAPI SHA-256 `12be93e7d30f95e460d43f186c764a755900e35f1edeb3140cd13913e61318eb`. If the merge SHA changes, compare both source and contract and repeat the exercise. Ordinary CI has no required sibling dependency.
+## Reviewed product contract
+
+**27 December 2026 UTC · HodeConnect PR 7.** Local tests paired UptimeFinch `37686ff6c327a0f314e3e63f7daaceb70d8c0c11` against HodeConnect `5380b20ad756aad5bf9e99445b99a0d989e9ae8f`. The SHA-256 of the committed `contracts/v2.openapi.json` bytes is `910e986c465db221a78cb42680043b0cac8d5ab6aaabe4d472336a6b06013488`. Both match the requested candidate. The sibling was at `99c036ac54e08cb0ff3130dd7778b33ae7422323` with the same product digest and unchanged messaging code. Its staff and test changes were outside this qualification. The [harness](../../scripts/check-hodeconnect.mjs) checks the exact commit and the product file in its selected archive. A full archive digest cannot identify that subset.
+
+| Comparison with the original M4f pair | Result |
+| --- | --- |
+| [Sender discovery](../../src/release/hodeconnect/catalog.ts) and [content](../../src/release/hodeconnect/content.ts) | Preserve exact profile, address, class and locale. Reject invalid sender syntax, case-duplicate identities on one profile, unsafe single-line headers and out-of-range validity. The recipient and sender grammars differ |
+| [Client](../../src/release/hodeconnect/client.ts) | Reject extra fields on closed objects including validation and cancellation results. Retain the original key, bytes and absolute expiry on uncertain acceptance. The product uses one recipient and no template catalog cursor |
+| [Content](../../tests/release-hodeconnect-content.test.ts) and [wire](../../tests/release-hodeconnect-wire.test.ts) tests | Before the fixes, four expanded checks failed as expected. The corrected targeted suite passed 94/94 with `node --disable-warning=ExperimentalWarning --import tsx --test tests/release-hodeconnect*.test.ts` (exit 0). UptimeFinch schema, template copy and configured senders are unchanged |
+| [Paired check](../../scripts/check-hodeconnect.mjs) | Verified recipient-only percent syntax, numeric final domain label rejection, invalid locale, line separator, missing expiry and duplicate recipient refusal. With copies disabled the grant check returns 403 first. The producer suite also verifies 422 for duplicate international and ASCII domain forms with copies enabled |
+
+**Observed commands.** macOS, Node 22.23.1, npm 10.9.8, pnpm 12.18.0, offline installs, separate clean sibling copies, disposable PostgreSQL 18 migrations 001–013 with restricted roles, loopback mTLS and synthetic sink only. Each row reports its own exit code.
+
+| Run | Exit | Evidence |
+| --- | --- | --- |
+| `npm run check:hodeconnect -- ../HodeConnect` with UptimeFinch `c83d352` and producer `5380b20` | 1 expected | Old commit pin refused the new checkout before build |
+| Same command in a disposable copy with only the commit pin updated | 1 expected | Old OpenAPI digest stopped the offline build before database setup |
+| Same command with `37686ff` and `5380b20` | 0 | Turkish workforce sign-in and 30/30 TR/EN samples (6 accounts, 6 alerts, 2 billing, 16 operations). Five extra sink handoffs, 36 total. Same-address grant restrictions, scope isolation, lost responses, replay, dispatch cancellation, conflicting evidence, warn/enforce/off, day-eight and day-33 retention passed. One-click GET was inert and two anonymous form POSTs produced one withdrawal |
+| `npm run check` with `37686ff` | 0 | TypeScript, Oxlint and 934/934 tests, zero skips. Includes 410 reconciliation and lower revisions after restore with independently deduplicated delivery effects |
+| `pnpm verify` in an isolated `5380b20` archive | 0 | Producer checks 295/295 and 10/10, zero skips |
+| `npm run check:hodeconnect -- ../HodeConnect` with `c83d352` and `3d31831` in separate clean copies | 0 | The original pair still passes login, 30/30 and the M4f cases. This checks local rollback compatibility only |
+
+**Disposition.** Use the reviewed pair for local work. On any merge SHA change, compare source changes and verify the committed product digest independently before updating both pins and repeating the paired check. On mismatch stop the upgrade. For a local reversal use the original pair together. Preserve existing job ownership and reconcile uncertain work under its original scope before resuming. See the [reversal procedure](../integrations/hodeconnect.md#qualification-and-reversal) and [remaining hosted gates](#hosted-acceptance-remains-closed). Production approval remains with Cemil ILIK.
+
+## Original M4f qualification
+
+HodeTech/UptimeFinch `development` starts at `4db8880207c6a0fda5395f62e5f047ebc296fcf8`. The previous HodeConnect pin was `7937775cd39571388b7abdc15ee44fdae268b1ed`. Use the HodeConnect archive at `3d318314961e6823193362546b8082c391443c13` for the original results below, including `docs/integrations/README.md`, the linked guides and acceptance form, ADR 0020, M4f step 6, `contracts/v2.openapi.json` and the integration, contract and messaging tests. OpenAPI SHA-256 `12be93e7d30f95e460d43f186c764a755900e35f1edeb3140cd13913e61318eb`. If the merge SHA changes, compare both source and contract and repeat the exercise. Ordinary CI has no required sibling dependency.
 
 ## Delivery matrix
 

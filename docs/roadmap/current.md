@@ -40,7 +40,7 @@
 
 **[PR 9 review](../evidence/pr-9-remediation.md).** At `d180c58` both GitHub jobs passed and the SonarCloud quality gate failed. The gate passed on `6f03b2c`. Verify all checks on the latest PR head before merge. Keep F06-06 open for independent acceptance.
 
-**27 December · Messaging and Identity.** [REST v2 engineering and independent review](../evidence/hodeconnect.md) completed locally under F06-02. [M4f](../evidence/hodeconnect-m4f.md) adds schema v25 for profile controls, shared event ownership and delivery evidence. The four existing scopes remain separate. The [delivery form](../integrations/hodeconnect.md) records the missing private handoff, subscriber evidence and provider approvals. F06-06 remains open. No deployment or traffic change.
+**27 December · Messaging and Identity.** [REST v2 engineering and independent review](../evidence/hodeconnect.md) completed locally under F06-02. [M4f](../evidence/hodeconnect-m4f.md) adds schema v25 for profile controls, shared event ownership and delivery evidence. The [reviewed REST v2 pair](../evidence/hodeconnect-m4f.md#reviewed-product-contract) passed locally on `37686ff` and HodeConnect `5380b20`. The four existing scopes remain separate. The [delivery form](../integrations/hodeconnect.md) records the missing private handoff, subscriber evidence and provider approvals. F06-06 remains open. No deployment or traffic change.
 
 ## Where we stand
 
