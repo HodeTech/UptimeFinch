@@ -91,16 +91,21 @@ function actionLabel(kind: Variables['kind'], tr: boolean) {
   return tr ? 'Panele git' : 'Open portal';
 }
 
+export function validHeader(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 &&
+    !/[\p{Cc}\p{Cs}\p{Bidi_Control}\u200b\u2028\u2029\ufeff]/u.test(value);
+}
+
 // Direct content, with no user-controlled markup, links, headers or language fallback.
 export function render(lang: Locale, v: Variables) {
-  check(v && Object.hasOwn(templates, v.kind) && Object.hasOwn(states, lang));
+  check(v && Object.hasOwn(templates, v.kind) && typeof lang === 'string' && Object.hasOwn(states, lang));
   const copy = templates[v.kind]?.[lang];
   check(
     copy &&
-      typeof copy.subject === 'string' &&
+      validHeader(copy.subject) &&
       copy.subject.trim() &&
       copy.subject.length <= 120 &&
-      !/[{}\r\n]/u.test(copy.subject) &&
+      !/[{}]/u.test(copy.subject) &&
       typeof copy.body === 'string' &&
       copy.body.trim()
   );

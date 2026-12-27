@@ -102,7 +102,8 @@ test('missing or repeated fields, unknown copy and unsafe input fail without fal
     }
     copy.body = '012345 & <test> {{code}}';
     assert.match(render('en-US', sample).html, /012345 &amp; &lt;test&gt; <strong [^>]+>012345<\/strong>/u);
-    for (const subject of ['{{code}}', 'Header\r\nExtra', '']) {
+    for (const subject of ['{{code}}', 'Header\r\nExtra', '', 'Tab\t', 'Line\u2028break', 'Bidi\u2067',
+      'Invisible\u200b', '\ufeffPrefix', 'Unpaired\ud800']) {
       copy.subject = subject;
       assert.throws(() => render('en-US', sample), invalid);
     }

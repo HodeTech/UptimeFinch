@@ -80,6 +80,7 @@ test('discovery pins the product sender, exact direct-only permissions and recei
     content: ['direct'], senders: [sender], copies: false, assets: false, schedule: false,
   };
   discover(route, 'accounts', 'messages.write', cap);
+  discover(route, 'accounts', 'messages.write', { ...cap, validitySeconds: 90 * 86400 });
   for (const mode of ['off', 'warn', 'enforce']) {
     discover(route, 'accounts', 'messages.write', { ...cap, content: ['template', 'direct'],
       quota: { mode, revision: 12 }, classifications: [{ key: 'sign-in-code', version: '1' }],
@@ -91,7 +92,12 @@ test('discovery pins the product sender, exact direct-only permissions and recei
     { content: ['direct', 'direct'] }, { retentionDays: 33 }, { retentionDays: 31 },
     { senders: [{ ...sender, replyProfiles: ['reply'] }] },
     { senders: [{ ...sender, address: route.address.toLowerCase() }] },
-    { defaultProfile: 'unknown' }, { validitySeconds: 0 },
+    { defaultProfile: 'unknown' }, { validitySeconds: 0 }, { validitySeconds: 90 * 86400 + 1 },
+    { diagnostic: true }, { quota: { ...cap.quota, diagnostic: true } },
+    { senders: [{ ...sender, diagnostic: true }] },
+    { senders: [{ ...sender, name: 'Accounts\u2028Team' }] },
+    { senders: [sender, { ...sender, address: route.address.toLowerCase() }] },
+    { senders: [sender, { ...sender, profile: 'other', address: 'bad..local@example.org' }] },
     { senders: [sender, { ...sender, profile: 'invalid type' }] },
     { defaultAddress: route.address, senders: [sender, { ...sender, profile: 'alerts', class: 'notification' }] },
     { senders: [sender, sender] }, { senders: [{ ...sender, class: 'notification' }] },
@@ -100,6 +106,13 @@ test('discovery pins the product sender, exact direct-only permissions and recei
   const read = { ...cap, rights: ['events.read'], senders: [], content: [] };
   discover(route, 'accounts', 'events.read', read);
   assert.throws(() => discover(route, 'accounts', 'events.read', { ...read, assets: true }));
+});
+
+test('sender syntax is narrower than recipient syntax and only the exact advertised address is eligible', () => {
+  const route = mailRoute();
+  validateRoutes({ accounts: { ...route, address: 'Accounts+Team@example.org' } }, true);
+  for (const address of ['ops%team@example.org', 'staff@3example.123', 'ops@example.org\n', 'K@example.org'])
+    assert.throws(() => validateRoutes({ accounts: { ...route, address } }, true));
 });
 
 test('credential directories, ancestors and individual files fail closed without exposing paths', async (t) => {
@@ -305,6 +318,8 @@ subjectAltName=IP:127.0.0.1
   answer = { valid: true, recipientCount: 1, selection };
   await api.validate(body);
   assert.equal(calls.at(-1)?.key, undefined);
+  answer = { valid: true, recipientCount: 1, selection, diagnostic: content.text };
+  await assert.rejects(api.validate(body), { code: 'unconfirmed' });
   const receipt = {
     id: submission,
     selection,
@@ -324,6 +339,8 @@ subjectAltName=IP:127.0.0.1
   const msg = { id, state: 'cancelled', revision: 2, updatedAt: acceptedAt, acceptedAt, expiresAt };
   const result = { id: submission, recipientCount: 1, results: [msg] };
   answer = { ...result, diagnostic: content.text };
+  await assert.rejects(api.cancelSubmission(intent), { code: 'unconfirmed' });
+  answer = result;
   assert.deepEqual(await api.cancelSubmission(intent), result);
   answer = { cancelled: true };
   assert.deepEqual(await api.lookup(intent, body), answer);
@@ -353,6 +370,8 @@ subjectAltName=IP:127.0.0.1
   };
   answer = page;
   assert.deepEqual(await api.events(), page);
+  answer = { ...page, diagnostic: content.text };
+  await assert.rejects(api.events(page.nextCursor), { code: 'unconfirmed' });
   answer = { ...page, items: [{ ...page.items[0], kind: 'unsupported' }] };
   await assert.rejects(api.events(page.nextCursor), { code: 'unconfirmed' });
   assert.equal(calls.at(-1)?.url, '/v2/events?limit=50&after=' + page.nextCursor);

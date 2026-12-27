@@ -24,7 +24,7 @@ assert.equal(process.argv.length, 3, 'Supply the pinned HodeConnect checkout');
 const root = realpathSync(resolve(import.meta.dirname, '../../HodeConnect'));
 assert.equal(realpathSync(process.argv[2]), root, 'Expected the paired sibling checkout');
 const dockerPath = existsSync('/usr/local/bin/docker') ? '/usr/local/bin/docker' : '/usr/bin/docker';
-const revision = '3d318314961e6823193362546b8082c391443c13';
+const revision = '5380b20ad756aad5bf9e99445b99a0d989e9ae8f';
 assert.equal(
   execFileSync('/usr/bin/git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(),
   revision
@@ -75,7 +75,7 @@ async function build(dir) {
   run('/usr/bin/tar', '-xf', 'source.tar');
   assert.equal(
     createHash('sha256').update(readFileSync(join(dir, 'contracts/v2.openapi.json'))).digest('hex'),
-    '12be93e7d30f95e460d43f186c764a755900e35f1edeb3140cd13913e61318eb',
+    '910e986c465db221a78cb42680043b0cac8d5ab6aaabe4d472336a6b06013488',
     'M4f contract drift'
   );
   run(pnpm, 'install', '--offline', '--frozen-lockfile', '--ignore-scripts');
@@ -266,6 +266,21 @@ async function denials(profile, route, ids) {
   await assert.rejects(reader.discovery('write'), { status: 0, code: 'trust' });
 }
 
+async function directFields(client, body) {
+  const validate = (fields) => client.validate(JSON.stringify({ ...body, ...fields }));
+  // The sender grammar is narrower. A percent sign remains legal in a recipient local part.
+  await validate({ to: [{ address: 'team%ops@example.org' }] });
+  for (const fields of [
+    { sender: { ...body.sender, address: 'team%ops@example.org' } },
+    { to: [{ address: 'operator@example.123' }] },
+    { content: { ...body.content, subject: 'A\u2028B' } },
+    { content: { ...body.content, locale: 'tr_TR' } },
+  ]) await assert.rejects(validate(fields), { status: 422, code: 'invalid_message' });
+  // Copies are disabled, so the grant check precedes recipient deduplication.
+  await assert.rejects(validate({ to: [...body.to, { address: recipient.toUpperCase() }] }),
+    { status: 403, code: 'forbidden' });
+}
+
 async function cancellations(client, body) {
   const cursor = (await client.events()).nextCursor;
   const invalid = JSON.stringify({ ...body, sender: { ...body.sender, address: recipient } });
@@ -323,6 +338,7 @@ async function messages(profile, route, client, deliver) {
       const raw = JSON.stringify(body);
       const selection = { mode: 'direct', resolvedLocale: locale, senderProfile: profile, policyRevision: 1 };
       assert.deepEqual(await client.validate(raw), { valid: true, recipientCount: 1, selection });
+      if (profile === 'accounts' && cursor === undefined) await directFields(client, body);
       cursor ??= await cancellations(client, body);
 
       const key = token();

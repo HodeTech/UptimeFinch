@@ -1,5 +1,5 @@
 import { isIPv4 } from 'node:net';
-import { templateProfiles } from './content.ts';
+import { templateProfiles, validHeader } from './content.ts';
 import { check, email } from '../core.ts';
 
 export const profiles = ['accounts', 'alerts', 'billing', 'operations'] as const;
@@ -73,7 +73,7 @@ export function validateRoutes(routes: Routes, disposable: boolean) {
     check([route.policyRevision, route.perMinute, route.perHour].every((n) => Number.isSafeInteger(n) && n > 0));
     check(route.perMinute <= 600 && route.perHour <= 1000);
     // Sender spelling, including case, must match the v2 discovery record exactly.
-    check(typeof route.address === 'string' && route.address === route.address.trim());
+    check(senderAddress(route.address));
     email(route.address);
     endpoint(route, disposable);
   }
@@ -112,11 +112,19 @@ export interface Capabilities {
   assets: boolean;
   schedule: boolean;
 }
+const capabilityKeys = new Set<string>([
+  'apiVersion', 'scope', 'credentialExpiresAt', 'policyRevision', 'rights', 'content', 'senders',
+  'copies', 'assets', 'schedule', 'retentionDays', 'quota', 'classifications', 'oneClickOrigins',
+  'defaultProfile', 'defaultAddress', 'validitySeconds',
+] satisfies (keyof Capabilities)[]);
+
 export function discover(route: Route, profile: Profile, right: string, cap: Capabilities) {
+  check(Object.keys(cap).every((key) => capabilityKeys.has(key)));
   check(cap.apiVersion === 2 && cap.scope === route.scope && cap.policyRevision === route.policyRevision);
   check(Array.isArray(cap.rights) && cap.rights.length === 1 && cap.rights[0] === right);
   check(
     cap.retentionDays === retentionDays &&
+      Object.keys(cap.quota).length === 2 &&
       Number.isSafeInteger(cap.quota.revision) &&
       cap.quota.revision >= 0 &&
       ['off', 'warn', 'enforce'].includes(cap.quota.mode)
@@ -141,11 +149,25 @@ export function discover(route: Route, profile: Profile, right: string, cap: Cap
 }
 
 const slug = (value: unknown) => typeof value === 'string' && /^[a-z][a-z0-9_-]{0,63}$/u.test(value);
+// REST v2 has a separate ASCII grammar for senders. Never normalize the advertised spelling.
+function senderAddress(value: unknown) {
+  if (typeof value !== 'string') return false;
+  const [local, domain, extra] = value.split('@');
+  return extra === undefined && !!local && !!domain && !local.endsWith("'") &&
+    local.split('.').every((part) => /^[A-Za-z0-9_'+-]+$/u.test(part)) &&
+    /^(?:[A-Za-z0-9][A-Za-z0-9-]*\.)+[A-Za-z]{2,}$/u.test(domain);
+}
 function checkSenders({ senders, defaultProfile, defaultAddress, validitySeconds }: Capabilities) {
-  if (validitySeconds !== undefined) check(Number.isSafeInteger(validitySeconds) && validitySeconds > 0);
+  if (validitySeconds !== undefined)
+    check(Number.isSafeInteger(validitySeconds) && validitySeconds > 0 && validitySeconds <= 90 * 86400);
+  const seen = new Set<string>();
   for (const sender of senders) {
-    check(slug(sender.profile) && typeof sender.address === 'string' && /^[^\s@]+@[^\s@]+$/u.test(sender.address));
-    check(sender.name === undefined || typeof sender.name === 'string');
+    check(Object.keys(sender).every((k) => ['profile', 'address', 'class', 'name', 'replyProfiles'].includes(k)));
+    check(slug(sender.profile) && senderAddress(sender.address));
+    check(sender.name === undefined || validHeader(sender.name));
+    const pair = sender.profile + '/' + sender.address.toLowerCase();
+    check(!seen.has(pair));
+    seen.add(pair);
     check(['identity', 'transactional', 'notification'].includes(sender.class));
     check(Array.isArray(sender.replyProfiles) && sender.replyProfiles.every(slug));
   }

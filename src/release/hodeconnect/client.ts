@@ -198,7 +198,7 @@ function barrier(x: Blocked | Receipt | Cancellation): x is Blocked {
   return true;
 }
 function page(data: Page) {
-  check(Array.isArray(data.items) && data.items.length <= 50 && valid(data.nextCursor, cursor));
+  check(Object.keys(data).length === 2 && Array.isArray(data.items) && data.items.length <= 50 && valid(data.nextCursor, cursor));
   for (const event of data.items) {
     check(
       valid(event.eventId, /^evt_[\w-]{16,64}$/u) &&
@@ -529,7 +529,7 @@ export function connect(profile: Profile, route: Route, ids: Identities, trace?:
         'messages.write',
         'messages/validate',
         (x) => {
-          check(x.valid === true && x.recipientCount === 1);
+          check(Object.keys(x).length === 3 && x.valid === true && x.recipientCount === 1);
           checkSelection(x.selection, body);
           check(x.selection.policyRevision === route.policyRevision);
           return x;
@@ -557,6 +557,7 @@ export function connect(profile: Profile, route: Route, ids: Identities, trace?:
         'submissions/cancel',
         (x) => {
           if (barrier(x)) return x;
+          check(Object.keys(x).length === 3);
           check(
             valid(x.id, submission) && x.recipientCount === 1 && Array.isArray(x.results) && x.results.length === 1
           );
