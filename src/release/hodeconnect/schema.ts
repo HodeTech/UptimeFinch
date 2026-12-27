@@ -77,3 +77,18 @@ CREATE INDEX hc_active ON hc_outbox(scope,due)
  WHERE api=2 AND state IN ('pending','scheduled','queued','retry_wait','dispatching','unknown');
 CREATE INDEX hc_restore ON hc_outbox(scope,reason) WHERE state='review';
 `;
+
+export const mailRecoverySchema = `
+ALTER TABLE hc_feed ADD COLUMN cancelRetry INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE hc_feed ADD COLUMN cancelFailures INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE hc_feed ADD COLUMN cancelFault TEXT;
+ALTER TABLE hc_feed ADD COLUMN retentionDays INTEGER NOT NULL DEFAULT 32;
+ALTER TABLE hc_feed ADD COLUMN syntheticDrops INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE hc_feed ADD COLUMN acceptedTotal INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE hc_feed ADD COLUMN deliveredTotal INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE hc_outbox ADD COLUMN everDelivered INTEGER NOT NULL DEFAULT 0 CHECK(everDelivered IN(0,1));
+UPDATE hc_outbox SET everDelivered=1 WHERE api=2 AND state='delivered';
+UPDATE hc_feed SET acceptedTotal=(SELECT count(*) FROM hc_outbox j WHERE j.scope=hc_feed.scope AND j.api=2 AND submission IS NOT NULL),
+ deliveredTotal=(SELECT count(*) FROM hc_outbox j WHERE j.scope=hc_feed.scope AND everDelivered=1);
+CREATE INDEX hc_stop_recipient ON hc_stop(recipient,reason);
+`;

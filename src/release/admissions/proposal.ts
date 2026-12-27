@@ -15,7 +15,7 @@ import {
 } from '../../integrations/manifest.ts';
 import { AppError } from '../../lib/errors.ts';
 import { parseStrictJson } from '../../lib/strict-json.ts';
-import { check, field, plan, type Store } from '../core.ts';
+import { check, field, type Store } from '../core.ts';
 import { colors, locales, type Language } from '../public.ts';
 import { oneLine, validate } from '../publication.ts';
 import { order } from './payment.ts';
@@ -63,6 +63,10 @@ export function template(id: string, plan: Plan, locale: Language): Candidate {
 }
 function valid(value: unknown, path: string): asserts value {
   if (!value) throw new AppError(422, 'invalid', 'Check application field', { detail: { path } });
+}
+function proposalPlan(value: string): Plan {
+  valid(typeof value === 'string' && Object.hasOwn(PLANS, value), 'plan');
+  return value as Plan;
 }
 function host(value: string, path: string) {
   try {
@@ -168,7 +172,7 @@ export function normalize(id: string, data: Candidate): Candidate {
       !/(^|\.)(?:uptimefinch\.com|localhost|local|internal|stage\.example|bulletin\.example)$/u.test(domain),
     'host'
   );
-  const offer = plan(data.plan),
+  const offer = proposalPlan(data.plan),
     cap = PLANS[offer];
   const title = text(data.title, 'title');
   validate({
@@ -398,7 +402,7 @@ export function guided(a: Application, f: URLSearchParams) {
     title,
     domain: field(f, 'domain').trim(),
     host: field(f, 'host').trim(),
-    plan: plan(field(f, 'plan')),
+    plan: proposalPlan(field(f, 'plan')),
     primary,
     color: field(f, 'color') as Candidate['color'],
   };

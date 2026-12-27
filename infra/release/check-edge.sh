@@ -186,7 +186,10 @@ head -c 200000 /dev/zero >/tmp/large
 code=$(curl -qsS --max-time 5 --connect-to uptimefinch.com:443:127.0.0.1:9443 --cacert "$ca" \
   https://uptimefinch.com/contact -H 'Origin: https://uptimefinch.com' --data-binary @/tmp/large -o /tmp/result -w "$httpCodeFormat")
 [[ $code == 413 ]]
-fetch uptimefinch.com /contact.html
+fetch uptimefinch.com / -D /tmp/headers
+grep -qi '^cache-control: no-store' /tmp/headers
+fetch uptimefinch.com /contact.html -D /tmp/headers
+grep -qi '^cache-control: no-store' /tmp/headers
 grep -q '/contact?lang=' /tmp/result
 fetch status.example.com /
 grep -q 'État des services' /tmp/result
@@ -198,7 +201,7 @@ for email in op peer; do
   fetch admin.uptimefinch.com /access -H 'Origin: https://admin.uptimefinch.com' \
     -H "X-UF-Client: $(printf 'b%.0s' {1..64})" -d "email=$email%40example.test"
 done
-fetch uptimefinch.com /contact -H 'Origin: https://uptimefinch.com' -d 'email=visitor%40example.test&message=Local+delivery+check&website=&plan=team&subject=plans'
+fetch uptimefinch.com /contact -H 'Origin: https://uptimefinch.com' -d 'email=visitor%40example.test&message=Local+delivery+check&website=&plan=&subject=plans'
 grep -q 'Message received' /tmp/result
 cp "$ca" /run/uf-test-credentials/ca.pem
 chmod 0644 /run/uf-test-credentials/ca.pem

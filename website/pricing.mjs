@@ -34,6 +34,7 @@ function highlights(t, urls) {
   return `<div class="tiers">
     ${catalogPlans.map((plan, i) => {
       const {id, name, pages, seats, price, startingAt} = plan;
+      if (urls.applicationPlans && !urls.applicationPlans.includes(id)) return '';
       const [audience, first, second] = copy[i];
       const features = [
         t(`${languages.length} status page languages`, `Durum sayfasında ${languages.length} dil`),
@@ -52,7 +53,7 @@ function highlights(t, urls) {
 
 function estimator(t, urls, fields, plans) {
   const action = urls.release ? t('Request an invite', 'Davet iste') : t('Preview setup', 'Kurulumu incele');
-  const destination = urls.release ? urls.invite('launch') : urls.launch;
+  const destination = urls.release ? urls.invite(plans[0].id) : urls[plans[0].id];
 
   const input = ([key, label, min, value]) => `<label>${label}
     <input required type="number" name="${key}" inputmode="numeric" value="${value}" min="${min}" step="1" data-label="${label}" data-caps="${plans.map(plan=>plan[key]).join(',')}"></label>`;
@@ -101,7 +102,7 @@ export function pilotTools(t, urls, trial, plans = catalogPlans) {
 }
 
 function comparisonTable(t, rows, summary, terms, plans) {
-  return `<section class="comparison" id="compare">
+  return `<section class="comparison" id="compare" data-plans="${plans.length}">
     <h2>${t('Compare <em>plans.</em>', 'Paketleri <em>karşılaştırın.</em>')}</h2>
     <p>${summary}</p>
     <table>
@@ -114,6 +115,11 @@ function comparisonTable(t, rows, summary, terms, plans) {
 }
 
 export function pricing(t, urls) {
+  const available = catalogPlans.filter(p=>!urls.applicationPlans || urls.applicationPlans.includes(p.id));
+  if (!available.length) return `<main id="main">${intro(
+    t('Applications are paused', 'Başvurular duraklatıldı'),
+    t('New applications and trials are unavailable.', 'Yeni başvurular ve denemeler geçici olarak kapalı.'))}
+    ${closing(t, urls, false)}</main>`;
   return `<main id="main">
     ${intro(t('Plans &amp; <em>pricing.</em>', 'Paketler ve <em>fiyatlar.</em>'),
       t('Proposed monthly prices per platform domain in USD, before tax. Live checks and subscriber email are paused in this preview.', 'Önerilen aylık fiyatlar platform alan adı başına ABD doları cinsindendir. Vergiler hariçtir. Bu önizlemede canlı kontrol ve abone e-postaları kapalıdır.'),
@@ -124,7 +130,7 @@ export function pricing(t, urls) {
         <p>${urls.local ? t('Use test data only. Your trial starts once your workspace is ready. No automatic charge.', 'Yalnızca test verisi kullanın. Tek seferlik denemeniz çalışma alanı hazır olunca başlar. Otomatik ödeme alınmaz.') : t('Each customer can try a platform once. The clock starts when your workspace is approved and activated. No automatic charge.', 'Her müşteri aynı platform için bir kez deneyebilir. Süre, çalışma alanınız onaylanıp etkinleştirildiğinde başlar. Otomatik ödeme alınmaz.')}</p>
       </div>
       ${highlights(t, urls)}
-      ${pilotTools(t, urls, t('Your trial starts when the approved workspace is ready.', 'Deneme süreniz, onaylanan çalışma alanı hazır olduğunda başlar.'))}
+      ${pilotTools(t, urls, t('Your trial starts when the approved workspace is ready.', 'Deneme süreniz, onaylanan çalışma alanı hazır olduğunda başlar.'), available)}
     </div>
     ${closing(t, urls, false)}
   </main>`;

@@ -58,8 +58,11 @@ export function notify(store: Store, reference: string, to: string, kind: string
   store.db.run('INSERT INTO admission_notice VALUES (?,?,?,?)', [reference, to, kind, store.now]);
   applicationNotice(store, reference, to, kind);
 }
+export function intakePlans(store?: Store): Plan[] {
+  return store?.config.profile === 'shared-cx33' ? [] : applicationPlans(store?.rehearsalHolds);
+}
 export function accepting(store: Store, plan: Plan) {
-  return store.config.profile !== 'shared-cx33' && applicationPlans(store.rehearsalHolds).includes(plan);
+  return intakePlans(store).includes(plan);
 }
 export function inviteOwner(store: Store, actor: Actor, address: string, plan: Plan, locale: string) {
   check(store.config.operations && actor.portal === 'admin' && actor.roles.includes('sales'), 403);
@@ -72,6 +75,8 @@ export function inviteOwner(store: Store, actor: Actor, address: string, plan: P
   );
   if (old && !old.accepted && old.expires > store.now && accepting(store, old.plan)) {
     check(old.plan === plan && old.locale === locale, 409);
+    // The business key permits the first handoff after a drain, never a second submission.
+    ownerInvitation(store, old.id, address, locale, plan);
     return old.id;
   }
   store.limit('owner-invitation', actor.id, 20, 15 * minute);

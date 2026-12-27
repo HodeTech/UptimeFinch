@@ -1,4 +1,4 @@
-import { mailHealth } from './hodeconnect/monitor.ts';
+import { mailHealth, mailIncidents } from './hodeconnect/monitor.ts';
 import { observedCutoff } from '../domain/m1/slot.ts';
 import { controls, decisions } from './subscribers/operations.ts';
 import type { Hono } from 'hono';
@@ -42,7 +42,7 @@ export function gauges(store: Store) {
    CROSS JOIN m1_minute m ON m.page=c.page AND m.binding=c.binding AND m.slot=c.nextSlot-60000
     AND m.method='M1' AND m.edition='observed' AND m.key<>'page'
    CROSS JOIN source_registration r ON r.page=c.page AND r.binding=c.binding AND r.key=m.key
-    AND r.starts<=m.slot AND (r.ends IS NULL OR r.ends>?) AND r.suspended=0
+    AND r.starts<=m.slot AND (r.ends IS NULL OR r.ends>m.slot) AND r.suspended=0
    WHERE c.due IS NOT NULL AND c.nextSlot-60000>=?`,
     [
       now,
@@ -54,7 +54,6 @@ export function gauges(store: Store) {
       JSON.stringify(store.config.hosts ?? []),
       now,
       now - 86400000,
-      now,
       now,
       now,
       now - 4 * 60000,
@@ -104,6 +103,9 @@ function priorities(values: Record<string, number>, tr: ReturnType<typeof t>) {
         'Bölgesel kontrol eksik. İki gözlemcinin durumunu ve iletim kuyruklarını kontrol edin.'
       )
     );
+  if (values.hodeconnect_warning && !values.hodeconnect_attention)
+    items.push(tr('Review paused sending, expiring credentials, unmatched events and late delivery receipts.',
+      'Duraklatılan gönderimleri, süresi dolacak kimlikleri, eşleşmeyen olayları ve geciken teslim kayıtlarını kontrol edin.'));
   if (values.missing_traffic_series)
     items.push(
       tr(
@@ -146,8 +148,14 @@ export function diagnostics(admin: Hono, store: Store, m: Telemetry) {
     const { rows, recent, gauges, revision } = m.dashboard();
     const labels: Record<string, string> = {
       evaluation_delay_seconds: tr('Overdue evaluation (s)', 'Geciken değerlendirme (sn)'),
-      missing_traffic_series: tr('Incomplete traffic series', 'Eksik trafik serileri'),
-      missing_probe_series: tr('Checks with missing regions', 'Bölge verisi eksik kontroller'),
+      missing_traffic_series: tr(
+        'Incomplete traffic series in the latest observed minute',
+        'Son ölçüm dakikasında verisi eksik trafik serileri'
+      ),
+      missing_probe_series: tr(
+        'Checks missing a region in the latest observed minute',
+        'Son ölçüm dakikasında bölge verisi eksik kontroller'
+      ),
       open_coverage_cases: tr('Open coverage reviews', 'Açık ölçüm incelemeleri'),
       worker_failures_total: tr('Worker failures since restart', 'Son başlatmadan beri görev hataları'),
       writes_paused: tr('Writes paused', 'Yazma duraklatıldı'),
@@ -190,7 +198,12 @@ export function diagnostics(admin: Hono, store: Store, m: Telemetry) {
       alerts: tr('Alerts', 'Uyarılar'),
       billing: tr('Billing', 'Faturalama'),
     };
+    const incidents = mailIncidents(store);
     const stats = {
+      overdue: tr('Receipt overdue by a day', 'Bir gündür teslim bilgisi yok'),
+      accepted_total: tr('Accepted since migration', 'Geçişten beri kabul edilen'),
+      delivered_total: tr('Delivered since migration', 'Geçişten beri teslim edilen'),
+      synthetic_drops_total: tr('Non-test recipients blocked', 'Test dışı engellenen alıcılar'),
       pending: tr('Queued', 'Kuyrukta'),
       oldest_seconds: tr('Oldest job (s)', 'En eski iş (sn)'),
       unresolved: tr('Needs review', 'İnceleme bekleyen'),
@@ -208,6 +221,8 @@ export function diagnostics(admin: Hono, store: Store, m: Telemetry) {
       unmatched: tr('Unmatched events', 'Eşleşmeyen olaylar'),
     };
     labels.hodeconnect_attention = tr('Email needs attention', 'E-posta kontrolü gerekli');
+    labels.hodeconnect_warning = tr('Review email delivery', 'E-posta gönderimini inceleyin');
+    switches.add('hodeconnect_warning');
     switches.add('hodeconnect_attention');
     for (const [profile, channel] of Object.entries(channels)) {
       switches.add('hc_' + profile + '_held');
@@ -235,6 +250,7 @@ export function diagnostics(admin: Hono, store: Store, m: Telemetry) {
         'admin',
         tr('Service health', 'Sistem sağlığı'),
         priorities(gauges, tr) +
+          (incidents.length ? `<section><h2>${tr('Email review · oldest 10 jobs','E-posta incelemesi · en eski 10 iş')}</h2><pre>${esc(incidents.join('\n'))}</pre></section>` : '') +
           controls(c, store, user) +
           `<p>${tr('Portal process since restart', 'Son başlatmadan itibaren panel süreci')} · ${esc(revision.slice(0, 12))}</p><section><h2>${tr('Recent errors, slow requests and rejections', 'Son hatalar, yavaş işlemler ve retler')}</h2><pre>${esc(recent.join('\n') || tr('No recent events', 'Yakın zamanda kaydedilen olay yok'))}</pre></section><div class="grid gauges">${readings}</div><section><h2>${tr('Requests and jobs', 'İstekler ve işler')}</h2>${operations || noOperations}</section>`,
         user

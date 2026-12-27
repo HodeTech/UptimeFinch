@@ -1,7 +1,7 @@
 // The previews use the same renderer as the private writer. No network or credentials.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
-import { render } from '../src/release/hodeconnect/content.ts';
+import { render, templateVersion } from '../src/release/hodeconnect/content.ts';
 import templates from '../src/release/hodeconnect/templates.json' with { type: 'json' };
 import { copy } from '../src/release/subscribers/views.ts';
 import { escapeHtml as esc } from '../src/web/html.ts';
@@ -19,12 +19,12 @@ const samples = {
   'renewal-reminder': { plan: 'Team', renewalDate: '2027-02-01' },
 };
 for (const [kind, languages] of Object.entries(templates)) {
-  assert.deepEqual(Object.keys(languages).sort(), ['en-US', 'tr-TR']);
+  assert.deepEqual(Object.keys(languages).sort((a, b) => a.localeCompare(b)), ['en-US', 'tr-TR']);
   for (const locale of ['tr-TR', 'en-US']) {
     const content = render(locale, { kind, ...samples[kind] });
-    assert.ok(!/\{\{|undefined/u.test(content.html + content.text));
+    assert.ok(!/[{}]|undefined/u.test(content.subject + content.html + content.text));
     assert.ok(content.subject.length <= 120 && !/[\r\n]/u.test(content.subject));
-    examples.push({ kind, version: 1, ...content });
+    examples.push({ kind, version: templateVersion, ...content });
   }
 }
 const updates = {

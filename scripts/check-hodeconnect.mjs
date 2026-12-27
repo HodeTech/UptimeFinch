@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomBytes, X509Certificate } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { realpathSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -20,9 +20,14 @@ import { worker } from '../src/release/hodeconnect/worker.ts';
 import templates from '../src/release/hodeconnect/templates.json' with { type: 'json' };
 
 assert.equal(process.argv.length, 3, 'Supply the pinned HodeConnect checkout');
-const root = resolve(process.argv[2]);
+const root = realpathSync(resolve(import.meta.dirname, '../../HodeConnect'));
+assert.equal(realpathSync(process.argv[2]), root, 'Expected the paired sibling checkout');
+const dockerPath = existsSync('/usr/local/bin/docker') ? '/usr/local/bin/docker' : '/usr/bin/docker';
 const revision = '7937775cd39571388b7abdc15ee44fdae268b1ed';
-assert.equal(execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), revision);
+assert.equal(
+  execFileSync('/usr/bin/git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(),
+  revision
+);
 
 async function build(dir) {
   // Neither an ignored dist/ nor uncommitted changes can alter this exercise.
@@ -48,9 +53,15 @@ async function build(dir) {
     'pnpm-lock.yaml',
     'pnpm-workspace.yaml',
   ];
-  run('git', '-C', root, 'archive', '-o', join(dir, 'source.tar'), revision, '--', ...inputs);
-  run('tar', '-xf', 'source.tar');
-  run('pnpm', 'install', '--offline', '--frozen-lockfile', '--ignore-scripts');
+  run('/usr/bin/git', '-C', root, 'archive', '-o', join(dir, 'source.tar'), revision, '--', ...inputs);
+  run('/usr/bin/tar', '-xf', 'source.tar');
+  run(
+    existsSync('/opt/homebrew/bin/pnpm') ? '/opt/homebrew/bin/pnpm' : '/usr/local/bin/pnpm',
+    'install',
+    '--offline',
+    '--frozen-lockfile',
+    '--ignore-scripts'
+  );
   run(join(dir, 'node_modules/.bin/tsc'));
   const source = (name) => import(pathToFileURL(join(dir, 'dist', name + '.js')).href);
   const { server } = await source('src/api/http');
@@ -199,7 +210,7 @@ async function login(route, client, deliver) {
 }
 
 async function denials(profile, route, ids) {
-  const refused = { status: 200, code: 'unconfirmed' };
+  const refused = { status: 200, code: 'trust', detail: 'capabilities' };
   const discovery = (overrides, identities = ids) =>
     connect(profile, { ...route, ...overrides }, identities).discovery();
   await assert.rejects(discovery({ scope: 'hodetech/uptimefinch/other/development' }), {
@@ -411,13 +422,13 @@ async function database(scratch, port, password) {
   return new pg.Pool({ ...db, user: 'hodeconnect', password: runtime });
 }
 
-const scratch = mkdtempSync(join(tmpdir(), 'uf-hodeconnect-'));
+const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'uf-hodeconnect-')));
 let stage = 'offline build';
 try {
   const hc = await build(scratch);
   stage = 'local Docker';
   const env = { HOME: process.env.HOME, PATH: process.env.PATH, POSTGRES_PASSWORD: token() };
-  const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', env }).trim();
+  const docker = (...args) => execFileSync(dockerPath, args, { encoding: 'utf8', env }).trim();
   const host = docker('context', 'inspect', '--format', '{{.Endpoints.docker.Host}}');
   assert.ok(host.startsWith('unix:///'), 'Use a local Docker socket');
   const local = (...args) => docker('--host', host, ...args);
@@ -430,7 +441,13 @@ try {
     '127.0.0.1::5432',
     '-e',
     'POSTGRES_PASSWORD',
-    'postgres:18'
+    '--cap-drop=ALL',
+    '--cap-add=CHOWN',
+    '--cap-add=DAC_OVERRIDE',
+    '--cap-add=FOWNER',
+    '--cap-add=SETGID',
+    '--cap-add=SETUID',
+    'postgres@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280'
   );
   try {
     stage = 'PostgreSQL 18';

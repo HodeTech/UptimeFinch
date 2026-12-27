@@ -1,3 +1,4 @@
+import { edition } from '../src/release/hodeconnect/content.ts';
 import { operationsMail } from './support/hodeconnect.ts';
 import { eligible as mailEligible } from '../src/release/hodeconnect/intent.ts';
 import { strict as assert } from 'node:assert';
@@ -106,7 +107,7 @@ test('Only the latest confirmed term change is eligible for HodeConnect delivery
   const change = await propose(cap - day);
   assert.equal(mail().length, 0);
   assert.equal((await second.post('/portfolio', change)).status, 303);
-  assert.deepEqual(mail().map((j) => j.edition), ['term-correction/1']);
+  assert.deepEqual(mail().map((j) => j.edition), [edition('term-correction')]);
   assert.ok(mailEligible(store, mail()[0]!));
   const restore = await propose(cap, '2');
   assert.equal((await second.post('/portfolio', restore)).status, 303);

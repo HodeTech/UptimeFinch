@@ -1,10 +1,13 @@
 import { request } from 'node:https';
-import { lookup } from 'node:dns/promises';
+import { promises as dns } from 'node:dns';
 import { X509Certificate, createPrivateKey } from 'node:crypto';
-import { readFileSync, lstatSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync, type Stats } from 'node:fs';
 import { parseStrictJson } from '../../lib/strict-json.ts';
 import { check } from '../core.ts';
-import { discover, type Capabilities, type Profile, type Route } from './catalog.ts';
+import {
+  discover, endpoint, retentionDays as supportedRetention,
+  type Capabilities, type Profile, type Route,
+} from './catalog.ts';
 
 export const rights = ['messages.write', 'events.read', 'messages.read', 'messages.cancel'] as const;
 export type Right = (typeof rights)[number];
@@ -15,7 +18,10 @@ export interface Identity {
   key: Buffer;
   bindingEnd: number;
 }
-export type Identities = Partial<Record<Right, Identity>>;
+type TrustFault =
+  | 'missing' | 'mode' | 'symlink' | 'file' | 'invalid' | 'expired'
+  | 'tls' | 'dns' | 'capabilities' | 'retry_after';
+export type Identities = Partial<Record<Right, Identity>> & { faults?: Partial<Record<Right, TrustFault>> };
 export interface Message {
   id: string;
   state: string;
@@ -72,10 +78,14 @@ export class MailError extends Error {
   constructor(
     readonly status = 0,
     readonly code = 'unconfirmed',
-    readonly retry = 0
+    readonly retry = 0,
+    readonly detail?: TrustFault
   ) {
     super('HodeConnect ' + code);
   }
+}
+function trust(detail: TrustFault, status = 0) {
+  return new MailError(status, 'trust', 0, detail);
 }
 const safeCodes: Record<number, string> = {
   400: 'bad_request',
@@ -172,40 +182,76 @@ function page(data: Page) {
   }
   return data;
 }
+const readOnly = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+function owned(stat: Stats) {
+  return stat.uid === process.getuid?.() || stat.uid === 0;
+}
+function fileError(error: unknown) {
+  if (error instanceof MailError) return error;
+  switch ((error as NodeJS.ErrnoException)?.code) {
+    case 'ENOENT':
+      return trust('missing');
+    case 'EACCES':
+    case 'EPERM':
+      return trust('mode');
+    case 'ELOOP':
+      return trust('symlink');
+    default:
+      return trust('file');
+  }
+}
 function identityFiles(prefix: string): Identity {
   const file = (suffix: string) => {
-    const path = prefix + '-' + suffix;
-    const stat = lstatSync(path);
-    check(
-      stat.isFile() &&
-        (stat.uid === process.getuid?.() || stat.uid === 0) &&
-        !(stat.mode & 0o077) &&
-        stat.size > 0 &&
-        stat.size <= (suffix === 'token' ? 256 : 65536)
-    );
-    return readFileSync(path);
+    const fd = openSync(prefix + '-' + suffix, readOnly);
+    try {
+      const stat = fstatSync(fd);
+      if (!owned(stat) || ![0o400, 0o600].includes(stat.mode & 0o7777)) throw trust('mode');
+      if (!stat.isFile() || stat.size <= 0 || stat.size > (suffix === 'token' ? 256 : 65536)) throw trust('file');
+      return readFileSync(fd);
+    } finally {
+      closeSync(fd);
+    }
   };
+  const token = file('token').toString('utf8');
+  const expires = file('expires').toString('utf8').trim();
+  if (!time(expires)) throw trust('invalid');
   return {
-    token: file('token').toString('utf8'),
+    token,
     ca: file('ca.pem'),
     cert: file('client.pem'),
     key: file('client-key.pem'),
-    bindingEnd: Date.parse(file('expires').toString('utf8').trim()),
+    bindingEnd: Date.parse(expires),
   };
 }
 export function loadIdentities(profile: Profile, dir = process.env.CREDENTIALS_DIRECTORY) {
-  check(dir && dir.startsWith('/'));
-  const parent = lstatSync(dir);
-  check(parent.isDirectory() && (parent.uid === process.getuid?.() || parent.uid === 0) && !(parent.mode & 0o022));
-  const ids: Identities = {};
-  for (const r of rights) {
+  if (!dir?.startsWith('/')) throw trust('missing');
+  try {
+    if (realpathSync.native(dir) !== dir) throw trust('symlink');
+    const fd = openSync(dir, readOnly | constants.O_DIRECTORY);
     try {
-      ids[r] = identityFiles(dir + '/hc-' + profile + '-' + r);
-    } catch {
-      /* Each missing identity closes its own discovery path. */
+      const parent = fstatSync(fd);
+      if (!owned(parent) || (parent.mode & 0o7777) !== 0o700) throw trust('mode');
+      // Pin the directory on the systemd host. Check the full path again before returning any identity.
+      const base = process.platform === 'linux' ? '/proc/self/fd/' + fd : dir;
+      const ids: Identities = {};
+      for (const r of rights) {
+        try {
+          ids[r] = identityFiles(base + '/hc-' + profile + '-' + r);
+        } catch (error) {
+          // One unavailable grant must not disable independent status or cancellation rights.
+          (ids.faults ??= {})[r] = fileError(error).detail;
+        }
+      }
+      const current = lstatSync(dir);
+      if (realpathSync.native(dir) !== dir || parent.dev !== current.dev || parent.ino !== current.ino)
+        throw trust('symlink');
+      return ids;
+    } finally {
+      closeSync(fd);
     }
+  } catch (error) {
+    throw fileError(error);
   }
-  return ids;
 }
 function identityExpiry(identity: Identity) {
   const cert = new X509Certificate(identity.cert);
@@ -215,17 +261,15 @@ function identityExpiry(identity: Identity) {
     valid(identity.token, /^[\w-]{43}$/u) &&
       identity.ca.length &&
       cert.checkPrivateKey(createPrivateKey(identity.key)) &&
-      start <= Date.now() &&
       until - start <= 86400000 &&
-      Math.min(identity.bindingEnd, until) > Date.now() + 5000
+      Number.isFinite(identity.bindingEnd)
   );
+  if (start > Date.now() || Math.min(identity.bindingEnd, until) <= Date.now() + 5000) throw trust('expired');
   return Math.min(until, identity.bindingEnd);
 }
 type Span = (operation: string, status: number, ms: number, requestId?: string) => void;
 const limit = 1024 * 1024;
-function retryAfter(raw?: string) {
-  return raw && /^[1-9]\d{0,9}$/u.test(raw) ? Number(raw) * 1000 : 0;
-}
+const maxRetrySeconds = supportedRetention * 86400;
 function problem(status: number, body: unknown, wait: number, id?: string) {
   const { code, requestId } = body as { code: string; requestId: string };
   if (
@@ -248,12 +292,8 @@ function problem(status: number, body: unknown, wait: number, id?: string) {
   return new MailError(status, 'unconfirmed', wait);
 }
 export function connect(profile: Profile, route: Route, ids: Identities, trace?: Span) {
-  const url = new URL(route.origin);
-  check(
-    url.protocol === 'https:' &&
-      url.origin === route.origin &&
-      (route.ip || (url.hostname === '127.0.0.1' && route.scope.endsWith('/development')))
-  );
+  const url = endpoint(route, route.scope.endsWith('/development'));
+  const ip = route.ip;
   const expiry = new Map<Right, number>();
   async function call<T>(
     right: Right,
@@ -269,7 +309,8 @@ export function connect(profile: Profile, route: Route, ids: Identities, trace?:
     const operation = path.startsWith('messages/msg_') ? right : path.split('?')[0]!.replace('/', '_');
     try {
       const identity = ids[right];
-      check(identity && Date.now() + 5000 < (expiry.get(right) ?? 0));
+      if (!identity) throw trust(ids.faults?.[right] ?? 'missing');
+      if (path !== 'capabilities' && Date.now() + 5000 >= (expiry.get(right) ?? 0)) throw trust('expired');
       return await new Promise<T>((resolve, reject) => {
         const fail = () => reject(new MailError(status, 'unconfirmed', wait));
         const req = request(
@@ -279,7 +320,7 @@ export function connect(profile: Profile, route: Route, ids: Identities, trace?:
             agent: false,
             signal: AbortSignal.timeout(5000),
             family: 4,
-            ...(route.ip ? { lookup: (_host, _options, cb) => cb(null, route.ip!, 4) } : {}),
+            ...(ip ? { lookup: (_host, _options, cb) => cb(null, ip, 4) } : {}),
             ca: identity.ca,
             cert: identity.cert,
             key: identity.key,
@@ -299,7 +340,15 @@ export function connect(profile: Profile, route: Route, ids: Identities, trace?:
           },
           (res) => {
             status = res.statusCode ?? 0;
-            wait = retryAfter(res.headers['retry-after']);
+            const retry = res.headers['retry-after'];
+            if (status >= 400 && retry && /^\d+$/u.test(retry)) {
+              // Retry-After is a minimum. A delay beyond receipt retention requires operator review.
+              if (Number(retry) > maxRetrySeconds) {
+                res.destroy();
+                return reject(trust('retry_after', status));
+              }
+              wait = Number(retry) * 1000;
+            }
             const id = res.headers['x-request-id'];
             if (valid(id, /^req_[\w-]{1,92}$/u)) requestId = id;
             const chunks: Buffer[] = [];
@@ -324,20 +373,24 @@ export function connect(profile: Profile, route: Route, ids: Identities, trace?:
                   return reject(problem(status, data, wait, requestId));
                 check(requestId);
                 resolve(validate(data as T));
-              } catch {
-                fail();
+              } catch (error) {
+                if (error instanceof MailError) reject(error);
+                else fail();
               }
             });
           }
         );
         req.on('error', (err: NodeJS.ErrnoException) => {
-          if (/CERT|TLS|SSL|ISSUER|SELF_SIGNED/u.test(err.code ?? '')) reject(new MailError(0, 'trust'));
+          if (/CERT|TLS|SSL|ISSUER|SELF_SIGNED/u.test(err.code ?? '')) reject(trust('tls'));
           else fail();
         });
         req.end(body);
       });
     } catch (e) {
-      if (e instanceof MailError) throw e;
+      if (e instanceof MailError) {
+        if (e.code === 'trust') expiry.delete(right);
+        throw e;
+      }
       throw new MailError();
     } finally {
       trace?.(operation, status, performance.now() - started, requestId);
@@ -356,14 +409,17 @@ export function connect(profile: Profile, route: Route, ids: Identities, trace?:
   }
   return {
     async discovery(part: 'read' | 'write' | 'all' | 'status' | 'events' | 'cancel' = 'all') {
-      if (route.ip) {
+      if (ip) {
         const results = await Promise.race([
-          lookup(url.hostname, { all: true }),
+          dns.lookup(url.hostname, { all: true }).catch(() => { throw new MailError(); }),
           new Promise<never>((_, reject) => {
             setTimeout(() => reject(new MailError()), 5000).unref();
           }),
         ]);
-        check(results.length && results.every((r) => r.address === route.ip));
+        if (!results.length || !results.every((r) => r.family === 4 && r.address === ip)) {
+          expiry.clear();
+          throw trust('dns');
+        }
       }
       let end = Infinity,
         retentionDays = Infinity,
@@ -375,24 +431,27 @@ export function connect(profile: Profile, route: Route, ids: Identities, trace?:
           cancel: 'messages.cancel',
           status: 'messages.read',
         };
-        if (part === 'read' ? right === 'messages.write' : part !== 'all' && selected[part] !== right) continue;
+        if (part === 'read' ? !right.endsWith('.read') : part !== 'all' && selected[part] !== right) continue;
         const identity = ids[right];
+        expiry.delete(right);
+        if (!identity) throw trust(ids.faults?.[right] ?? 'missing');
         let until: number;
         try {
-          check(identity && rights.every((r) => r === right || ids[r]?.token !== identity.token));
+          check(rights.every((r) => r === right || ids[r]?.token !== identity.token));
           until = identityExpiry(identity);
-        } catch {
-          expiry.delete(right);
-          throw new MailError(0, 'trust');
+        } catch (error) {
+          throw error instanceof MailError ? error : trust('invalid');
         }
-        expiry.set(right, until);
+        // Discovery cannot authorize any request until the complete capability record matches.
         const cap = await call<Capabilities>(right, 'capabilities', (cap) => {
-          discover(route, profile, right, cap);
-          check(time(cap.credentialExpiresAt) && Date.parse(cap.credentialExpiresAt) > Date.now() + 5000);
+          try {
+            discover(route, profile, right, cap);
+            check(time(cap.credentialExpiresAt));
+          } catch {
+            throw trust('capabilities', 200);
+          }
+          if (Date.parse(cap.credentialExpiresAt) <= Date.now() + 5000) throw trust('expired', 200);
           return cap;
-        }).catch((error) => {
-          expiry.delete(right);
-          throw error;
         });
         expiry.set(right, Math.min(until, Date.parse(cap.credentialExpiresAt)));
         end = Math.min(end, expiry.get(right)!);

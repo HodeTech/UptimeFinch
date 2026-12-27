@@ -145,7 +145,7 @@ export function confirmTerm(store: Store, actor: Actor, domain: string, id: stri
 // to renew at the earlier trial boundary or treat a promotion as paid service.
 function reminderDeadline(store: Store, row: Term) {
   if (row.until === row.effectiveEnd) return row.effectiveEnd;
-  if (store.config.hodeConnect?.billing?.mode === 'send' && store.db.get(
+  if (store.db.get(
     'SELECT 1 FROM admission_period WHERE domain=? AND deadline=?', [row.domain, row.until]
   )) return row.until;
   return 0;

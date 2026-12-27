@@ -1,5 +1,5 @@
-import { signIn } from './hodeconnect/intent.ts';
-import { acceptOwner, accepting, pendingOwner } from './admissions/entry.ts';
+import { allowedAddress, signIn } from './hodeconnect/intent.ts';
+import { acceptOwner, accepting, intakePlans, pendingOwner } from './admissions/entry.ts';
 import { issue, localAllowed, locked } from './accounts/sessions.ts';
 import { recoveryProof, finishRecovery, canRecover } from './accounts/recovery.ts';
 import { AppError } from '../lib/errors.ts';
@@ -65,7 +65,7 @@ declare module 'hono' {
 export function chooser(c: Context, store?: Store) {
   const tr = t(c);
   const current = c.req.query('compare');
-  const enabled = (Object.keys(PLANS) as Plan[]).filter((key) => !store?.config.operations || accepting(store, key));
+  const enabled = intakePlans(store);
   if (!enabled.length) return '<p>' + tr('Applications are paused.', 'Başvurular duraklatıldı.') + '</p>' +
     link(c, '/signin', tr('Sign in', 'Giriş yapın'));
   const expanded = enabled.find((key) => key === current) ?? enabled.find((key) => key === 'team') ?? enabled[0];
@@ -115,6 +115,7 @@ function accessHelp(c: Context, portal: Portal) {
   return `<details><summary>${tr('Trouble signing in?', 'Giriş yapamıyor musunuz?')}</summary><p>${tr('Check spam and sync your phone clock. Never share your code.', 'Spam klasörünü ve telefonunuzun saatini kontrol edin. Kodunuzu paylaşmayın.')} ${support}</p></details>`;
 }
 interface EmailRetry {
+  testOnly?: boolean;
   status: 429 | 422;
   fields: URLSearchParams;
 }
@@ -131,7 +132,9 @@ function emailField(c: Context, retry?: EmailRetry) {
 function emailProblem(c: Context, retry?: EmailRetry) {
   if (!retry) return '';
   const tr = t(c);
-  const message = retry.status === 422
+  const message = retry.testOnly
+    ? tr('This environment accepts designated test addresses only.', 'Bu ortam yalnızca belirlenmiş test adreslerini kabul eder.')
+    : retry.status === 422
     ? tr('Enter a valid work email.', 'Geçerli bir iş e-postası girin.')
     : tr('Too many attempts. Wait before trying again.', 'Çok fazla deneme yaptınız. Tekrar denemeden önce bekleyin.');
   return `<p id="access-error" role="alert" tabindex="-1" autofocus>${message}</p>`;
@@ -396,7 +399,7 @@ export function access(app: Hono, store: Store, portal: Portal) {
     const key = c.req.query('plan');
     check((c.req.queries('plan')?.length ?? 0) <= 1, 400);
     const selected = !staff && key ? plan(key) : undefined;
-    return start(c, portal, undefined, selected && store.config.operations && !accepting(store, selected) ? undefined : selected);
+    return start(c, portal, undefined, selected && accepting(store, selected) ? selected : undefined);
   });
   const unavailablePlan = (c: Context) => {
     const alternate = lang(c) === 'tr' ? 'en' : 'tr';
@@ -412,7 +415,7 @@ export function access(app: Hono, store: Store, portal: Portal) {
       if (values?.length !== 1 || !Object.hasOwn(PLANS, values[0]!))
         return c.html(page(c, portal, t(c)('Choose a plan', 'Paketinizi seçin'), chooser(c, store)));
       const selected = plan(values[0]!);
-      if (store.config.operations && !accepting(store, selected)) return unavailablePlan(c);
+      if (!accepting(store, selected)) return unavailablePlan(c);
       return start(c, portal, selected);
     });
   app.post('/access', async (c) => {
@@ -432,13 +435,14 @@ export function access(app: Hono, store: Store, portal: Portal) {
       });
     }
     const offer = field(f, 'plan');
-    const intent = field(f, 'intent');
+    const requested = field(f, 'intent');
     const recover = field(f, 'recover') === '1';
-    if (recover) check(store.config.operations && !offer && !intent, 403);
-    if (intent) check(!staff && !offer && plan(intent));
+    if (recover) check(store.config.operations && !offer && !requested, 403);
+    if (requested) check(!staff && !offer);
+    const intent = requested && accepting(store, plan(requested)) ? requested : '';
     if (offer) {
-      check(!staff && plan(offer));
-      if (store.config.operations && !accepting(store, plan(offer))) return unavailablePlan(c);
+      check(!staff);
+      if (!accepting(store, plan(offer))) return unavailablePlan(c);
     }
     let to: string;
     try {
@@ -459,6 +463,11 @@ export function access(app: Hono, store: Store, portal: Portal) {
         t(c)('Sign-in is paused. Try again later.', 'Giriş duraklatıldı. Lütfen daha sonra tekrar deneyin.'),
         503
       );
+    }
+    if (accountRoute && !allowedAddress(store, accountRoute.scope, to)) {
+      const retry: EmailRetry = { status: 422, fields: f, testOnly: true };
+      if (recover) return recoveryScreen(c, portal, retry);
+      return start(c, portal, offer ? plan(offer) : undefined, intent ? plan(intent) : undefined, retry);
     }
     const connected = accountRoute?.mode === 'send';
     const login = connected && !offer && !recover;
@@ -631,8 +640,11 @@ export function access(app: Hono, store: Store, portal: Portal) {
       check(row.attempts <= 5, 401);
       store.limit('account-proof-' + portal, row.email, 20);
     }
-    if (!existing && row.register && row.plan && store.config.operations && !accepting(store, row.plan))
-      return unavailablePlan(c);
+    if (row.plan && !accepting(store, row.plan)) {
+      if (!existing && row.register) return unavailablePlan(c);
+      // A hold can arrive between the email challenge and the second factor.
+      row.plan = null;
+    }
     if (!row.enrollment) return verifyEmail(c, store, row, digest, code, existing?.id, field(f, 'recovery'));
     const reset = row.ticket === 'recovery';
     if (reset) check(store.config.operations && existing && canRecover(store, existing.id, true), 401);

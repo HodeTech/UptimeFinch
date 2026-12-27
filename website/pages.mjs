@@ -98,7 +98,7 @@ export function contactPage(t, urls) {
   const choices = [
     ['', t('Help me decide', 'Birlikte seçelim')],
     ...plans.filter(({id}) => !urls.applicationPlans || urls.applicationPlans.includes(id)).map(({id, name}) => [id, name]),
-    ['custom', t('Custom capacity', 'Özel kapasite')],
+    ...paused ? [] : [['custom', t('Custom capacity', 'Özel kapasite')]],
   ];
   return `<main id="main">
     ${intro(t('Get in <em>touch.</em>', 'Bize <em>ulaşın.</em>'),
@@ -119,7 +119,7 @@ export function contactPage(t, urls) {
         <label hidden>Website<input name="website" tabindex="-1" autocomplete="off"></label>
         <div class="split">
           ${select('subject', t('Topic','Konu'), subjects,urls.selected?'plans':urls.defaultTopic)}
-          ${select('plan', t('Plan', 'Paket'), choices,urls.selected)}
+          ${paused ? '<input type="hidden" id="plan" name="plan" value="">' : select('plan', t('Plan', 'Paket'), choices,urls.selected)}
         </div>
         <label for="message">${t('Your message', 'Mesajınız')}</label>
         <textarea required rows="5" id="message" name="message" minlength="10" maxlength="3000" aria-describedby="advice" placeholder="${t('What would you like to discuss?', 'Neyi görüşmek istersiniz?')}"></textarea>
@@ -127,7 +127,7 @@ export function contactPage(t, urls) {
         <div class="letter-actions"><button type="submit" class="button">${t('Send message','Gönder')}${icon('mail')}</button></div>
         </fieldset><p>${t('Text only. We keep your message for 90 days after closure to follow up on your request.', 'Yalnızca metin gönderebilirsiniz. Takip için mesajınız talep kapandıktan sonra 90 gün saklanır.')}</p>
       </form>
-      <section class="mailbox" id="privacy"><h2>${t('Pilot terms and privacy','Pilot koşulları ve gizlilik')}</h2><p>${t('Use your own verified work account and only authorized domains. On public pages, anyone can see published service names and updates. HodeTech processes account and contact details for access, support and service operation. Request access, correction or deletion using this form. Your pilot agreement governs service and data handling.','Doğrulanmış iş hesabınızı ve yalnızca yetkili olduğunuz alan adlarını kullanın. Açık sayfalarda yayımlanan hizmet adlarını ve duyuruları herkes görebilir. HodeTech hesap ve iletişim bilgilerini erişim, destek ve hizmet işletimi için işler. Erişim, düzeltme veya silme talebiniz için bu formu kullanın. Hizmet ve veri işleme koşullarını pilot sözleşmeniz belirler.')}</p></section>
+      <section class="mailbox" id="privacy"><h2>${paused ? t('Terms and privacy', 'Koşullar ve gizlilik') : t('Pilot terms and privacy','Pilot koşulları ve gizlilik')}</h2><p>${t('Use your own verified work account and only authorized domains. On public pages, anyone can see published service names and updates. HodeTech processes account and contact details for access, support and service operation. Request access, correction or deletion using this form. Your agreement governs service and data handling.','Doğrulanmış iş hesabınızı ve yalnızca yetkili olduğunuz alan adlarını kullanın. Açık sayfalarda yayımlanan hizmet adlarını ve duyuruları herkes görebilir. HodeTech hesap ve iletişim bilgilerini erişim, destek ve hizmet işletimi için işler. Erişim, düzeltme veya silme talebiniz için bu formu kullanın. Hizmet ve veri işleme koşullarını sözleşmeniz belirler.')}</p></section>
     </div>
   </main>`;
 }

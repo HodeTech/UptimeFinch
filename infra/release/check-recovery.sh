@@ -50,6 +50,14 @@ with db:
     db.execute("INSERT INTO principals VALUES('staff','admin','staff@example.test','unused',0)")
     db.execute("INSERT INTO pages(id,owner,domain,host,settings,state,proof,updated) VALUES('pending-page','staff','pending.net','status.pending.net','{}','submitted','unused',1)")
     db.execute("INSERT INTO challenges(digest) VALUES('pending')")
+    db.execute("""INSERT INTO hc_feed(scope,polled,lag,retry,fault,backlog,writeRetry,controlRetry,cancelRetry)
+        VALUES('fixture',1,99,500,'retry',1,500,500,500)""")
+    db.execute("""INSERT INTO hc_outbox(id,scope,purpose,business,recipient,series,created,expires,due,attempts,firstTry,
+        message,revision,admitted,state,api,keyHash,edition,locale,policyRevision,submission,selection,recipientRole,recipientIndex,initial,everDelivered)
+        VALUES('fixture','fixture','accounts','business',?,'series',1,500,99,1,2,'msg_fixture',3,3,'delivered',2,?,
+        'sign-in-code/1','en-US',1,'sub_fixture',?,'to',0,'queued',1)""",
+        ('b'*64,'a'*64,compact(dict(mode='direct',senderProfile='accounts',resolvedLocale='en-US',policyRevision=1))))
+    db.execute("INSERT INTO hc_stop VALUES('fixture',?,'complained',1)", ('b'*64,))
     db.execute("INSERT INTO promotions(id,operation,digest,label,kind,amount,starts,ends,maxUses,maxPeople,perPerson) VALUES('expired','op','digest','label','days',1,1,2,1,1,1)")
     db.execute("INSERT INTO trial_history VALUES('trial-id','example.org',100)")
     db.execute("INSERT INTO platforms VALUES('example.org','staff','team',1296000100,1382400100)")
@@ -199,6 +207,11 @@ for statement in [
     "UPDATE investigation SET credential=NULL",
     "UPDATE archive_head SET epoch='bad'",
     "DELETE FROM source_version",
+    "UPDATE hc_outbox SET state='broken'",
+    "UPDATE hc_outbox SET edition='renewal-reminder/1'",
+    "UPDATE hc_outbox SET keyHash='bad'",
+    "UPDATE challenges SET digits=6, connected=0",
+    "ALTER TABLE hc_feed RENAME COLUMN cancelFault TO renamed",
     "UPDATE schema_migrations SET name='wrong' WHERE version=1",
     "INSERT INTO events(seq,at) VALUES(100,1)",
 ]:
@@ -265,6 +278,9 @@ for mutation in [
     "INSERT INTO exit_request SELECT 'check',domain,owner,'session',1,'scope',1 FROM platforms LIMIT 1",
     "UPDATE source_registration SET suspended=0",
     "UPDATE m1_cursor SET due=1",
+    "UPDATE hc_feed SET cancelRetry=1",
+    "UPDATE hc_feed SET controlFault='retry'",
+    "UPDATE hc_outbox SET lease=2",
     "UPDATE source_draft SET state='approved'",
     "INSERT INTO observation_queue SELECT * FROM checkpoint.observation_queue",
     "UPDATE staff_signal SET held=0",
@@ -287,6 +303,9 @@ subprocess.run(["python3", "-I", recover, "--approve", digest], check=True)
 approved = sqlite3.connect("approved/platform.sqlite")
 assert not approved.execute("SELECT 1 FROM sqlite_schema WHERE name='recovery_hold'").fetchone()
 assert approved.execute("SELECT entity FROM events WHERE action='restore-approved'").fetchone() == (digest,)
+assert approved.execute("SELECT phase,retry,polled,lag,controlRetry,writeRetry,cancelRetry FROM hc_feed").fetchone() == ('status',0,None,0,0,0,0)
+assert approved.execute("SELECT revision,state,cancel FROM hc_outbox").fetchone() == (0,'delivered',1)
+assert approved.execute("SELECT reason FROM hc_stop").fetchone() == ('complained',)
 approved.close()
 PY
 cp prepared/platform.sqlite /recovery/quarantined

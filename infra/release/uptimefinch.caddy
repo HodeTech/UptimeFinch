@@ -47,6 +47,8 @@ uptimefinch.com {
 	}
 	handle {
 		root * /opt/uptimefinch/current/site
+		@pages path / *.html
+		header @pages Cache-Control "no-store"
 		header Content-Security-Policy "default-src 'self'; base-uri 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
 		file_server
 	}

@@ -1,4 +1,7 @@
 import { inquiry } from './hodeconnect/operations.ts';
+import { PLANS } from '../domain/plans.ts';
+import { intakePlans } from './admissions/entry.ts';
+import { select } from './setup.ts';
 import { views } from './management-ui.ts';
 import { randomToken } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
@@ -85,7 +88,7 @@ export function receive(site: Hono, store: Store) {
       store.limit('contact-ip', network, 5);
     } catch (error) {
       if (!(error instanceof AppError) || error.status !== 429) throw error;
-      return contactDraft(c, await body(c, 40000), true);
+      return contactDraft(c, store, await body(c, 40000), 429);
     }
     const data = await body(c, 40000);
     let issue = 'email';
@@ -99,7 +102,11 @@ export function receive(site: Hono, store: Store) {
         topic = field(data, 'subject') as Ticket['topic'],
         offer = field(data, 'plan');
       issue = 'subject';
-      check(Object.hasOwn(topics, topic) && ['', 'launch', 'team', 'scale', 'custom'].includes(offer));
+      check(Object.hasOwn(topics, topic) && (!offer || offer === 'custom' || Object.hasOwn(PLANS, offer)));
+      const available = intakePlans(store);
+      if ((!available.length && topic === 'pilot') ||
+          (offer && !(offer === 'custom' ? available.length : available.some((id) => id === offer))))
+        return contactDraft(c, store, data, 409, available.length ? 'plan' : 'subject');
       issue = 'message';
       const message = clean(field(data, 'message').replaceAll('\r\n', '\n'), 3000, 10);
       const [role] = topics[topic];
@@ -150,11 +157,13 @@ export function receive(site: Hono, store: Store) {
       );
     } catch (error) {
       if (!(error instanceof AppError) || ![422, 429].includes(error.status)) throw error;
-      return contactDraft(c, data, error.status === 429, issue);
+      return contactDraft(c, store, data, error.status === 429 ? 429 : 422, issue);
     }
   });
 }
-function contactDraft(c: Context, data: URLSearchParams, limited: boolean, issue?: string) {
+function contactDraft(c: Context, store: Store, data: URLSearchParams, status: 409 | 422 | 429, issue?: string) {
+  const limited = status === 429;
+  const available = intakePlans(store);
   const attrs = (key: string) => (!limited && issue === key ? ' aria-invalid="true" aria-describedby="problem"' : '');
   const tr = t(c);
   if (limited) c.header('Retry-After', '3600');
@@ -163,6 +172,12 @@ function contactDraft(c: Context, data: URLSearchParams, limited: boolean, issue
         'Please try again in one hour. Copy the draft before leaving.',
         'Bir saat sonra tekrar deneyin. Ayrılmadan önce taslağınızı kopyalayın.'
       )
+    : status === 409
+      ? available.length
+        ? tr('This plan is paused. Choose an available plan or send a general inquiry.',
+            'Bu paket için başvurular duraklatıldı. Açık bir paket seçin veya genel bir soru gönderin.')
+        : tr('New applications are paused. Choose a topic for your existing service.',
+            'Yeni başvurular duraklatıldı. Mevcut hizmetiniz için bir konu seçin.')
     : issue === 'subject'
       ? tr('Choose a listed topic.', 'Listeden bir konu seçin.')
       : tr(
@@ -170,19 +185,26 @@ function contactDraft(c: Context, data: URLSearchParams, limited: boolean, issue
           'E-postanızı kontrol edin ve 10–3000 karakter yazın. Sekme ve kontrol karakterleri kullanmayın.'
         );
   const options = Object.entries(topics)
+    .filter(([key]) => key !== 'pilot' || available.length)
     .map(
       ([key, row]) =>
         `<option value="${key}" ${data.get('subject') === key ? 'selected' : ''}>${tr(row[1], row[2])}</option>`
     )
     .join('');
-  const plan = data.get('plan') ?? '';
+  const plans = {
+    '': tr('No plan selected', 'Paket seçilmedi'),
+    ...Object.fromEntries(available.map((id) => [id, PLANS[id].name])),
+    ...(available.length ? { custom: tr('Custom capacity', 'Özel kapasite') } : {}),
+  };
   const content =
     `<p id="problem" role="alert" tabindex="-1" autofocus>${note}</p>` +
     form(
       c,
       '/contact',
       hidden('website', '') +
-        hidden('plan', ['launch', 'team', 'scale', 'custom'].includes(plan) ? plan : '') +
+        (available.length
+          ? select('plan', tr('Plan', 'Paket'), plans, data.get('plan') ?? '', attrs('plan'))
+          : hidden('plan', '')) +
         input(
           'email',
           tr('Email', 'E-posta'),
@@ -191,7 +213,7 @@ function contactDraft(c: Context, data: URLSearchParams, limited: boolean, issue
         ) +
         `<label>${tr('Topic', 'Konu')}<select name="subject"${attrs('subject')}>${options}</select></label><label>${tr('Message', 'Mesaj')}<textarea required minlength="10" maxlength="3000" rows="8" name="message"${attrs('message')}>${esc(data.get('message')?.replaceAll('\r\n', '\n').slice(0, 3000) ?? '')}</textarea></label><button>${tr('Send message', 'Gönder')}</button>`
     );
-  return c.html(page(c, 'site', tr('Check your message', 'Mesajınızı kontrol edin'), content), limited ? 429 : 422);
+  return c.html(page(c, 'site', tr('Check your message', 'Mesajınızı kontrol edin'), content), status);
 }
 function age(ms: number, tr: boolean) {
   const minutes = Math.floor(ms / minute);
@@ -245,7 +267,8 @@ export function inbox(app: Hono, store: Store) {
           UNION ALL SELECT CASE
             WHEN state IN ('submitted','delayed') THEN 'accepted'
             WHEN state='expired' OR (state='stopped' AND reason='expired') THEN 'expired'
-            WHEN state IN ('delivered','failed','bounced','complained','suppressed','unknown') THEN state
+            WHEN state IN ('delivered','failed','bounced','complained','suppressed','unknown','scheduled','review') THEN state
+            WHEN state='stopped' AND reason IN ('prior_api','restore') THEN 'stopped'
             WHEN state='stopped' AND reason NOT IN ('ineligible','barrier') THEN 'failed'
             WHEN state IN ('cancelled','stopped') THEN 'canceled'
             WHEN state IN ('pending','queued','retry_wait','dispatching') THEN 'queued'
@@ -260,6 +283,9 @@ export function inbox(app: Hono, store: Store) {
       const choices = ticketActions(r, user.email, available(r), tr);
       const labels: Record<string, string> = {
         queued: tr('Queued', 'Kuyrukta'),
+        scheduled: tr('Scheduled', 'Planlandı'),
+        review: tr('Needs review', 'İnceleme gerekiyor'),
+        stopped: tr('Stopped', 'Durduruldu'),
         held: tr('On hold', 'Bekletildi'),
         expired: tr('Expired', 'Süresi doldu'),
         failed: tr('Delivery failed', 'Gönderilemedi'),

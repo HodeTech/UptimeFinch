@@ -172,7 +172,9 @@ function roadmap(reports: { stage: Stage; exceptions: Exception[] }[]) {
   return steps.map((gates: readonly string[], index) => {
     const report = reports[Math.max(0, index - preparation.length)]!;
     const id = 'F06-' + String(index + 1).padStart(2, '0');
-    const outstanding = report.exceptions.filter((e) => gates.includes(e.gate));
+    // Count only the observations that need new evidence. Dependency holds still
+    // propagate through blockedBy, and the full report retains their causes.
+    const outstanding = report.exceptions.filter((e) => e.reason !== 'prerequisite' && gates.includes(e.gate));
     const inputs = prerequisites[index] ?? [index - 1];
     const blockedBy = inputs.map((i) => holds[i]).find(Boolean);
     holds.push(blockedBy ?? (outstanding.length ? id : undefined));

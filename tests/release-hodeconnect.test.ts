@@ -1,3 +1,10 @@
+import { mkdtempSync, rmSync, realpathSync, writeFileSync, readFileSync, existsSync, chmodSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import { Store } from '../src/release/core.ts';
 import { review } from '../scripts/reconcile-hodeconnect.mjs';
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
@@ -11,10 +18,10 @@ import { totpCode } from '../src/lib/crypto.ts';
 import { mailRoute as config } from './support/hodeconnect.ts';
 import { discover, validateRoutes } from '../src/release/hodeconnect/catalog.ts';
 import { MailError, utc, type Client, type Message, type Page } from '../src/release/hodeconnect/client.ts';
-import { eligible, type Job } from '../src/release/hodeconnect/intent.ts';
+import { blocked, eligible, signIn, type Job } from '../src/release/hodeconnect/intent.ts';
 import { consume, feed, readFeed, recoverFeed } from '../src/release/hodeconnect/feed.ts';
 import { worker } from '../src/release/hodeconnect/worker.ts';
-import { mailHealth, cleanMail } from '../src/release/hodeconnect/monitor.ts';
+import { mailIncidents, mailHealth, cleanMail } from '../src/release/hodeconnect/monitor.ts';
 import { render } from '../src/release/hodeconnect/content.ts';
 
 const scope = config().scope;
@@ -397,7 +404,7 @@ test('lookup miss permits a bounded byte-identical attempt only while authorized
   assert.equal(requests.length, 2);
   assert.deepEqual(requests[0], requests[1]);
 });
-test('lost cancellation is followed by status, a late cancellation still tracks retry_wait and cancels by ID', async (t) => {
+test('lost cancellation is followed by status, a late cancellation backs off and tracks retry_wait without repeating the cancel', async (t) => {
   const { access, step, api, store, response, current } = example(t);
   await access();
   await step();
@@ -412,14 +419,18 @@ test('lost cancellation is followed by status, a late cancellation still tracks 
   };
   api.status = async () => {
     calls.push('status');
-    return response('retry_wait', 2);
+    return calls.length === 5 ? response('cancelled', 4) : response('retry_wait', 2);
   };
   assert.equal(await step(), 'failed');
   assert.equal(await step(2000), 'retry_wait');
   assert.equal(await step(), 'too_late');
-  assert.equal(await step(), 'retry_wait');
-  assert.equal(await step(), 'cancelled');
-  assert.deepEqual(calls, ['cancel', 'status', 'cancel', 'status', 'cancel']);
+  assert.equal(await step(), 'idle');
+  for (const state of ['retry_wait', 'cancelled']) {
+    assert.equal(await step(15000), 'empty');
+    assert.equal(await step(), state);
+    assert.equal(await step(), 'idle');
+  }
+  assert.deepEqual(calls, ['cancel', 'status', 'cancel', 'status', 'status']);
   assert.equal(current().state, 'cancelled');
 });
 test('a lost acceptance can be cancelled after expiry and matched by submission and recipient with no second send', async (t) => {
@@ -726,7 +737,13 @@ test('sales invitation follows the requested plan, excludes staff aliases and st
     sales.post('/applications', { action: 'invite', plan: 'scale', locale: 'tr', email, operation: n.repeat(24) });
   assert.equal((await invite('alice+sample@one.test', 'f')).status, 303);
   assert.equal(store.db.get('SELECT 1 FROM hc_outbox'), undefined);
+  store.config.hodeConnect.operations!.mode = 'drain';
+  assert.equal((await invite('person@example.test', 'p')).status, 303);
+  assert.equal(store.db.get('SELECT 1 FROM hc_outbox'), undefined);
+  store.config.hodeConnect.operations!.mode = 'send';
   assert.equal((await invite('person@example.test', 'q')).status, 303);
+  assert.equal((await invite('person@example.test', 'r')).status, 303);
+  assert.equal(store.db.all('SELECT 1 FROM hc_outbox').length, 1);
   const job = store.db.get<Job>('SELECT * FROM hc_outbox')!;
   assert.ok(eligible(store, job));
   const body = JSON.parse(JSON.parse(store.open('hc-body/' + job.id, job.payload)).body);
@@ -812,7 +829,7 @@ for (const denied of ['events', 'status'] as const)
     route.mode = 'drain';
     const next = worker(store, 'accounts', () => api);
     if (denied === 'events') store.db.run('UPDATE hc_feed SET polled=NULL');
-    assert.equal(await next(), 'failed');
+    if (denied === 'events') assert.equal(await next(), 'failed');
     advance(3000);
     assert.equal(await next(), 'cancelled');
     assert.equal(current().state, 'cancelled');
@@ -884,4 +901,310 @@ test('prior complaints matched after restore preserve suppression without restor
   assert.equal(current().revision, 3);
   const f = feed(store, scope);
   review(store.db.raw, scope, f.generation, f.version, 'd'.repeat(64), undefined);
+});
+
+test('status throttling cannot block a valid cancellation, including after restart', async (t) => {
+  const { store, access, api, step, route, current, requests } = example(t);
+  await access();
+  await step();
+  await step();
+  route.mode = 'drain';
+  const discovery = api.discovery;
+  api.discovery = async (part) => {
+    if (part === 'status') throw new MailError(429, 'throttled', 60000);
+    return discovery(part);
+  };
+  assert.equal(await worker(store, 'accounts', () => api)(), 'cancelled');
+  assert.ok(feed(store, scope).controlRetry > store.now);
+  assert.equal(feed(store, scope).cancelRetry, 0);
+  assert.equal(current().state, 'cancelled');
+  assert.equal(requests.length, 1);
+});
+test('drain monitors write credential expiry without sending', async (t) => {
+  const { store, route, step, api, requests } = example(t);
+  route.mode = 'drain';
+  const discovery = api.discovery;
+  api.discovery = async (part) => ({
+    ...(await discovery(part)),
+    end: store.now + (part === 'write' ? 10 * minute : day),
+  });
+  await step();
+  await step();
+  const health = mailHealth(store);
+  assert.equal(health.hodeconnect_warning, 1);
+  assert.equal(health.hodeconnect_attention, 0);
+  assert.equal(health.hc_accounts_identity_seconds, 600);
+  assert.equal(requests.length, 0);
+});
+test('recovery mode is read-only, resets stale backoffs, fences late reads and holds after replay', async (t) => {
+  const { store, api, access, step, response, current, requests } = example(t);
+  await access();
+  await step();
+  await step();
+  store.db.run("UPDATE hc_feed SET lag=10,writeFault='trust',retry=99,controlRetry=99,cancelRetry=99,backlog=1");
+  recoverFeed(store, feed(store, scope), true);
+  assert.equal(feed(store, scope).cancelRetry, 0);
+  assert.equal(feed(store, scope).writeFault, null);
+  store.onHold = () => true;
+  const parts: string[] = [];
+  const discovery = api.discovery;
+  api.discovery = async (part) => {
+    parts.push(part!);
+    return discovery(part);
+  };
+  let ready = false;
+  const read = worker(
+    store,
+    'accounts',
+    () => api,
+    () => ready
+  );
+  assert.equal(await read(), 'idle');
+  ready = true;
+  api.status = async () => {
+    ready = false;
+    return response('delivered', 2);
+  };
+  assert.equal(await read(), 'stale');
+  assert.equal(current().revision, 0);
+  ready = true;
+  api.status = async () => response('delivered', 2);
+  for (const expected of ['reconcile', 'reconcile', 'empty', 'idle']) assert.equal(await read(), expected);
+  assert.equal(current().state, 'delivered');
+  assert.equal(feed(store, scope).phase, 'held');
+  assert.deepEqual(parts, ['status', 'events']);
+  assert.equal(requests.length, 1);
+});
+test('cursor reconciliation scrubs a cancellation barrier and fences a stale epoch', async (t) => {
+  const { store, api, access, step, current } = example(t);
+  api.submit = async () => {
+    throw new MailError();
+  };
+  await access();
+  await step();
+  await step();
+  recoverFeed(store, feed(store, scope));
+  api.lookup = async () => {
+    store.db.run('UPDATE hc_outbox SET epoch=epoch+1');
+    return { cancelled: true };
+  };
+  assert.equal(await step(), 'stale');
+  assert.ok(current().payload);
+  const epoch = current().epoch;
+  api.lookup = async () => ({ cancelled: true });
+  assert.equal(await step(), 'reconcile');
+  const job = current();
+  assert.deepEqual(
+    [job.epoch, job.lease, job.cancel, job.uncertain, job.state, job.reason],
+    [epoch + 1, 0, 1, 0, 'stopped', 'barrier']
+  );
+  assert.deepEqual([job.payload, job.authority, job.intentKey, job.result], [null, null, null, null]);
+});
+test('status contradiction quarantines only the job and retains evidence and redacted diagnostics', async (t) => {
+  const { store, api, access, step, current, response, advance, events } = example(t);
+  await access();
+  await step();
+  await step();
+  api.status = async () => ({ ...response('queued', 2), reference: 'wrong' });
+  assert.equal(await step(), 'review');
+  assert.equal(current().reason, 'reconcile_conflict');
+  assert.equal(feed(store, scope).controlFault, null);
+  advance(35 * day);
+  consume(store, feed(store, scope), events());
+  cleanMail(store);
+  assert.match(mailIncidents(store)[0]!, /^accounts · [a-f0-9]{12} · reconcile_conflict$/u);
+});
+test('recipient stop escalates a bounce across profiles, counters survive local cleanup', async (t) => {
+  const { store, access, step, current, response, events, advance } = example(t);
+  await access();
+  await step();
+  await step();
+  const recipient = current().recipient;
+  const other = config('operations').scope;
+  consume(store, feed(store, scope), events(response('delivered', 2), response('bounced', 3)));
+  assert.equal(blocked(store, other, recipient), false);
+  consume(store, feed(store, scope), { ...events(response('complained', 4)), nextCursor: 'c'.repeat(16) });
+  assert.equal(blocked(store, other, recipient), true);
+  advance(34 * day);
+  consume(store, feed(store, scope), events());
+  cleanMail(store);
+  assert.equal(current(), undefined);
+  assert.equal(mailHealth(store).hc_accounts_delivered_total, 1);
+  assert.equal(mailHealth(store).hc_accounts_accepted_total, 1);
+  assert.equal(blocked(store, other, recipient), true);
+});
+test('non-test recipients receive an explicit refusal with no proof or payload', async (t) => {
+  const { request, store } = example(t);
+  const res = await request('management', '/access', { email: 'name@company.local' });
+  assert.equal(res.status, 422);
+  assert.match(await res.text(), /test address|test adres/u);
+  assert.equal(mailHealth(store).hc_accounts_synthetic_drops_total, 1);
+  assert.equal(store.db.get('SELECT 1 FROM challenges'), undefined);
+  assert.equal(store.db.get('SELECT 1 FROM hc_outbox'), undefined);
+});
+test('panel reminders still run when email is absent or draining', async (t) => {
+  const env = release(t, true);
+  const { store, advance } = env;
+  const app = await fixture(env);
+  await app.apply();
+  const { second, verify } = await reviewers(env, app);
+  assert.equal((await second.post('/applications', await verify())).status, 303);
+  const { deadline } = store.db.get<{ deadline: number }>('SELECT deadline FROM admission_period')!;
+  for (const days of [7, 3]) {
+    advance(deadline - days * day - store.now);
+    assert.equal(reminderWork(store), 'recorded');
+    store.config.hodeConnect = { billing: { ...config('billing'), mode: 'drain' } };
+  }
+  assert.equal(store.db.get('SELECT 1 FROM hc_outbox'), undefined);
+});
+test('secret mismatch stops store reopening before any new recipients are processed', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'uf-key-'));
+  const file = join(dir, 'store.sqlite');
+  const { store } = release(t, false, file);
+  assert.throws(() => new Store(file, { ...store.config, secret: 'x'.repeat(43) }));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+});
+test('an aged 404 requires signed individual disposition before restart, with independent suppression merge', async (t) => {
+  const { store, access, step, current, api, events, response, advance } = example(t);
+  await access();
+  await step();
+  await step();
+  consume(store, feed(store, scope), events(response('delivered', 3)));
+  advance(34 * day);
+  recoverFeed(store, feed(store, scope), true);
+  api.status = async () => {
+    throw new MailError(404, 'missing');
+  };
+  events();
+  await step();
+  await step();
+  await step();
+  const f = feed(store, scope);
+  const job = current();
+  assert.equal(job.reason, 'reconcile_retention');
+  assert.equal(f.phase, 'held');
+  assert.throws(() => review(store.db.raw, scope, f.generation, f.version, 'b'.repeat(64), undefined));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'uf-review-')));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const input = join(dir, 'platform.sqlite');
+  const output = join(dir, 'reviewed.sqlite');
+  const key = dir + '.pem';
+  t.after(() => rmSync(key, { force: true }));
+  store.db.raw.prepare('VACUUM INTO ?').run(input);
+  chmodSync(input, 0o600);
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  writeFileSync(key, publicKey.export({ type: 'spki', format: 'pem' }), { mode: 0o600 });
+  const hash = () => createHash('sha256').update(readFileSync(input)).digest('hex');
+  const decision = {
+    scope,
+    action: 'resolve',
+    job: job.id,
+    epoch: job.epoch,
+    generation: f.generation,
+    version: f.version,
+    databaseSha256: hash(),
+    evidenceSha256: 'd'.repeat(64),
+    outcome: 'retention_elapsed',
+    inventoryComplete: true,
+    stops: [{ recipient: 'e'.repeat(64), reason: 'complained' }],
+  };
+  const bytes = Buffer.from(JSON.stringify(decision));
+  writeFileSync(join(dir, 'decision.json'), bytes, { mode: 0o600 });
+  const sig = join(dir, 'decision.sig');
+  writeFileSync(sig, Buffer.alloc(64), { mode: 0o600 });
+  const run = (...flags: string[]) =>
+    spawnSync(process.execPath, [
+      '--disable-warning=ExperimentalWarning',
+      'scripts/reconcile-hodeconnect.mjs',
+      dir,
+      key,
+      ...flags,
+    ]).status;
+  assert.equal(run('--commit'), 1);
+  writeFileSync(sig, sign(null, bytes, privateKey));
+  assert.equal(run(), 0);
+  assert.equal(existsSync(output), false);
+  assert.equal(run('--commit'), 0);
+  assert.equal(run('--commit'), 1);
+  assert.equal(hash(), decision.databaseSha256);
+  const copy = new DatabaseSync(output);
+  t.after(() => copy.close());
+  assert.ok(
+    copy.prepare("SELECT 1 FROM hc_outbox WHERE state='stopped' AND reason='review_closed' AND revision=0").get()
+  );
+  assert.ok(copy.prepare("SELECT 1 FROM hc_stop WHERE reason='complained'").get());
+  assert.ok(copy.prepare("SELECT 1 FROM hc_feed WHERE phase='held' AND polled IS NULL").get());
+  copy.exec('UPDATE hc_feed SET polled=1');
+  review(copy, scope, f.generation, f.version + 1, 'f'.repeat(64), undefined);
+  assert.ok(copy.prepare("SELECT 1 FROM hc_feed WHERE phase='live' AND polled IS NULL").get());
+});
+
+test('an interrupted decision rolls back both the business record and the mail intent', (t) => {
+  const { store } = example(t);
+  const email = 'name@example.test';
+  assert.throws(
+    () =>
+      store.db.transaction(() => {
+        store.db.run(
+          "INSERT INTO challenges(digest,email,portal,connected,digits) VALUES('attempt',?,'management',1,6)",
+          [email]
+        );
+        signIn(store, 'attempt', 'management', email, '123456', 'en', store.now + minute, 'sign-in-code');
+        assert.ok(store.db.get('SELECT 1 FROM hc_outbox'));
+        throw new Error('interrupt');
+      }),
+    /interrupt/u
+  );
+  assert.equal(store.db.get('SELECT 1 FROM hc_outbox'), undefined);
+  assert.equal(store.db.get('SELECT 1 FROM challenges'), undefined);
+});
+test('a repeated action across scopes cannot silently reissue its first intent', async (t) => {
+  const { store, access, route, current } = example(t);
+  await access();
+  const job = current();
+  const auth = JSON.parse(store.open('hc-auth/' + job.id, job.authority!));
+  route.scope = 'hodetech/uptimefinch/replacement/staging';
+  store.db.transaction(() =>
+    signIn(store, auth.digest, 'admin', 'bo@two.test', '123456', 'en', store.now + minute, 'sign-in-code')
+  );
+  assert.equal(feed(store, route.scope).phase, 'held');
+  assert.equal(store.db.all('SELECT 1 FROM hc_outbox').length, 1);
+});
+test('sender unavailable delays validation and exhausted lookup budget never starts another submission', async (t) => {
+  const { access, step, store, api, current, requests } = example(t);
+  await access();
+  await step();
+  const validate = api.validate;
+  api.validate = async () => {
+    throw new MailError(422, 'sender_unavailable');
+  };
+  assert.equal(await step(), 'unconfirmed');
+  assert.equal(current().attempts, 0);
+  api.validate = validate;
+  api.submit = async () => {
+    throw new MailError();
+  };
+  assert.equal(await step(2000), 'unconfirmed');
+  store.db.run('UPDATE hc_outbox SET checks=12');
+  assert.equal(await step(3000), 'review');
+  assert.equal(current().reason, 'unresolved');
+  assert.equal(current().attempts, 1);
+  assert.equal(requests.length, 0);
+});
+test('a policy mismatch may resume after terminal evidence but not while cancellation is pending', async (t) => {
+  const { store, step, api, receipt, access } = example(t);
+  api.submit = async () => {
+    const r = receipt();
+    r.selection.policyRevision = 2;
+    return r;
+  };
+  await access();
+  await step();
+  await step();
+  const f = feed(store, scope);
+  const resume = () => review(store.db.raw, scope, f.generation, f.version, 'd'.repeat(64), undefined);
+  assert.throws(resume);
+  assert.equal(await step(), 'cancelled');
+  resume();
+  assert.equal(feed(store, scope).phase, 'live');
 });

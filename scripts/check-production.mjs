@@ -180,7 +180,7 @@ try {
         portal,
         site,
         '/contact',
-        'email=private%40example.test&subject=plans&plan=team&website=&message=hello+from+verification'
+        'email=private%40example.test&subject=plans&plan=&website=&message=hello+from+verification'
       )
     ).status,
     201
@@ -265,8 +265,24 @@ try {
   assert.doesNotMatch(logs, /example\.test|private@|message=|[?](?:email|domain)=|Set-Cookie|UF-S-/i);
   const offered = applicationPlans();
   const apply = (plan, who) => get(portal, management, '/access', 'email=' + who + '%40example.test&plan=' + plan);
+  const chooser = await get(portal, management, '/signup?lang=en');
+  assert.equal(chooser.status, 200);
   for (const plan of ['launch', 'team', 'scale']) {
-    if (!offered.includes(plan)) assert.equal((await apply(plan,'paused')).status,409);
+    const available = offered.includes(plan);
+    assert.equal(chooser.text.includes('/signup?plan=' + plan), available);
+    assert.equal((await get(portal, management, '/signup?plan=' + plan)).status, available ? 200 : 409);
+    if (!available) assert.equal((await apply(plan, 'paused')).status, 409);
+  }
+  if (!offered.length) {
+    assert.match(chooser.text, /Applications are paused/);
+    assert.match(chooser.text, /href="\/signin/);
+    const inquiry = await get(portal, site, '/contact', 'email=paused%40example.test&subject=pilot&plan=&website=&message=synthetic+pilot');
+    assert.equal(inquiry.status, 409);
+    assert.match(inquiry.text, /New applications are paused/);
+    const state = new DatabaseSync(dir + '/state/platform.sqlite', { readOnly: true });
+    assert.equal(state.prepare("SELECT 1 FROM contacts WHERE topic='pilot'").get(), undefined);
+    assert.equal(state.prepare("SELECT 1 FROM challenges WHERE email='paused@example.test'").get(), undefined);
+    state.close();
   }
   if (offered.length) assert.equal((await apply(offered[0],'applicant')).status, 200);
   const fixture = new DatabaseSync(dir + '/writer/qualification.sqlite', { readOnly: true });
@@ -280,6 +296,26 @@ try {
   assert.ok(!existsSync(dir + '/state/sending'));
   await stop(children.at(-1));
   assert.ok(!existsSync(dir + '/writer/qualification.sqlite'));
+  // Boot the packaged v2 path with no grants on the isolated network. The writer must
+  // retain its protected intent, refuse trust and never fall back to the legacy sender.
+  const route = (profile) => ({
+    mode: 'send', origin: 'https://127.0.0.1:3100',
+    scope: 'hodetech/uptimefinch/' + profile + '/development',
+    address: profile + '@example.org', policyRevision: 1, perMinute: 60, perHour: 5,
+  });
+  const connected = { ...JSON.parse(pilot), operations: true, hodeConnect: { accounts: route('accounts'), operations: route('operations') } };
+  delete connected.mailKey;
+  writeFileSync(settingsPath, JSON.stringify(connected));
+  await start('writer', true);
+  if (offered.length) assert.equal((await apply(offered[0], 'connected')).status, 200);
+  const mail = new DatabaseSync(dir + '/state/platform.sqlite', { readOnly: true });
+  const refused = mail.prepare("SELECT 1 FROM hc_feed WHERE scope=? AND fault='trust_missing'");
+  for (let n = 0; n < 100 && !refused.get(connected.hodeConnect.accounts.scope); n++) await wait(30);
+  assert.ok(refused.get(connected.hodeConnect.accounts.scope));
+  if (offered.length) assert.ok(mail.prepare("SELECT 1 FROM hc_outbox WHERE api=2 AND purpose='accounts' AND attempts=0 AND payload IS NOT NULL").get());
+  mail.close();
+  assert.ok(!existsSync(dir + '/state/sending'));
+  await stop(children.at(-1));
   for (const [folder, name] of [
     ['ledger', 'continuity'],
     ['state', 'restricted'],
@@ -303,9 +339,18 @@ try {
   assert.equal(commercial.prepare("SELECT name FROM schema_migrations WHERE version=21").get().name, 'hodeconnect-outbox');
   assert.equal(commercial.prepare("SELECT name FROM schema_migrations WHERE version=22").get().name, 'hodeconnect-rest-v2');
   assert.equal(commercial.prepare("SELECT name FROM schema_migrations WHERE version=23").get().name, 'mail-delivery-controls');
+  assert.equal(commercial.prepare("SELECT name FROM schema_migrations WHERE version=24").get().name, 'mail-reconciliation');
   commercial.close();
   const result = validate();
   assert.equal(result.status, 0, result.stderr);
+  if (offered.length) {
+    const db = new DatabaseSync(dir + '/private/platform.sqlite');
+    const row = db.prepare('SELECT id,payload FROM hc_outbox LIMIT 1').get();
+    db.prepare("UPDATE hc_outbox SET payload='invalid' WHERE id=?").run(row.id);
+    assert.notEqual(validate().status, 0);
+    db.prepare('UPDATE hc_outbox SET payload=? WHERE id=?').run(row.payload, row.id);
+    db.close();
+  }
   // Exercise a populated campaign on the isolated copy. A malformed proof must stop the packaged validator.
   const campaigns = new DatabaseSync(dir + '/private/platform.sqlite');
   campaigns.prepare("INSERT INTO promotions VALUES('op','op','digest','Pilot','days',1,'team',NULL,?,?,1,1,1,NULL,NULL)").run(now,until);

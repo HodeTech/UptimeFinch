@@ -1,3 +1,4 @@
+import { edition } from '../src/release/hodeconnect/content.ts';
 import { operationsMail } from './support/hodeconnect.ts';
 import { eligible as mailEligible } from '../src/release/hodeconnect/intent.ts';
 import assert from 'node:assert/strict';
@@ -165,7 +166,7 @@ test('HodeConnect sends one invitation only after both approvals and stops on ac
   const approval = change(id, 'approve');
   await accepted('two', approval);
   await accepted('two', approval);
-  assert.deepEqual(mail().map((j) => j.edition), ['team-invite/1']);
+  assert.deepEqual(mail().map((j) => j.edition), [edition('team-invite')]);
   assert.ok(mailEligible(store, mail()[0]!));
   await accepted('deputy', change(id, 'accept'));
   assert.equal(mailEligible(store, mail()[0]!), false);

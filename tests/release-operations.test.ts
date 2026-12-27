@@ -6,6 +6,14 @@ import { Telemetry } from '../src/release/telemetry.ts';
 import { gauges } from '../src/release/diagnostics.ts';
 import { deliver } from '../src/release/mail.ts';
 import { release } from './support/release.ts';
+
+test('nested provider operation names normalize every separator', (t) => {
+  const telemetry = new Telemetry('test', () => {});
+  t.after(() => telemetry.close());
+  telemetry.mail('accounts', 'status.event.lookup', 200, 5);
+  assert.match(telemetry.metrics(), /operation="hc_accounts_status_event_lookup"/u);
+});
+
 test('bounded operation labels, redacted diagnostics and correlated provider outcomes', async (t) => {
   const { store, signIn } = release(t),
     records: string[] = [];

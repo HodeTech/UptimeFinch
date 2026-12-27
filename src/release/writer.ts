@@ -223,7 +223,8 @@ function schedule(name: string, delay: number, fn: () => string | Promise<string
       name === 'customer_retention' ||
       name === 'revocations' ||
       (!maintenance && !held() && (!store.continuity?.paused || name === 'exit_retry')) ||
-      (!maintenance && (name === 'publish' || name === 'dns') && recovering())
+      (!maintenance && (name === 'publish' || name === 'dns') && recovering()) ||
+      (!maintenance && name.startsWith('hc_') && !store.continuity?.paused && recovering(true))
     ) {
       const pending = metrics.task(name, fn);
       active.add(pending);
@@ -277,7 +278,7 @@ if (continuity)
     if (store.onHold()) store.expireCustomerData();
     return 'idle';
   });
-if (offline || settings.hodeConnect?.billing) schedule('terms', 1000, () => reminderWork(store));
+if (store.config.operations && !maintenance) schedule('terms', 1000, () => reminderWork(store));
 if (offline)
   schedule('offline', 60000, () => {
     offline.purge();
@@ -288,12 +289,12 @@ if (!import.meta.sharedCX33 && settings.hodeConnect) {
     const route = settings.hodeConnect[profile];
     if (!route) continue;
     const task = mailWorker(store, profile, () => connect(profile, route, loadIdentities(profile),
-      (operation,status,ms,id) => metrics.mail(profile,operation,status,ms,id)));
+      (operation,status,ms,id) => metrics.mail(profile,operation,status,ms,id)), () => !maintenance && recovering(true));
     schedule('hc_'+profile, 400, task);
   }
 }
-if (!send && settings.hodeConnect)
-  check(!db.get("SELECT 1 FROM letters WHERE state='queued' AND expires>?", [store.now]), 503);
+if (!send && settings.hodeConnect && db.get("SELECT 1 FROM letters WHERE state='queued' AND expires>?", [store.now]))
+  throw new Error('Unexpired legacy mail queue. Retain the hold and reconcile before removing the previous sender.');
 if (send) schedule('mail', 550, () => deliver(store, send, ++turn % 4 !== 0));
 schedule('publish', 500, () => (publishOne(store, shared) ? 'written' : 'idle'));
 schedule('dns', 5000, () => refreshOne(store, recovering));

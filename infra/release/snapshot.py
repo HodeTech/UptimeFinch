@@ -38,7 +38,7 @@ def verify_schema(dest):
     expected = [(1, "finch-release"), (2, "managed-platforms"), (3, "correlated-delivery"),
                 (4, "publication-identity"), (5, "subscriber-consent"), (6, "subscriber-continuity"),
                 (7, "scoped-monitoring"), (8, "public-history"), (9, "monitoring-continuity"), (10, "page-appearance"), (11, "reviewed-publications"),
-                (12, "publication-recovery"), (13, "customer-operations"), (14, "customer-lifecycle"), (15, "commercial-agreements"), (16, "commercial-statements"), (17, "commercial-followup"), (18, "commercial-integrity"), (19, "monitoring-requests"), (20, "application-checkout"), (21, "hodeconnect-outbox"), (22, "hodeconnect-rest-v2"), (23, "mail-delivery-controls")]
+                (12, "publication-recovery"), (13, "customer-operations"), (14, "customer-lifecycle"), (15, "commercial-agreements"), (16, "commercial-statements"), (17, "commercial-followup"), (18, "commercial-integrity"), (19, "monitoring-requests"), (20, "application-checkout"), (21, "hodeconnect-outbox"), (22, "hodeconnect-rest-v2"), (23, "mail-delivery-controls"), (24, "mail-reconciliation")]
     if mapping and len(migrations) >= 12:
         raise ValueError("Mapping is for legacy versions 3 through 11 only")
     if len(migrations) < (3 if mapping else 12) or migrations != expected[:len(migrations)]:
@@ -71,6 +71,19 @@ def verify_schema(dest):
             raise ValueError("Missing locale recovery state")
     if len(migrations) >= 21:
         required.update({"hc_feed", "hc_outbox", "hc_event", "hc_stop"})
+    for revision, table, columns in (
+        (21, "challenges", "digits"),
+        (22, "hc_outbox", "api keyHash intentKey edition locale policyRevision submission selection recipientRole recipientIndex initial updated cancelCheck checks result related"),
+        (22, "hc_feed", "backlog writeRetry writeFault writeFailures quotaRevision quotaMode"),
+        (23, "challenges", "connected"),
+        (23, "hc_feed", "controlRetry controlFault controlFailures"),
+        (24, "hc_feed", "cancelRetry cancelFailures cancelFault retentionDays syntheticDrops acceptedTotal deliveredTotal"),
+        (24, "hc_outbox", "everDelivered"),
+    ):
+        if len(migrations) >= revision and not set(columns.split()).issubset(
+            row[1] for row in dest.execute(f"PRAGMA table_info({table})")
+        ):
+            raise ValueError("Missing mail recovery state")
     if len(migrations) >= 20:
         required.update({"admission_legacy", "admission_order", "admission_settlement", "admission_period", "admission_discount"})
     if len(migrations) >= 19:

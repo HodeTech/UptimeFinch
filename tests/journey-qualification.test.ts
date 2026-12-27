@@ -63,6 +63,10 @@ test('A5 all open commercial rows have distinct evidence, independent sponsors p
   assert.equal(empty.checklist.length, 19);
   assert.deepEqual(empty.checklist.flatMap((r) => r.gates).sort(), records.map((r) => r.gate).sort());
   const sandbox = review(records.filter((r) => r.gate !== 'settlement'));
+  assert.equal(sandbox.roadmap[8]?.outstanding, 1);
+  assert.equal(sandbox.roadmap[8]?.total, 16);
+  assert.equal(sandbox.roadmap[8]?.next?.gate, 'settlement');
+  assert.equal(sandbox.roadmap[9]?.blockedBy, 'F06-09');
   const state = (id: string) => sandbox.checklist.find((row) => row.id === id)!;
   assert.ok(
     sandbox.reports[3]?.exceptions.some((e) => e.blockedByGate === 'settlement' && e.reason === 'prerequisite')
@@ -166,6 +170,7 @@ test('roadmap view accounts for all receipts in execution order and never expose
     const report = run(rows.filter((r) => r !== row));
     const step = report.find((r) => r.state === 'held')!;
     assert.ok(step);
+    assert.equal(report.reduce((n, r) => n + r.outstanding, 0), 1, row.gate);
     assert.equal(step.next?.gate, row.gate);
     assert.ok(!JSON.stringify(report).includes('restricted-'));
     const index = report.indexOf(step);
@@ -173,6 +178,8 @@ test('roadmap view accounts for all receipts in execution order and never expose
     for (const task of subsequent) {
       const parallel = ['F06-03', 'F06-04'].includes(task.id);
       assert.equal(task.blockedBy, parallel ? undefined : step.id);
+      assert.equal(task.state, parallel ? 'awaiting independent verification' : 'held');
+      assert.equal(task.next, undefined);
     }
   }
 });
@@ -190,6 +197,8 @@ test('an offer paused in the build holds rollout even with otherwise complete ev
   }));
   for (const plan of ['launch', 'team', 'scale'] as const) {
     const assessment = assess(rev, 150, JSON.stringify(rows), [plan]);
+    assert.equal(assessment.roadmap.at(-1)?.outstanding, 1);
+    assert.equal(assessment.roadmap.at(-1)?.total, 7);
     assert.equal(assessment.roadmap.at(-1)?.next?.reason, 'offer paused');
     assert.equal(assessment.checklist.find((r) => r.id === 'P7-ROLLOUT')?.state, 'held');
     assert.equal(assessment.offers.find((o) => o.plan === plan)?.evidence, 'held');

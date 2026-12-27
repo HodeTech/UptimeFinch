@@ -1,3 +1,5 @@
+import { knownEdition } from './hodeconnect/content.ts';
+import type { Profile } from './hodeconnect/catalog.ts';
 import { ledgerSchema } from './operations/continuity.ts';
 import { privateSchema, withdrawalStamp } from './restricted/storage.ts';
 import { validateDecisions } from './operations/deadlines.ts';
@@ -340,12 +342,20 @@ try {
       !db
         .prepare(
           `SELECT 1 FROM hc_outbox WHERE (api=1 AND (state NOT IN('stopped','review') OR payload IS NOT NULL OR authority IS NOT NULL)) OR
-      (api=2 AND (keyHash IS NULL OR policyRevision IS NULL OR edition IS NULL OR locale IS NULL OR locale NOT IN('en-US','tr-TR')
+      (api=2 AND (state NOT IN ('pending','review','stopped','scheduled','queued','retry_wait','dispatching','unknown','submitted','delayed','delivered','bounced','complained','suppressed','failed','expired','cancelled')
+      OR attempts<0 OR checks<0 OR epoch<0 OR revision<0 OR cancel NOT IN (0,1) OR uncertain NOT IN (0,1)
+      OR (attempts=0)<>(firstTry IS NULL) OR (message IS NOT NULL AND (attempts=0 OR intentKey IS NOT NULL OR uncertain=1))
+      OR (uncertain=1 AND intentKey IS NULL) OR length(keyHash)<>64 OR keyHash GLOB '*[^0-9a-f]*' OR keyHash IS NULL OR policyRevision IS NULL OR edition IS NULL OR locale IS NULL OR locale NOT IN('en-US','tr-TR')
       OR (state='pending' AND intentKey IS NULL) OR (submission IS NULL)<>(message IS NULL) OR (message IS NOT NULL AND (recipientRole IS NOT 'to'
       OR recipientIndex IS NOT 0 OR initial IS NULL OR admitted IS NULL OR selection IS NULL))))`
         )
         .get()
     );
+    for (const row of db.prepare('SELECT DISTINCT purpose,edition FROM hc_outbox WHERE api=2').iterate())
+      check(knownEdition(row.edition, row.purpose as Profile));
+    if (revision >= 23)
+      check(!db.prepare(`SELECT 1 FROM challenges WHERE digits=6 AND (connected<>1 OR register=1 OR ticket='recovery')
+       OR connected=1 AND digits=8 AND register IS NOT 1 AND ticket IS NOT 'recovery'`).get());
     for (const row of db
       .prepare('SELECT id,keyHash,intentKey FROM hc_outbox WHERE intentKey IS NOT NULL')
       .iterate())

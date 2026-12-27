@@ -139,6 +139,10 @@ function applicationIssue(c: Context, key: string, fileKey: string) {
       `${Number(label[2]) + 1}. hizmet · ${label[1]!.toUpperCase()} için benzersiz, en fazla 240 karakterlik bir ad girin.`
     );
   const messages: Record<string, string> = {
+    plan: tr(
+      'Choose an available plan. New applications for a paused plan cannot be saved.',
+      'Başvuruya açık bir paket seçin. Duraklatılan paketler için yeni başvurular kaydedilemez.'
+    ),
     company: tr(
       'Enter your organization’s name, up to 64 characters.',
       'Kuruluş adınızı en fazla 64 karakterle yazın.'
@@ -211,6 +215,7 @@ async function applicant(c: Context, store: Store) {
   }
   const a = application(store, id, user.id);
   let basis: Candidate | undefined;
+  let imported: Candidate | undefined;
   let retainedRows: number[] | undefined;
   try {
     if (['coupon', 'removeCoupon', 'submit'].includes(action))
@@ -272,6 +277,7 @@ async function applicant(c: Context, store: Store) {
         delete d.requests;
         delete d.audience;
         if (d.primary !== 'en' && d.primary !== 'tr') d.primary = lang(c);
+        imported = d;
       } else {
         if (f.has('manifest')) throw new AppError(422, 'invalid', 'Choose import to preview the selected file');
         d = guided(basis ? { ...a, candidate: field(f, 'basis') } : a, f);
@@ -315,11 +321,15 @@ async function applicant(c: Context, store: Store) {
       );
     }
     let reviewed = basis;
+    let unverified: { candidate: unknown; fields: URLSearchParams } | undefined;
     if (['save', 'revise', 'translateReview'].includes(action) && a.state === 'draft' && String(a.version) === f.get('version')) {
+      let candidate: Candidate | undefined;
       try {
-        reviewed = normalize(a.id, readCandidate(field(f, 'candidate')));
+        candidate = readCandidate(field(f, 'candidate'));
+        reviewed = normalize(a.id, candidate);
       } catch (failure) {
         if (!(failure instanceof AppError)) throw failure;
+        unverified = { candidate, fields: f };
       }
     }
     const key =
@@ -328,7 +338,18 @@ async function applicant(c: Context, store: Store) {
         : typeof error.detail?.key === 'string'
           ? error.detail.key
           : 'manifest';
-    const fromFile = action === 'import' && f.has('manifest');
+    const fromFile = action === 'import' && f.has('manifest') &&
+      (!imported || /^(?:manifest|scope|page\.|components\[)/u.test(key));
+    let importedFields: URLSearchParams | undefined;
+    if (imported && !fromFile) {
+      // Restore only a validated basis. A blank selection stays blank in the form.
+      try {
+        reviewed = normalize(a.id, { ...imported, plan: imported.plan || a.plan });
+        importedFields = new URLSearchParams({ plan: imported.plan });
+      } catch (failure) {
+        if (!(failure instanceof AppError)) throw failure;
+      }
+    }
     const mapped = fromFile
       ? 'manifest'
       : key
@@ -361,10 +382,11 @@ async function applicant(c: Context, store: Store) {
         store,
         user,
         id,
-        retain ? f : undefined,
+        importedFields ?? (retain ? f : undefined),
         `<p id="application-error" role="alert" tabindex="-1" autofocus><span id="connection-error">${repair}</span></p>`,
         mapped,
-        reviewed
+        reviewed,
+        unverified
       ),
       error.status as 422
     );
@@ -396,9 +418,11 @@ async function staff(c: Context, store: Store, pending: Map<string, Promise<bool
   if (action === 'invite') {
     exact(f, ['email', 'plan', 'locale']);
     check(user.roles.includes('sales'), 403);
-    const receipt = command(store, user, f).commit(() =>
-      inviteOwner(store, user, field(f, 'email'), plan(field(f, 'plan')), field(f, 'locale'))
-    );
+    const selected = plan(field(f, 'plan'));
+    const request = command(store, user, f);
+    if (!accepting(store, selected) && !request.receipt())
+      return c.html(queue(c, store, user, true), 409);
+    const receipt = request.commit(() => inviteOwner(store, user, field(f, 'email'), selected, field(f, 'locale')));
     return c.redirect(url(c, path + '?sent=' + receipt), 303);
   }
   const id = field(f, 'id'),

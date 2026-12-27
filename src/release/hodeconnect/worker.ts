@@ -1,3 +1,4 @@
+import { AppError } from '../../lib/errors.ts';
 import { check, day, minute, type Store } from '../core.ts';
 import { type Profile, type Route } from './catalog.ts';
 import { MailError, type Client, type Limits, type Receipt } from './client.ts';
@@ -28,18 +29,24 @@ function suspended(error: MailError) {
 }
 type Part = 'write' | 'events' | 'status' | 'cancel';
 function failure(store: Store, prior: Feed, error: MailError, part: Part) {
-  const write = part === 'write',
-    control = part === 'cancel' || part === 'status';
-  const due =
-    store.now + wait(write ? prior.writeFailures : control ? prior.controlFailures : prior.failures, error);
-  const fields = write
-    ? 'writeRetry=max(writeRetry,?),writeFailures=writeFailures+1,writeFault=?'
-    : control
-      ? 'controlRetry=max(controlRetry,?),controlFailures=controlFailures+1,controlFault=?'
-      : 'retry=max(retry,?),failures=failures+1,fault=?';
+  const [count, fields] = (
+    {
+      write: [prior.writeFailures, 'writeRetry=max(writeRetry,?),writeFailures=writeFailures+1,writeFault=?'],
+      status: [
+        prior.controlFailures,
+        'controlRetry=max(controlRetry,?),controlFailures=controlFailures+1,controlFault=?',
+      ],
+      cancel: [
+        prior.cancelFailures,
+        'cancelRetry=max(cancelRetry,?),cancelFailures=cancelFailures+1,cancelFault=?',
+      ],
+      events: [prior.failures, 'retry=max(retry,?),failures=failures+1,fault=?'],
+    } as const satisfies Record<Part, readonly [number, string]>
+  )[part];
+  const due = store.now + wait(count, error);
   store.db.run('UPDATE hc_feed SET ' + fields + ' WHERE scope=? AND generation=?', [
     due,
-    error.code,
+    error.detail ? 'trust_' + error.detail : error.code,
     prior.scope,
     prior.generation,
   ]);
@@ -125,11 +132,6 @@ function accepted(store: Store, job: Job, r: Receipt) {
     const row = current(store, job);
     if (!row) return 'stale';
     admit(store, row, r);
-    if (job.result) {
-      const prior = JSON.parse(job.result);
-      check(prior.id === r.id && prior.results[0].id === r.recipients[0].messageId, 409);
-      updateStatus(store, { ...row, message: r.recipients[0].messageId }, prior.results[0]);
-    }
     return 'admitted';
   });
 }
@@ -146,6 +148,8 @@ async function reconcile(store: Store, client: Client, item: Job, limits: Limits
     if (!current(store, job)) return 'stale';
     if ('cancelled' in answer) return stop(store, job, 'barrier');
     if ('results' in answer) {
+      const m = answer.results[0];
+      check(m.reference === job.id && Date.parse(m.expiresAt) === job.expires, 409);
       store.db.run('UPDATE hc_outbox SET result=?,lease=0,due=? WHERE id=?', [
         JSON.stringify(answer),
         store.now,
@@ -156,6 +160,10 @@ async function reconcile(store: Store, client: Client, item: Job, limits: Limits
     return accepted(store, job, answer);
   } catch (e) {
     if (!current(store, job)) return 'stale';
+    if (e instanceof AppError && e.status === 409) {
+      quarantine(store, job, 'conflict');
+      return 'review';
+    }
     const error = errorOf(e);
     if (
       (!prevent && error.status === 404 && error.code === 'missing') ||
@@ -235,6 +243,10 @@ async function submit(
   } catch (e) {
     const error = errorOf(e);
     if (!current(store, job)) return 'stale';
+    if (e instanceof AppError && e.status === 409) {
+      quarantine(store, job, 'conflict');
+      return 'review';
+    }
     const rejected = error.code !== 'unconfirmed' && error.status >= 400 && error.status < 500;
     const retryable = error.status === 429 || suspended(error) || error.code === 'sender_unavailable';
     const ambiguous = !!item.uncertain || !rejected;
@@ -255,7 +267,7 @@ async function follow(store: Store, client: Client, item: Job, route: Route, pre
   const job = store.db.get<Job>(
     `UPDATE hc_outbox SET epoch=epoch+1,lease=?,cancel=?,cancelCheck=?
  WHERE id=? AND epoch=? RETURNING *`,
-    [store.now + lease, Number(cancel), Number(prevent || !!item.cancelCheck), item.id, item.epoch]
+    [store.now + lease, Number(cancel), prevent ? 1 : item.cancelCheck, item.id, item.epoch]
   )!;
   try {
     const result = prevent ? await client.cancel(job.message!) : await client.status(job.message!);
@@ -264,12 +276,17 @@ async function follow(store: Store, client: Client, item: Job, route: Route, pre
       if (!row) return 'stale';
       updateStatus(store, row, result);
       store.db.run(
-        `UPDATE hc_outbox SET lease=0,checked=?,cancelCheck=0,
+        `UPDATE hc_outbox SET lease=0,checked=?,cancelCheck=CASE WHEN cancelCheck=2 THEN 2 ELSE 0 END,
      due=CASE WHEN cancel AND (NOT ? OR ?) THEN ? ELSE ? END WHERE id=?`,
         [
           store.now,
           Number(cancel),
-          Number(cancel && !prevent && ['queued', 'scheduled', 'retry_wait'].includes(result.state)),
+          Number(
+            cancel &&
+              !prevent &&
+              job.cancelCheck !== 2 &&
+              ['queued', 'scheduled', 'retry_wait'].includes(result.state)
+          ),
           store.now,
           store.now + (result.state === 'unknown' ? 5 * minute : 15000),
           job.id,
@@ -279,18 +296,31 @@ async function follow(store: Store, client: Client, item: Job, route: Route, pre
     });
   } catch (e) {
     if (!current(store, job)) return 'stale';
+    if (e instanceof AppError && e.status === 409) {
+      quarantine(store, job, 'conflict');
+      return 'review';
+    }
     if (e instanceof MailError && e.status === 404 && e.code === 'missing') {
       quarantine(store, job, 'missing');
       return 'review';
     }
+    if (prevent && e instanceof MailError && e.status === 409 && e.code === 'too_late') {
+      // A definitive late cancellation is status-only, even across restarts.
+      store.db.run('UPDATE hc_outbox SET lease=0,cancelCheck=2,due=? WHERE id=?', [store.now + 15000, job.id]);
+      return 'too_late';
+    }
     store.db.run('UPDATE hc_outbox SET lease=0,due=? WHERE id=?', [store.now, job.id]);
-    if (e instanceof MailError && e.status === 409 && e.code === 'too_late') return 'too_late';
     throw e;
   }
 }
 
 type Connection = { client: Client; limits: Limits; next: number; validated: boolean };
-export function worker(store: Store, profile: Profile, create: () => Client) {
+export function worker(
+  store: Store,
+  profile: Profile,
+  create: () => Client,
+  recoveryRead: () => boolean = () => false
+) {
   const route = store.config.hodeConnect![profile]!;
   const { scope } = route;
   registerFeed(store, scope);
@@ -307,13 +337,42 @@ export function worker(store: Store, profile: Profile, create: () => Client) {
     const next = Math.min(store.now + 5 * minute, limits.end - timeout);
     const session = { client, limits, next, validated: false };
     sessions[part] = session;
-    store.db.run('UPDATE hc_feed SET identityEnd=?,quotaMode=?,quotaRevision=? WHERE scope=?', [
+    store.db.run('UPDATE hc_feed SET identityEnd=?,quotaMode=?,quotaRevision=?,retentionDays=? WHERE scope=?', [
       Math.min(...Object.values(sessions).map((s) => s.limits.end)),
       limits.quota.mode,
       limits.quota.revision,
+      limits.retentionDays,
       scope,
     ]);
     return session;
+  }
+  function failed(prior: Feed, part: Part, err: unknown) {
+    const error = errorOf(err);
+    if (part === 'events' && error.status === 410 && error.code === 'cursor_expired') recoverFeed(store, prior);
+    else failure(store, prior, error, part);
+    if (suspended(error)) disabled.add(part);
+    delete sessions[part];
+  }
+  async function controlConnection(prior: Feed, part: 'status' | 'cancel') {
+    const due = part === 'status' ? prior.controlRetry : prior.cancelRetry;
+    if (disabled.has(part) || due > store.now) return;
+    try {
+      const session = await open(part);
+      if (part === 'cancel' && prior.cancelFault)
+        store.db.run('UPDATE hc_feed SET cancelFault=NULL,cancelFailures=0 WHERE scope=? AND generation=?', [
+          scope,
+          prior.generation,
+        ]);
+      if (part === 'status' && prior.controlFault)
+        store.db.run('UPDATE hc_feed SET controlFault=NULL,controlFailures=0 WHERE scope=? AND generation=?', [
+          scope,
+          prior.generation,
+        ]);
+      return session;
+    } catch (error) {
+      failed(prior, part, error);
+      return null;
+    }
   }
   async function tick() {
     if (!store.onHold() && store.config.hodeConnect?.[profile] === route) {
@@ -326,7 +385,15 @@ export function worker(store: Store, profile: Profile, create: () => Client) {
       draining = route.mode === 'drain';
     }
     const prior = feed(store, scope);
-    if (store.onHold() || store.config.hodeConnect?.[profile] !== route) return 'idle';
+    const held = store.onHold();
+    const permitted = () =>
+      store.config.hodeConnect?.[profile] === route &&
+      (held ? store.onHold() && recoveryRead() && !store.continuity?.paused : !store.onHold());
+    if (
+      !permitted() ||
+      (held && (prior.phase === 'live' || (prior.phase === 'held' && prior.polled !== null && !prior.backlog)))
+    )
+      return 'idle';
     let part: Part = 'events';
     try {
       const scan = prior.phase === 'status';
@@ -339,9 +406,14 @@ export function worker(store: Store, profile: Profile, create: () => Client) {
         if (scan && (disabled.has(part) || prior.controlRetry > store.now)) return 'idle';
         const reader = await open(part);
         const fresh = feed(store, scope);
-        if (store.onHold() || fresh.version !== prior.version || fresh.generation !== prior.generation)
+        if (!permitted() || fresh.version !== prior.version || fresh.generation !== prior.generation)
           return 'idle';
-        const result = await readFeed(store, reader.client, prior);
+        const result = await readFeed(store, reader.client, prior, permitted);
+        if (scan && result !== 'stale')
+          store.db.run('UPDATE hc_feed SET controlFailures=0,controlFault=NULL WHERE scope=? AND generation=?', [
+            scope,
+            prior.generation,
+          ]);
         if (!scan && result !== 'stale')
           store.db.run('UPDATE hc_feed SET failures=0,fault=NULL WHERE scope=? AND generation=?', [
             scope,
@@ -349,25 +421,19 @@ export function worker(store: Store, profile: Profile, create: () => Client) {
           ]);
         return result;
       }
-      if (prior.phase === 'replay' || prior.controlRetry > store.now) return 'idle';
-      part = 'status';
-      const reader = disabled.has(part) ? undefined : await open(part);
-      part = 'cancel';
-      const canceller = disabled.has(part) ? undefined : await open(part);
-      if (store.onHold() || store.config.hodeConnect?.[profile] !== route) return 'idle';
+      if (held || prior.phase === 'replay') return 'idle';
+      const canceller = await controlConnection(prior, 'cancel');
+      if (!permitted()) return 'idle';
+      const reader = await controlConnection(prior, 'status');
+      if (!permitted()) return 'idle';
       const latest = feed(store, scope);
-      if (
-        prior.version !== latest.version ||
-        prior.generation !== latest.generation ||
-        latest.controlRetry > store.now
-      )
-        return 'idle';
-      if (prior.controlFault && canceller && reader)
-        store.db.run('UPDATE hc_feed SET controlFault=NULL,controlFailures=0 WHERE scope=?', [scope]);
+      if (prior.version !== latest.version || prior.generation !== latest.generation) return 'idle';
       const writing =
         canPoll &&
         !!reader &&
+        reader.limits.end > store.now + timeout &&
         !!canceller &&
+        canceller.limits.end > store.now + timeout &&
         route.mode === 'send' &&
         !disabled.has('write') &&
         latest.writeRetry <= store.now &&
@@ -404,10 +470,12 @@ export function worker(store: Store, profile: Profile, create: () => Client) {
         }
         if (cancel) return stop(store, job, 'ineligible');
       }
-      if (!writing) return 'idle';
+      if (reader === null || canceller === null) return 'failed';
+      const inspectDrain = route.mode === 'drain' && !disabled.has('write') && latest.writeRetry <= store.now;
+      if (!writing && !inspectDrain) return 'idle';
       part = 'write';
       const writer = await open('write');
-      if (!job) {
+      if (!job || !writing) {
         if (prior.writeFault)
           store.db.run('UPDATE hc_feed SET writeFailures=0,writeFault=NULL WHERE scope=?', [scope]);
         return 'idle';
@@ -419,11 +487,7 @@ export function worker(store: Store, profile: Profile, create: () => Client) {
       }
       return result;
     } catch (err) {
-      const error = errorOf(err);
-      if (error.status === 410 && error.code === 'cursor_expired') recoverFeed(store, prior);
-      else failure(store, prior, error, part);
-      if (suspended(error)) disabled.add(part);
-      delete sessions[part];
+      failed(prior, part, err);
       return part === 'write' ? 'unconfirmed' : 'failed';
     }
   }

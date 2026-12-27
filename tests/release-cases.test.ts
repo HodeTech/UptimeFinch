@@ -54,6 +54,24 @@ test('regional gaps follow the latest active minute independently of the coverag
   assert.equal(gauges(store).missing_probe_series, 0);
 });
 
+test('diagnostics use the source at the measured slot across a registration change', async (t) => {
+  const { store, register, start, run, keys } = await arrangement(t);
+  register(gateway);
+  register(traffic('checkout'), { key: keys[1] });
+  const from = start + minute;
+  const replacement = register(traffic('new-stream'), { from });
+  const probe = register({ ...gateway, series: 'new-probe' }, { key: keys[1], from });
+  run(start + 120001);
+  const missing = () => {
+    const values = gauges(store);
+    return [values.missing_probe_series, values.missing_traffic_series];
+  };
+  assert.deepEqual(missing(), [1, 1]);
+  load(store, [bucket(replacement, from, 20), vote(probe, from, 'a'), vote(probe, from, 'b')]);
+  run(start + 180001);
+  assert.deepEqual(missing(), [0, 0]);
+});
+
 test('inherited missing regions do not count a complete downstream probe twice', async (t) => {
   const { store, register, keys, start, run } = await arrangement(t, ['Gateway', 'Checkout']);
   const parent = register(gateway);

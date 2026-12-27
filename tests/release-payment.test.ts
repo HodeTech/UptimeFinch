@@ -293,6 +293,9 @@ test('only an invitation for a paused plan can be replaced while pending', async
   assert.equal((await invite('launch')).status, 409);
   env.store.rehearsalHolds = ['team'];
   assert.equal(pendingOwner(env.store, email), false);
+  const paused = await invite('team');
+  assert.equal(paused.status, 409);
+  assert.match(await paused.text(), /This plan is paused. No invitation was sent/);
   assert.equal((await invite('launch')).status, 303);
   assert.equal(pendingOwner(env.store, email), true);
   const app = await fixture(env, email, 'launch');
@@ -332,5 +335,105 @@ test('a paused application preserves unsaved preview edits without claiming a su
       }
       assert.ok(!app.get().candidate.includes(title));
     }
+  }
+});
+
+test('legacy signup honors the same holds before and during enrollment', async (t) => {
+  const { request, store } = release(t);
+  const email = 'customer@one.test';
+  const enter = await request('management', '/access', { email, plan: 'team' });
+  const bound = enter.headers.get('set-cookie')!.split(';')[0]!;
+  store.rehearsalHolds = ['team'];
+  const chooser = await (await request('management', '/signup')).text();
+  assert.doesNotMatch(chooser, /signup\?plan=team/);
+  assert.match(chooser, /signup\?plan=launch/);
+  assert.equal((await request('management', '/signup?plan=team')).status, 409);
+  assert.equal((await request('management', '/access', { email, plan: 'team' })).status, 409);
+  assert.equal((await request('management', '/verify', { code: '00000000' }, bound)).status, 409);
+  assert.equal(store.db.get('SELECT 1 FROM principals WHERE email=?', [email]), undefined);
+});
+
+test('sign-in strips paused plan intent without preventing access to an existing account', async (t) => {
+  const env = release(t, true);
+  const email = 'person@example.test';
+  const user = await env.signIn('management', email);
+  env.advance(minute);
+  env.store.rehearsalHolds = ['team'];
+  const login = await env.signIn('management', email, '', user.key, 'team');
+  assert.equal(login.principal, user.principal);
+  assert.equal(env.store.db.get<{ plan: string | null }>('SELECT plan FROM sessions WHERE csrf=?', [login.csrf])!.plan, null);
+});
+
+test('a paused or missing plan targets the plan control and preserves imported services for correction', async (t) => {
+  const env = release(t, true);
+  const app = await fixture(env);
+  const before = app.get().candidate;
+  const { manifest } = JSON.parse(before);
+  manifest.components[0].labels.en = 'Imported label';
+  manifest.components[0].key = 'imported';
+  env.store.rehearsalHolds = ['team'];
+  for (const plan of ['team', '']) {
+    for (const action of ['preview', 'import']) {
+      const response = await app.raw({
+        ...app.data(), ...app.fields, plan, action, rows: '1', en0: 'Previous label', kind0: 'manual',
+        ...(action === 'import' ? {manifest: new File([JSON.stringify(manifest)], 'manifest.json')} : {}),
+      });
+      assert.equal(response.status, 422);
+      const html = await response.text();
+      assert.match(html, /href="#app-plan">Choose an available plan/);
+      assert.match(html, /id="app-plan"[^>]*aria-describedby="plan-hint application-error" aria-invalid="true"/);
+      assert.doesNotMatch(html, /href="#app-manifest"/);
+      if (action === 'import') {
+        assert.match(html, /value="Imported label"/);
+        assert.doesNotMatch(html, /Previous label/);
+        const corrected = await app.raw({
+          ...app.data(), ...app.fields, action: 'preview', plan: 'launch', rows: '1', en0: 'Imported label', kind0: 'manual',
+          basis: hidden(html, 'basis'), proofOfBasis: hidden(html, 'proofOfBasis'),
+        });
+        assert.equal(corrected.status, 200);
+        assert.equal(JSON.parse(hidden(await corrected.text(), 'candidate')).manifest.components[0].key, 'imported');
+      }
+      assert.equal(app.get().candidate, before);
+    }
+  }
+  const invalid = await app.upload('{"version":"unknown"}');
+  assert.match(await invalid.text(), /href="#app-manifest"/);
+  env.store.rehearsalHolds = ['launch', 'team', 'scale'];
+  const full = await app.upload(JSON.stringify(manifest));
+  assert.match(await full.text(), /id="unsaved-copy"[^>]*>[^<]*Imported label/);
+});
+
+test('a full hold recovers only editable values from an invalid reviewed candidate', async (t) => {
+  const env = release(t, true);
+  const app = await fixture(env);
+  const before = app.get().candidate;
+  const body = await (await app.raw({ ...app.data(), ...app.wizard, action: 'preview' })).text();
+  const data = JSON.parse(hidden(body, 'candidate'));
+  data.company = 'New & unsaved';
+  data.host = 'incorrect';
+  data.manifest.components[0].labels.en = 'Changed service';
+  data.manifest.components[0].labels.tr = '</textarea>';
+  data.manifest.owners.product = 'private-owner';
+  data.requests = [{ key: 'main', preference: { kind: 'probe', url: 'https://example.test/new', marker: 'ok' } }];
+  env.store.rehearsalHolds = ['team', 'launch', 'scale'];
+  const malformed = await app.raw({
+    ...app.data(), action: 'save', candidate: '{', title: 'Submitted title', operation: nonce(), code: 'omit-this',
+  });
+  assert.equal(malformed.status, 400);
+  const rejected = await malformed.text();
+  assert.match(rejected, /Page title · Submitted title/);
+  assert.doesNotMatch(rejected, /omit-this/);
+  for (const action of ['save', 'revise', 'translateReview']) {
+    const response = await app.user.post('/applications?lang=tr', {
+      ...app.data(), action, terms: termsRevision, digest: 'private-digest', candidate: JSON.stringify(data),
+    });
+    assert.equal(response.status, 422);
+    const html = await response.text();
+    assert.match(html, /role="alert" tabindex="-1" autofocus/);
+    const copy = html.match(/<textarea id="unsaved-copy"[^>]*>([^<]*)<\/textarea>/u)![1]!;
+    for (const value of ['New &amp; unsaved','incorrect','Changed service','&lt;/textarea&gt;', 'https://example.test/new', 'Orman yeşili', 'Paket · Team'])
+      assert.ok(copy.includes(value), value);
+    assert.doesNotMatch(copy, /private-owner|private-digest| · forest| · en\n/);
+    assert.equal(app.get().candidate, before);
   }
 });

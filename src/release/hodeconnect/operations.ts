@@ -22,7 +22,7 @@ export type OperationAuthority = {
 };
 export function activeStaff(store: Store, to: string) {
   const p = store.db.get<{ id: string }>("SELECT id FROM principals WHERE portal='admin' AND email=?", [to]);
-  return !p || accountActive(store, p.id);
+  return !!store.person(to) && (!p || accountActive(store, p.id));
 }
 
 function send(
@@ -38,7 +38,16 @@ function send(
     store.db.get<{ email: string }>("SELECT email FROM principals WHERE id=? AND portal='management'", [a.actor])
       ?.email;
   if (!to || !operationAllowed(store, a, (recipient) => recipient === to, to)) return;
-  enqueue(store, to, locale(lang), a.subject, a.ref, a, { kind: a.event, plan: a.plan }, expires);
+  enqueue(
+    store,
+    to,
+    locale(lang),
+    a.subject,
+    a.ref,
+    a,
+    a.event === 'owner-invite' ? { kind: a.event, plan: a.plan! } : { kind: a.event },
+    expires
+  );
 }
 
 export function inquiry(store: Store, id: string, to: string) {

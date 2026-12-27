@@ -21,6 +21,8 @@ import { portals } from '../src/release/app.ts';
 import { Store, origins, type Surface } from '../src/release/core.ts';
 import { randomToken, generateTotpSecret, sha256Hex, totpCode } from '../src/lib/crypto.ts';
 import { deliver } from '../src/release/mail.ts';
+import { applicationSite } from '../tests/support/application-site.ts';
+import { applicationPlans } from '../src/domain/application-intake.mjs';
 import { checkAutosave } from './check-autosave.ts';
 
 const executablePath = browserPath();
@@ -60,7 +62,9 @@ store.config.subscribers = {
 };
 assert.ok(reconcile(store, journal));
 const visitor = subscribe(store, journal);
-const files = readdirSync('artifacts/release-site').filter((name) => name.endsWith('.html'));
+let releaseSite = 'artifacts/release-site';
+const pages = () => readdirSync(releaseSite).filter((name) => name.endsWith('.html'));
+let files = pages();
 const dir = mkdtempSync(tmpdir() + '/uf-ui-');
 let browser: Browser | undefined;
 try {
@@ -122,7 +126,7 @@ try {
       surface === 'site' &&
       (files.includes(u.pathname.slice(1)) || /^\/((?:pages|site)\.(?:css|js)|assets\/[a-zA-Z0-9_./-]+)$/u.test(u.pathname))
     ) {
-      return route.fulfill({ path: (shared ? 'artifacts/shared-site' : 'artifacts/release-site') + u.pathname });
+      return route.fulfill({ path: (shared ? 'artifacts/shared-site' : releaseSite) + u.pathname });
     }
     const res = await (surface ? (shared ? closed : apps)[surface] : visitor).request(u.href, {
       method: req.method(),
@@ -296,7 +300,8 @@ try {
   held.db.close();
   shared = false;
   console.log('Shared site, FAQ and held portals passed narrow, wide, enlarged text and accessibility checks.');
-  assert.equal(files.length, 18); // Six destinations and three invitation variants per locale.
+  const offered = applicationPlans();
+  assert.equal(files.length, 2 * (6 + offered.length));
   for (const width of [320, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme: width === 320 ? 'dark' : 'light' });
@@ -329,6 +334,25 @@ try {
   }
   console.log(files.length + ' static pages passed at 100% and 200% text, 320px and 1280px.');
   await page.setViewportSize(originalViewport);
+  for (const locale of ['en', 'tr']) {
+    await page.goto(origins.management + '/signup?lang=' + locale);
+    await accessibility();
+    assert.equal(await page.locator('.offer').count(), offered.length);
+    for (const plan of applicationPlans([])) {
+      const expected = offered.includes(plan);
+      assert.equal(files.includes((locale === 'en' ? 'contact-' : 'iletisim-') + plan + '.html'), expected);
+      assert.equal(await page.locator('a[href^="/signup?plan=' + plan + '"]').count(), Number(expected));
+    }
+  }
+  if (offered.length !== 3) {
+    // The remaining end-to-end fixture uses a Scale enrollment, all three tiers
+    // and a Team invitation. Keep it separate from the reviewed build above.
+    releaseSite = applicationSite(dir + '/intake')([], 'release');
+    files = pages();
+    assert.equal(files.length, 18);
+    store.rehearsalHolds = [];
+    console.log('Continuing with a separate synthetic site and all three offers.');
+  }
   const client = await page.context().newCDPSession(page);
   await client.send('Emulation.setScriptExecutionDisabled', { value: true });
   await page.goto(origins.site + '/pricing.html');

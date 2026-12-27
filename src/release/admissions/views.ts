@@ -26,7 +26,7 @@ import { accepting, application, termsRevision, type Application } from './entry
 import { mayReview, sync, task, reviewExpired, witnessedPlacement, type Task } from './review.ts';
 import { maxRows, visitorLanguages, visitorName, type Candidate } from './proposal.ts';
 import { languages, locales } from '../public.ts';
-import { choices, editor, planLimits, progress } from './editor.ts';
+import { accentColors, choices, editor, planLimits, progress } from './editor.ts';
 
 export const path = '/applications';
 export const target = (id: string) => path + '?id=' + id;
@@ -273,34 +273,59 @@ export function paymentPage(c: Context, store: Store, user: Actor, a: Applicatio
 }
 
 // Only return editable values to the owner. Never include form tokens, approval or payment data.
-function unsavedCopy(c: Context, d: Candidate, fields?: URLSearchParams) {
+function unsavedCopy(c: Context, candidate: unknown, fields?: URLSearchParams) {
   const tr = t(c);
-  const read = (key: string, previous = '') => fields?.get(key) ?? previous;
+  // A rejected review can have invalid nested values. Project strings only, without
+  // treating the submission as an authorized editor basis or echoing arbitrary keys.
+  const object = (v: unknown): Record<string, unknown> =>
+    v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {};
+  const list = (v: unknown): unknown[] => Array.isArray(v) ? v.slice(0, maxRows) : [];
+  const read = (key: string, previous?: unknown) => fields?.get(key) ?? (typeof previous === 'string' ? previous : '');
+  const label = (values: Record<string, string>, key: string) => Object.hasOwn(values, key) ? values[key]! : key;
+  const d = object(candidate);
+  const items = list(object(d.manifest).components).map(object);
+  const requests = list(d.requests).map(object);
+  const audience = object(d.audience);
+  const names = object(audience.names);
+  const planNames = Object.fromEntries(Object.entries(PLANS).map(([id, p]) => [id, p.name]));
   const lines = [
     [tr('Organization', 'Kuruluş'), read('company', d.company)],
     [tr('Page title', 'Sayfa başlığı'), read('title', d.title)],
     [tr('Domain', 'Alan adı'), read('domain', d.domain)],
     [tr('Page address', 'Sayfa adresi'), read('host', d.host)],
-    [tr('Plan', 'Paket'), read('plan', d.plan)],
-    [tr('Default language', 'Ana dil'), read('primary', d.primary)],
-    [tr('Color', 'Renk'), read('color', d.color)],
+    [tr('Plan', 'Paket'), label(planNames, read('plan', d.plan))],
+    [tr('Default language', 'Ana dil'), label(languages, read('primary', d.primary))],
+    [tr('Color', 'Renk'), label(accentColors(c), read('color', d.color))],
   ];
-  const rows = Math.max(d.manifest.components.length, Math.min(maxRows, Number(read('rows')) || 0));
+  const monitoring = {
+    manual: tr('Manual updates', 'Elle güncelleme'),
+    check: tr('HTTP / HTTPS health check', 'HTTP / HTTPS sağlık kontrolü'),
+    counter: tr('Real traffic', 'Gerçek trafik'),
+    probe: tr('HTTP / HTTPS health check', 'HTTP / HTTPS sağlık kontrolü'),
+    traffic: tr('Real traffic', 'Gerçek trafik'),
+  };
+  const labels = {
+    url: tr('Address', 'Adres'), marker: tr('Expected response', 'Beklenen yanıt'),
+    series: tr('Series', 'Seri'), region: tr('Region', 'Bölge'),
+  };
+  const rows = Math.max(items.length, Math.min(maxRows, Number(read('rows')) || 0));
   for (let i = 0; i < rows; i++) {
-    const item = d.manifest.components[i];
-    const request = d.requests?.find((q) => q.key === item?.key)?.preference;
-    const source = request ?? item?.source;
+    const item = items[i];
+    const request = item && requests.find((q) => typeof q.key === 'string' && q.key === item.key);
+    const source = object(request?.preference ?? item?.source);
     const removed = fields?.get('remove' + i) === 'on' ? tr(' (removed)', ' (kaldırıldı)') : '';
     lines.push(['', ''], [tr('Service', 'Hizmet'), String(i + 1) + removed]);
     for (const l of locales) {
-      const value = read(l + i, item && d.title && visitorLanguages(d).includes(l) ? visitorName(d, i, l) : '');
+      const fallback = object(item?.labels)[l] ?? list(names[l])[i];
+      const active = !Array.isArray(audience.languages) || audience.languages.includes(l);
+      const value = read(l + i, active ? fallback : '');
       if (value) lines.push([languages[l], value]);
     }
-    const kind = read('kind' + i, source?.kind);
-    lines.push([tr('Monitoring', 'İzleme'), kind]);
-    for (const key of ['url', 'marker', 'series', 'region']) {
-      const value = read(key + i, source && Object.hasOwn(source, key) ? String(Reflect.get(source, key)) : '');
-      if (value) lines.push([key, value]);
+    const kind = read('kind' + i, source.kind);
+    lines.push([tr('Monitoring', 'İzleme'), label(monitoring, kind)]);
+    for (const [key, name] of Object.entries(labels)) {
+      const value = read(key + i, source[key]);
+      if (value) lines.push([name, value]);
     }
   }
   const text = lines.map(([key, value]) => (key ? key + ' · ' + value : '')).join('\n');
@@ -321,7 +346,8 @@ export function customer(
   fields?: URLSearchParams,
   error = '',
   invalid = '',
-  reviewed?: Candidate
+  reviewed?: Candidate,
+  unverified?: { candidate: unknown; fields: URLSearchParams }
 ) {
   const tr = t(c);
   if (staffDomain(store, user.id))
@@ -403,10 +429,12 @@ export function customer(
     if (!purchase && !Object.keys(choices(store)).length) {
       if (!error && !fields && !reviewed) return paymentPage(c, store, user, a);
       return wrap(c, user, tr('Applications are paused', 'Başvurular duraklatıldı'),
-        '<p role="alert">' + tr(
+        '<p role="alert" tabindex="-1" autofocus>' + tr(
           'Your changes were not saved. Copy your details before leaving. No payment is due.',
           'Değişiklikleriniz kaydedilmedi. Sayfadan ayrılmadan önce bilgilerinizi kopyalayın. Ödeme yapmanız gerekmiyor.'
-        ) + '</p>' + unsavedCopy(c, reviewed ?? d, fields) +
+        ) + '</p>' + (unverified
+          ? unsavedCopy(c, unverified.candidate, unverified.fields)
+          : unsavedCopy(c, reviewed ?? d, fields)) +
         link(c, path, tr('Back to applications', 'Başvurulara dön')));
     }
     if (a.digest && !fields && !reviewed && !error && c.req.query('edit') !== '1')
@@ -538,13 +566,18 @@ export function workspace(c: Context, store: Store, user: Actor, id: string) {
       '</div>'
   );
 }
-export function queue(c: Context, store: Store, user: Actor) {
+export function queue(c: Context, store: Store, user: Actor, paused = false) {
   const tr = t(c);
   let html = transfers(c, store, user);
   check(html || user.roles.includes('sales') || user.roles.includes('review'), 403);
   if (html && user.roles.includes('review'))
     html =
       '<p><a href="#setup-review">' + tr('Jump to setup review', 'Kurulum incelemesine git') + ' ↓</a></p>' + html;
+  if (paused)
+    html = '<p role="alert" tabindex="-1" autofocus>' + tr(
+      'This plan is paused. No invitation was sent.',
+      'Bu paket için başvurular duraklatıldı. Davet gönderilmedi.'
+    ) + '</p>' + html;
   const invitation = c.req.query('sent');
   const issued =
     invitation &&

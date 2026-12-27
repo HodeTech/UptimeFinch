@@ -1,4 +1,4 @@
-import { check, type Store } from '../core.ts';
+import { check, day, type Store } from '../core.ts';
 import { AppError } from '../../lib/errors.ts';
 import { MailError, type Client, type Message, type Page, type Receipt } from './client.ts';
 import type { Job } from './intent.ts';
@@ -12,6 +12,10 @@ export interface Feed {
   through: string;
   polled: number | null;
   retry: number;
+  cancelRetry: number;
+  cancelFailures: number;
+  cancelFault: string | null;
+  retentionDays: number;
   controlRetry: number;
   controlFault: string | null;
   controlFailures: number;
@@ -34,21 +38,31 @@ function apply(store: Store, scope: string, m: Message, historical = false) {
   check(job.admitted === Date.parse(m.acceptedAt), 409);
   // A delayed complaint still has an effect even when the projection is newer.
   if (['bounced', 'complained', 'suppressed'].includes(m.state)) {
-    db.run('INSERT OR IGNORE INTO hc_stop VALUES(?,?,?,?)', [scope, job.recipient, m.state, store.now]);
     db.run(
-      `UPDATE hc_outbox SET cancel=1,due=? WHERE scope=? AND recipient=? AND (state='pending' OR state IN ${inFlight})`,
-      [store.now, scope, job.recipient]
+      `INSERT INTO hc_stop VALUES(?,?,?,?)
+      ON CONFLICT(scope,recipient) DO UPDATE SET reason=excluded.reason,at=excluded.at
+      WHERE hc_stop.reason='bounced' AND excluded.reason<>'bounced'`,
+      [scope, job.recipient, m.state, store.now]
+    );
+    db.run(
+      `UPDATE hc_outbox SET cancel=1,due=? WHERE (scope=? OR ?) AND recipient=? AND (state='pending' OR state IN ${inFlight})`,
+      [store.now, scope, Number(m.state !== 'bounced'), job.recipient]
     );
   }
   // Prior generations may establish suppression, never a new revision floor.
   if (historical) return true;
+  if (job.reason === 'review_closed') return true;
   if (m.revision === job.revision) check(m.state === job.state, 409);
+  if (m.state === 'delivered' && !job.everDelivered) {
+    db.run('UPDATE hc_outbox SET everDelivered=1 WHERE id=?', [job.id]);
+    db.run('UPDATE hc_feed SET deliveredTotal=deliveredTotal+1 WHERE scope=?', [scope]);
+  }
   if (m.revision > job.revision)
     db.run(
       `UPDATE hc_outbox SET revision=?,state=?,updated=?,payload=NULL,uncertain=0,
    due=?,authority=CASE WHEN ? IN ${inFlight} THEN authority END,lease=0,epoch=epoch+1
    WHERE id=?`,
-      [m.revision, m.state, Date.parse(m.updatedAt), store.now, m.state, job.id]
+      [m.revision, m.state, store.now, store.now, m.state, job.id]
     );
   return true;
 }
@@ -93,7 +107,13 @@ export function admit(store: Store, job: Job, r: Receipt) {
   );
   if (mismatch && feed(store, job.scope).phase === 'live')
     db.run("UPDATE hc_feed SET phase='held',version=version+1 WHERE scope=?", [job.scope]);
+  db.run('UPDATE hc_feed SET acceptedTotal=acceptedTotal+1 WHERE scope=?', [job.scope]);
   apply(store, job.scope, m);
+  if (job.result) {
+    const prior = JSON.parse(job.result);
+    check(prior.id === r.id && prior.results[0].id === m.id, 409);
+    updateStatus(store, { ...job, message: m.id }, prior.results[0]);
+  }
   const generation = feed(store, job.scope).generation;
   for (const row of db.all<{ pending: string; generation: number }>(
     `SELECT pending,generation FROM hc_event WHERE scope=? AND generation<=? AND message=? AND pending IS NOT NULL`,
@@ -157,13 +177,21 @@ export function recoverFeed(store: Store, prior: Feed, restore = false) {
       `UPDATE hc_feed SET generation=generation+?,version=version+1,cursor=NULL,phase='status',through='',polled=NULL WHERE scope=?`,
       [Number(restore), prior.scope]
     );
-    if (restore)
+    if (restore) {
       db.run(
-        `UPDATE hc_outbox SET cancel=1,payload=NULL,authority=NULL,reason='restore',
+        `UPDATE hc_feed SET lag=0,retry=0,failures=0,fault=NULL,identityEnd=NULL,
+       backlog=0,writeRetry=0,writeFailures=0,writeFault=NULL,quotaRevision=NULL,quotaMode=NULL,
+       controlRetry=0,controlFault=NULL,controlFailures=0,cancelRetry=0,cancelFault=NULL,cancelFailures=0 WHERE scope=?`,
+        [prior.scope]
+      );
+      db.run(
+        `UPDATE hc_outbox SET cancel=1,payload=NULL,authority=NULL,reason=CASE WHEN reason LIKE 'reconcile_%' OR reason='review_closed' THEN reason ELSE 'restore' END,
+      cancelCheck=0,due=0,
       intentKey=CASE WHEN attempts>0 THEN intentKey END,
       state=CASE WHEN message IS NOT NULL THEN state WHEN attempts=0 OR (state='stopped' AND uncertain=0 AND intentKey IS NULL) THEN 'stopped' ELSE 'review' END WHERE scope=? AND api=2`,
         [prior.scope]
       );
+    }
     // A late submit response cannot commit behind the recovery scan.
     db.run(
       `UPDATE hc_outbox SET epoch=epoch+1,lease=0,revision=CASE WHEN ? THEN 0 ELSE revision END WHERE scope=?`,
@@ -177,7 +205,7 @@ export function updateStatus(store: Store, job: Job, message: Message) {
 }
 // Restore has erased the body. A read by the original key must match the surviving
 // fixed single-recipient mapping. Never turn a lookup miss into a fresh admission.
-async function restoreReceipt(store: Store, client: Client, prior: Feed, job: Job) {
+async function restoreReceipt(store: Store, client: Client, prior: Feed, job: Job, permitted: () => boolean) {
   const key = store.open('hc-key/' + job.id, job.intentKey!);
   check(store.hash('hc-key', key) === job.keyHash);
   let receipt;
@@ -188,12 +216,19 @@ async function restoreReceipt(store: Store, client: Client, prior: Feed, job: Jo
   }
   const found = receipt;
   return store.db.transaction(() => {
-    if (!owns(store, prior)) return 'stale';
+    if (
+      !permitted() ||
+      !owns(store, prior) ||
+      !store.db.get('SELECT 1 FROM hc_outbox WHERE id=? AND epoch=?', [job.id, job.epoch])
+    )
+      return 'stale';
     if (!found) quarantine(store, job, 'missing');
     else if ('cancelled' in found)
-      store.db.run("UPDATE hc_outbox SET state='stopped',reason='barrier',intentKey=NULL,uncertain=0 WHERE id=?", [
-        job.id,
-      ]);
+      store.db.run(
+        `UPDATE hc_outbox SET state='stopped',reason='barrier',cancel=1,lease=0,epoch=epoch+1,
+        updated=?,payload=NULL,authority=NULL,intentKey=NULL,result=NULL,uncertain=0 WHERE id=? AND epoch=?`,
+        [store.now, job.id, job.epoch]
+      );
     else {
       try {
         store.db.transaction(() => admit(store, job, found));
@@ -206,17 +241,20 @@ async function restoreReceipt(store: Store, client: Client, prior: Feed, job: Jo
     return 'reconcile';
   });
 }
-export async function readFeed(store: Store, client: Client, prior: Feed) {
+export async function readFeed(store: Store, client: Client, prior: Feed, permitted: () => boolean = () => true) {
   const { scope, through } = prior;
-  if (prior.phase !== 'status') return consume(store, prior, await client.events(prior.cursor ?? undefined));
+  if (prior.phase !== 'status') {
+    const page = await client.events(prior.cursor ?? undefined);
+    return permitted() ? consume(store, prior, page) : 'stale';
+  }
   const missing = store.db.get<Job>(
     `SELECT * FROM hc_outbox WHERE scope=? AND api=2 AND message IS NULL AND intentKey IS NOT NULL AND attempts>0
     AND ((state='review' AND reason='restore') OR (state='pending' AND uncertain=1 AND coalesce(reason,'') NOT LIKE 'reconcile_%')) LIMIT 1`,
     [scope]
   );
-  if (missing) return restoreReceipt(store, client, prior, missing);
+  if (missing) return restoreReceipt(store, client, prior, missing, permitted);
   const job = store.db.get<Job>(
-    'SELECT * FROM hc_outbox WHERE scope=? AND api=2 AND message IS NOT NULL AND message>? ORDER BY message LIMIT 1',
+    "SELECT * FROM hc_outbox WHERE scope=? AND api=2 AND message IS NOT NULL AND reason IS NOT 'review_closed' AND message>? ORDER BY message LIMIT 1",
     [scope, through]
   );
   let message: Message | undefined;
@@ -227,14 +265,19 @@ export async function readFeed(store: Store, client: Client, prior: Feed) {
       if (!(error instanceof MailError && error.status === 404 && error.code === 'missing')) throw error;
     }
   return store.db.transaction(() => {
-    if (!owns(store, prior)) return 'stale';
+    if (!permitted() || !owns(store, prior)) return 'stale';
     if (job) {
+      if (!store.db.get('SELECT 1 FROM hc_outbox WHERE id=? AND epoch=?', [job.id, job.epoch])) return 'stale';
       try {
         check(message, 409);
         updateStatus(store, job, message);
       } catch (error) {
         if (!(error instanceof AppError && error.status === 409)) throw error;
-        quarantine(store, job, message ? 'conflict' : 'missing');
+        const aged =
+          ['delivered', 'bounced', 'complained', 'suppressed', 'failed', 'expired', 'cancelled'].includes(
+            job.state
+          ) && Math.max(job.expires, job.updated ?? 0, job.admitted ?? 0) + prior.retentionDays * day <= store.now;
+        quarantine(store, job, message ? 'conflict' : aged ? 'retention' : 'missing');
       }
     }
     store.db.run('UPDATE hc_feed SET version=version+1,through=?,phase=? WHERE scope=?', [
@@ -247,9 +290,9 @@ export async function readFeed(store: Store, client: Client, prior: Feed) {
 }
 
 export function quarantine(store: Store, job: Job, reason: string) {
-  store.db.run('UPDATE hc_outbox SET cancel=1,reason=?,lease=0,epoch=epoch+1 WHERE id=? AND epoch=?', [
-    'reconcile_' + reason,
-    job.id,
-    job.epoch,
-  ]);
+  store.db.run(
+    `UPDATE hc_outbox SET cancel=1,reason=?,lease=0,epoch=epoch+1,payload=NULL,authority=NULL,
+    state=CASE WHEN message IS NULL THEN 'review' ELSE state END WHERE id=? AND epoch=?`,
+    ['reconcile_' + reason, job.id, job.epoch]
+  );
 }

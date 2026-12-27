@@ -155,7 +155,13 @@
     domain.setCustomValidity('');
     const marked = form.querySelector('[aria-invalid=true]');
     if (marked && marked !== event.target) return;
-    marked?.removeAttribute('aria-invalid');
+    if (marked) {
+      marked.removeAttribute('aria-invalid');
+      const hints = marked.getAttribute('aria-describedby')?.split(' ')
+        .filter((id) => id !== 'application-error' && id !== 'connection-error');
+      if (hints?.length) marked.setAttribute('aria-describedby', hints.join(' '));
+      else marked.removeAttribute('aria-describedby');
+    }
     const error = document.getElementById('application-error');
     if (error) error.hidden = true;
   };

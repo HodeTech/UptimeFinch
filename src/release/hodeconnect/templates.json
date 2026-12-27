@@ -12,7 +12,7 @@
   "monitor-change": {
     "tr-TR": {
       "subject": "UptimeFinch hizmet durumu değişti",
-      "body": "{{monitor}} için son durum {{state}}. Olay numarası {{incidentId}}. Güncel ölçümleri ve müdahale adımlarını yönetici panelinde inceleyin."
+      "body": "{{monitor}} için son durum “{{state}}”. Olay numarası {{incidentId}}. Güncel ölçümleri ve müdahale adımlarını Platform Yönetimi’nde inceleyin."
     },
     "en-US": {
       "subject": "UptimeFinch service status changed",
@@ -82,11 +82,11 @@
   "owner-invite": {
     "en-US": {
       "subject": "UptimeFinch · You are invited to manage a platform",
-      "body": "You are invited to manage a platform. Sign in with the invited work address to review the invitation."
+      "body": "You are invited to manage a platform. Open registration and use the work email address that received this invitation."
     },
     "tr-TR": {
       "subject": "UptimeFinch · Platform yönetimine davet edildiniz",
-      "body": "Platform yönetimine davet edildiniz. Daveti incelemek için davet edilen iş adresinizle giriş yapın."
+      "body": "Platform yönetimine davet edildiniz. Kayıt sayfasını açın ve bu daveti aldığınız iş e-posta adresini kullanın."
     }
   },
   "team-invite": {
@@ -126,7 +126,7 @@
     },
     "tr-TR": {
       "subject": "UptimeFinch · Yeni bir talep geldi",
-      "body": "Yeni bir talep geldi. Talebi incelemek için yönetici panelindeki iletişim kutusunu açın."
+      "body": "Yeni bir talep geldi. Talebi incelemek için Platform Yönetimi’ndeki iletişim kutusunu açın."
     }
   }
 }

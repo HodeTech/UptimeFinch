@@ -2,7 +2,7 @@ import { randomToken } from '../../lib/crypto.ts';
 import { PLANS } from '../../domain/plans.ts';
 import { check, day, email, mailbox, minute, type Store } from '../core.ts';
 import { activeStaff, operationAllowed, type OperationAuthority } from './operations.ts';
-import { render, type Variables, type CodeKind } from './content.ts';
+import { render, edition, type Variables, type CodeKind } from './content.ts';
 import { canRecover } from '../accounts/recovery.ts';
 import { accepting } from '../admissions/entry.ts';
 import { liveDisplay, dependencyDeadlines } from '../monitoring/history.ts';
@@ -55,13 +55,25 @@ export interface Job {
   cancel: number;
   message: string | null;
   revision: number;
+  updated: number | null;
+  everDelivered: number;
   reason: string | null;
 }
 export function registerFeed(store: Store, scope: string) {
   store.db.run('INSERT OR IGNORE INTO hc_feed(scope) VALUES(?)', [scope]);
 }
 export function blocked(store: Store, scope: string, recipient: string) {
-  return !!store.db.get('SELECT 1 FROM hc_stop WHERE scope=? AND recipient=?', [scope, recipient]);
+  return !!store.db.get(
+    "SELECT 1 FROM hc_stop WHERE recipient=? AND (scope=? OR reason IN ('complained','suppressed'))",
+    [recipient, scope]
+  );
+}
+export function allowedAddress(store: Store, scope: string, to: string) {
+  if (scope.endsWith('/production') || /@(?:[a-z0-9-]+\.)*(?:example\.(?:org|com|net)|test|invalid)$/u.test(to))
+    return true;
+  registerFeed(store, scope);
+  store.db.run('UPDATE hc_feed SET syntheticDrops=syntheticDrops+1 WHERE scope=?', [scope]);
+  return false;
 }
 export function enqueue(
   store: Store,
@@ -81,11 +93,7 @@ export function enqueue(
   const expires = Math.floor(Math.min(deadline, now + minutes * minute) / 1000) * 1000;
   if (expires <= now + 5000) return;
   check(store.db.raw.isTransaction && email(to) === to);
-  if (
-    !route.scope.endsWith('/production') &&
-    !/@(?:[a-z0-9-]+\.)*(?:example\.(?:org|com|net)|test|invalid)$/u.test(to)
-  )
-    return;
+  if (!allowedAddress(store, route.scope, to)) return;
   const recipient = store.hash('hc-recipient', to);
   registerFeed(store, route.scope);
   if (blocked(store, route.scope, recipient)) return;
@@ -119,7 +127,7 @@ export function enqueue(
       sealed,
       store.hash('hc-key', key),
       store.seal('hc-key/' + id, key),
-      variables.kind + '/1',
+      edition(variables.kind),
       language,
       route.policyRevision,
       authority.kind === 'operations' && authority.event === 'staff-inquiry'
@@ -127,7 +135,12 @@ export function enqueue(
         : null,
     ]
   );
-  if (!inserted.changes) return;
+  if (!inserted.changes) {
+    // A cutover must not repeat a business action accepted in a different provider namespace.
+    if (store.db.get('SELECT 1 FROM hc_outbox WHERE business=? AND scope<>?', [stamp, route.scope]))
+      store.db.run("UPDATE hc_feed SET phase='held',version=version+1 WHERE scope=?", [route.scope]);
+    return;
+  }
   // A new incident state or sign-in challenge supersedes the older handoff even during I/O.
   store.db.run(
     `UPDATE hc_outbox SET cancel=1,due=? WHERE series=? AND id<>?
@@ -277,9 +290,8 @@ export function eligible(store: Store, job: Job) {
       return (
         !!c.register &&
         !staff &&
-        (store.config.operations
-          ? accepting(store, c.plan)
-          : !!store.config.customers?.some((u) => u.email === c.email))
+        accepting(store, c.plan) &&
+        (store.config.operations || !!store.config.customers?.some((u) => u.email === c.email))
       );
     if (c.register) return false;
     return a.portal === 'admin' ? !!staff && store.credential(staff) === a.credential : !!c.principal && !staff;

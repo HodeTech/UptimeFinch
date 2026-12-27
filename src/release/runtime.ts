@@ -17,15 +17,15 @@ export const runDir = required('RUNTIME_DIRECTORY'),
 export const publicDirectory = () => required('UF_PUBLIC');
 export function held() {
   try {
-    return readdirSync(required('UF_CONTROL')).some((flag) => ['hold', 'deploying', 'reprove'].includes(flag));
+    return readdirSync(required('UF_CONTROL')).some((flag) => ['hold', 'deploying', 'reprove', 'mail-reconcile'].includes(flag));
   } catch {
     return true;
   }
 }
-export function recovering() {
+export function recovering(mail = false) {
   try {
     const flags = readdirSync(required('UF_CONTROL'));
-    return flags.includes('hold') && flags.includes('reprove') && !flags.includes('deploying');
+    return (!mail || flags.includes('mail-reconcile')) && flags.includes('hold') && flags.includes('reprove') && !flags.includes('deploying');
   } catch {
     return false;
   }
