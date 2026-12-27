@@ -186,6 +186,20 @@ const readOnly = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOC
 function owned(stat: Stats) {
   return stat.uid === process.getuid?.() || stat.uid === 0;
 }
+// LoadCredential may give the service a named ACL. The group bits then show
+// the ACL mask. Trust this layout only on the writer's root-managed directory.
+function writerAcl(dir: string, parent: Stats) {
+  return (
+    process.platform === 'linux' &&
+    dir === '/run/credentials/uf-writer.service' &&
+    dir === process.env.CREDENTIALS_DIRECTORY &&
+    parent.uid === 0 && parent.gid === 0 &&
+    (parent.mode & 0o7777) === 0o550 &&
+    (process.getuid?.() ?? 0) !== 0 &&
+    (process.getgid?.() ?? 0) !== 0 &&
+    process.getgroups?.().includes(0) === false
+  );
+}
 function fileError(error: unknown) {
   if (error instanceof MailError) return error;
   switch ((error as NodeJS.ErrnoException)?.code) {
@@ -200,12 +214,15 @@ function fileError(error: unknown) {
       return trust('file');
   }
 }
-function identityFiles(prefix: string): Identity {
+function identityFiles(prefix: string, acl: boolean): Identity {
   const file = (suffix: string) => {
     const fd = openSync(prefix + '-' + suffix, readOnly);
     try {
       const stat = fstatSync(fd);
-      if (!owned(stat) || ![0o400, 0o600].includes(stat.mode & 0o7777)) throw trust('mode');
+      const mode = stat.mode & 0o7777;
+      const permitted = acl ? stat.uid === 0 && stat.gid === 0 && mode === 0o440
+        : owned(stat) && (mode === 0o400 || mode === 0o600);
+      if (!permitted) throw trust('mode');
       if (!stat.isFile() || stat.size <= 0 || stat.size > (suffix === 'token' ? 256 : 65536)) throw trust('file');
       return readFileSync(fd);
     } finally {
@@ -230,13 +247,14 @@ export function loadIdentities(profile: Profile, dir = process.env.CREDENTIALS_D
     const fd = openSync(dir, readOnly | constants.O_DIRECTORY);
     try {
       const parent = fstatSync(fd);
-      if (!owned(parent) || (parent.mode & 0o7777) !== 0o700) throw trust('mode');
+      const acl = writerAcl(dir, parent);
+      if (!acl && (!owned(parent) || ![0o500, 0o700].includes(parent.mode & 0o7777))) throw trust('mode');
       // Pin the directory on the systemd host. Check the full path again before returning any identity.
       const base = process.platform === 'linux' ? '/proc/self/fd/' + fd : dir;
       const ids: Identities = {};
       for (const r of rights) {
         try {
-          ids[r] = identityFiles(base + '/hc-' + profile + '-' + r);
+          ids[r] = identityFiles(base + '/hc-' + profile + '-' + r, acl);
         } catch (error) {
           // One unavailable grant must not disable independent status or cancellation rights.
           ids.faults ??= {};

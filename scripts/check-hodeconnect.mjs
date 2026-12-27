@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomBytes, X509Certificate } from 'node:crypto';
 import { once } from 'node:events';
-import { realpathSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, realpathSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { delimiter, isAbsolute, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import pg from 'pg';
@@ -29,6 +29,23 @@ assert.equal(
   revision
 );
 
+function pnpmPath() {
+  for (const bin of (process.env.PATH ?? '').split(delimiter)) {
+    if (!isAbsolute(bin)) continue;
+    try {
+      const file = realpathSync(join(bin, 'pnpm'));
+      const stat = statSync(file);
+      if (!stat.isFile() || ![0, process.getuid()].includes(stat.uid) || (stat.mode & 0o022)) continue;
+      accessSync(file, constants.X_OK);
+      return file;
+    } catch {
+      // Absent, broken or inaccessible candidate. Continue to the next absolute directory.
+    }
+  }
+  throw new Error('Put a private, executable pnpm installation on PATH for the offline check.');
+}
+
+const pnpm = pnpmPath();
 async function build(dir) {
   // Neither an ignored dist/ nor uncommitted changes can alter this exercise.
   const run = (command, ...args) =>
@@ -55,13 +72,7 @@ async function build(dir) {
   ];
   run('/usr/bin/git', '-C', root, 'archive', '-o', join(dir, 'source.tar'), revision, '--', ...inputs);
   run('/usr/bin/tar', '-xf', 'source.tar');
-  run(
-    existsSync('/opt/homebrew/bin/pnpm') ? '/opt/homebrew/bin/pnpm' : '/usr/local/bin/pnpm',
-    'install',
-    '--offline',
-    '--frozen-lockfile',
-    '--ignore-scripts'
-  );
+  run(pnpm, 'install', '--offline', '--frozen-lockfile', '--ignore-scripts');
   run(join(dir, 'node_modules/.bin/tsc'));
   const source = (name) => import(pathToFileURL(join(dir, 'dist', name + '.js')).href);
   const { server } = await source('src/api/http');

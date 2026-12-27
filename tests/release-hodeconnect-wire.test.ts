@@ -102,8 +102,10 @@ test('credential directories, ancestors and individual files fail closed without
   });
   assert.throws(() => loadIdentities('accounts', dir + '/missing'), { code: 'trust', detail: 'missing' });
   assert.throws(() => loadIdentities('accounts', 'relative'), { code: 'trust', detail: 'missing' });
-  chmodSync(dir, 0o755);
-  assert.throws(() => loadIdentities('accounts', dir), { code: 'trust', detail: 'mode' });
+  for (const mode of [0o755, 0o550, 0o750]) {
+    chmodSync(dir, mode);
+    assert.throws(() => loadIdentities('accounts', dir), { code: 'trust', detail: 'mode' });
+  }
   chmodSync(dir, 0o700);
   const file = dir + '/hc-accounts-events.read-token';
   const checkFailure = async (detail: string) => {
@@ -114,8 +116,10 @@ test('credential directories, ancestors and individual files fail closed without
   await checkFailure('missing');
   writeFileSync(file, randomToken(), { mode: 0o700 });
   await checkFailure('mode');
-  chmodSync(file, 0o640);
-  await checkFailure('mode');
+  for (const mode of [0o640, 0o440, 0o644]) {
+    chmodSync(file, mode);
+    await checkFailure('mode');
+  }
   chmodSync(file, 0o600);
   writeFileSync(file, 'a'.repeat(257));
   await checkFailure('file');
@@ -174,6 +178,12 @@ subjectAltName=IP:127.0.0.1
       writeFileSync(dir + '/hc-accounts-' + right + '-' + suffix, content, { mode: suffix === 'token' ? 0o600 : 0o400 });
   }
   const ids = loadIdentities('accounts', dir);
+  chmodSync(dir, 0o500);
+  try {
+    assert.deepEqual(loadIdentities('accounts', dir), ids);
+  } finally {
+    chmodSync(dir, 0o700);
+  }
   const calls: Array<{ method?: string; url?: string; key?: string; body: string; valid: boolean }> = [];
   let answer: unknown;
   let status = 200;

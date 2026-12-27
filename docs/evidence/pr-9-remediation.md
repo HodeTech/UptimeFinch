@@ -18,7 +18,11 @@ Three owner-supplied reports and seven open review threads were checked against 
 | O10–O13, E, F | Apply the same plan list to preview, public site, sign-in, invitation, portal and contact. Preserve unsaved fields and validated manifest metadata on full hold. A rejected upload identifies the plan field and keeps the preview available. Verify translated recovery, keyboard focus, responsive pricing, FAQ and inquiry status |
 | O15, H | Restore the original HodeMail decision date and record the later product name. Separate read-only access and exploratory data from host acceptance. Keep engineering, subscriber requirements and hosted permissions distinct. Use English for canonical handoff and evidence |
 
+Five follow-up comments on `18f690b` identified missing installation of the final offline result, cancellation consequences of drain, the wrong portal for held-plan verification, pnpm portability and the systemd credential ACL layout. The runbooks now cover all three procedures. The paired checker resolves the pnpm executable before use. The writer accepts named ACLs only at the canonical systemd location with root-owned read-only modes and an unprivileged writer.
+
 ## Observed locally
+
+- After the follow-up changes, typecheck, lint and 897 tests passed. Coverage mapped 64,360 of 67,311 lines. A network-isolated Linux fixture applied a named POSIX ACL for an unprivileged writer, loaded all four grants and rejected a writable mask on one grant without disabling the other three. No hosted unit was started.
 
 - `847f605` passed production and shared archive verification, including the packaged v2 writer with missing grants, sealed pending intent, invalid ciphertext rejection, populated quarantine, rollback and held activation. `65d7331` tightened staff eligibility and added validated manifest recovery. Both archive checks passed again at `6f03b2c`.
 - Node 22.23.1 on `65d7331` passed typecheck, lint and 897 tests. The separate coverage run executed 64,337 of 67,282 mapped lines (95.62%). A follow-up run with redacted refusal codes and simplified control flow passed 897 tests and covered 64,349 of 67,293 mapped lines. Browser scripts are exercised by browser checks outside the Node LCOV report.
