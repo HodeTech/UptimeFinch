@@ -67,6 +67,7 @@ export function mailHealth(store: Store) {
    count(*) FILTER(WHERE state='review' OR reason LIKE 'reconcile_%' OR state='unknown' OR uncertain OR (cancel AND state IN ${inFlight})) unresolved,
    count(*) FILTER(WHERE state IN ('complained','suppressed','bounced')) suppressed,
    count(*) FILTER(WHERE admitted IS NOT NULL) admitted,
+   count(*) FILTER(WHERE admitted IS NOT NULL AND classified) classified,
    count(*) FILTER(WHERE (state IN ('failed','bounced','complained','suppressed') OR state='stopped' AND reason NOT IN('ineligible','barrier','expired','prior_api','prior_closed','review_closed','restore')) AND updated>?) recent_failures,
    coalesce(max(max(0,(admitted-created)/1000)),0) max_admission_seconds,
    count(*) FILTER(WHERE submission IS NOT NULL) submissions,
@@ -84,7 +85,8 @@ export function mailHealth(store: Store) {
       [now - day, now, now - 60 * minute, scope, profile]
     )!;
     const health = db.get<Record<string, number>>(
-      `SELECT (phase<>'live' OR fault IS NOT NULL OR p.writeFault IS NOT NULL OR p.lookupFault IS NOT NULL
+      `SELECT (phase<>'live' OR fault IS NOT NULL OR p.writeFault IS NOT NULL OR (p.lookupFault IS NOT NULL
+         AND EXISTS(SELECT 1 FROM hc_outbox u WHERE u.scope=f.scope AND u.purpose=p.purpose AND u.uncertain AND u.state='pending'))
          OR controlFault IS NOT NULL OR cancelFault IS NOT NULL) held,
    p.acceptedTotal accepted_total,p.deliveredTotal delivered_total,p.syntheticDrops synthetic_drops_total,
    coalesce((?-polled)/1000, -1) feed_seconds,lag/1000 lag_seconds,coalesce((p.identityEnd-?)/1000,0) identity_seconds,

@@ -37,6 +37,7 @@ function apply(store: Store, scope: string, m: Message, historical = false) {
   if (!job) return false;
   check(m.reference === job.id && Date.parse(m.expiresAt) === job.expires, 409);
   check(job.admitted === Date.parse(m.acceptedAt), 409);
+  if (!historical && job.reason !== 'review_closed' && m.revision === job.revision) check(m.state === job.state, 409);
   // A delayed complaint still has an effect even when the projection is newer.
   if (['bounced', 'complained', 'suppressed'].includes(m.state)) {
     db.run(
@@ -50,13 +51,13 @@ function apply(store: Store, scope: string, m: Message, historical = false) {
       [store.now, scope, Number(m.state !== 'bounced'), job.recipient]
     );
   }
-  if (!historical && job.reason !== 'review_closed' && m.revision === job.revision) check(m.state === job.state, 409);
   if (m.state === 'delivered' && job.reason !== 'review_closed') countDelivery(store, job);
   // Prior generations may establish suppression, never a new revision floor.
   if (historical) return true;
   if (job.reason === 'review_closed') return true;
   if (m.revision >= job.revision) {
-    const dispatchRace = !!job.cancel && m.state === 'dispatching' && job.state !== 'dispatching';
+    const dispatchRace = !!job.cancel && m.state !== job.state &&
+      (m.state === 'dispatching' || (job.cancelCheck === 2 && ['queued', 'retry_wait', 'scheduled'].includes(m.state)));
     seekProof(store, job, m.state, dispatchRace);
   }
   if (m.revision > job.revision)
@@ -213,7 +214,7 @@ export function recoverFeed(store: Store, prior: Feed, restore = false) {
       );
       db.run(
         `UPDATE hc_outbox SET cancel=1,payload=NULL,authority=NULL,reason=CASE WHEN reason LIKE 'reconcile_%' OR reason='review_closed' THEN reason ELSE 'restore' END,
-      cancelCheck=0,due=0,
+      cancelCheck=0,result=NULL,due=0,
       intentKey=CASE WHEN attempts>0 THEN intentKey END,
       state=CASE WHEN message IS NOT NULL THEN state WHEN attempts=0 OR (state='stopped' AND uncertain=0 AND intentKey IS NULL) THEN 'stopped' ELSE 'review' END WHERE scope=? AND api=2`,
         [prior.scope]

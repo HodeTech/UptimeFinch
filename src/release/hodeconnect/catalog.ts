@@ -94,6 +94,9 @@ function validateOwnership(routes: Routes, scope: string) {
 
 export interface Classification { key: string; version: string }
 export interface Capabilities {
+  defaultProfile?: string;
+  defaultAddress?: string;
+  validitySeconds?: number;
   classifications?: Classification[];
   oneClickOrigins?: string[];
   apiVersion: number;
@@ -104,7 +107,7 @@ export interface Capabilities {
   retentionDays: number;
   quota: { revision: number; mode: string };
   content: string[];
-  senders: { profile: string; address: string; class: string; replyProfiles: string[] }[];
+  senders: { profile: string; address: string; name?: string; class: string; replyProfiles: string[] }[];
   copies: boolean;
   assets: boolean;
   schedule: boolean;
@@ -125,6 +128,7 @@ export function discover(route: Route, profile: Profile, right: string, cap: Cap
       Array.isArray(cap.content) &&
       Array.isArray(cap.senders)
   );
+  checkSenders(cap);
   if (right === 'messages.write') {
     check(cap.content.includes('direct') && cap.content.every((v) => v === 'direct' || v === 'template'));
     check(new Set(cap.content).size === cap.content.length);
@@ -136,12 +140,26 @@ export function discover(route: Route, profile: Profile, right: string, cap: Cap
   } else check(!cap.content.length && !cap.senders.length && !cap.classifications && !cap.oneClickOrigins);
 }
 
+const slug = (value: unknown) => typeof value === 'string' && /^[a-z][a-z0-9_-]{0,63}$/u.test(value);
+function checkSenders({ senders, defaultProfile, defaultAddress, validitySeconds }: Capabilities) {
+  if (validitySeconds !== undefined) check(Number.isSafeInteger(validitySeconds) && validitySeconds > 0);
+  for (const sender of senders) {
+    check(slug(sender.profile) && typeof sender.address === 'string' && /^[^\s@]+@[^\s@]+$/u.test(sender.address));
+    check(sender.name === undefined || typeof sender.name === 'string');
+    check(['identity', 'transactional', 'notification'].includes(sender.class));
+    check(Array.isArray(sender.replyProfiles) && sender.replyProfiles.every(slug));
+  }
+  if (defaultProfile !== undefined || defaultAddress !== undefined)
+    check(senders.filter((s) => (defaultProfile === undefined || defaultProfile === s.profile)
+      && (defaultAddress === undefined || defaultAddress === s.address)).length === 1);
+}
+
 function checkCatalog({ classifications, oneClickOrigins }: Capabilities) {
   if (classifications !== undefined) {
     check(Array.isArray(classifications) && classifications.length > 0 && classifications.length <= 256);
     const pairs = new Set<string>();
     for (const c of classifications) {
-      check(typeof c.key === 'string' && /^[a-z][a-z0-9_-]{0,63}$/u.test(c.key) &&
+      check(slug(c.key) &&
         typeof c.version === 'string' && /^[1-9]\d{0,8}$/u.test(c.version) && Object.keys(c).length === 2);
       pairs.add(c.key + '/' + c.version);
     }

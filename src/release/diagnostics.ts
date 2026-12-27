@@ -208,6 +208,7 @@ export function diagnostics(admin: Hono, store: Store, m: Telemetry) {
       oldest_seconds: tr('Oldest job (s)', 'En eski iş (sn)'),
       unresolved: tr('Needs review', 'İnceleme bekleyen'),
       suppressed: tr('Suppressed', 'Engellenen'),
+      classified: tr('Classified admissions', 'Türü kayıtlı kabuller'),
       admitted: tr('Recipient receipts', 'Alıcı kayıtları'),
       delivered: tr('Delivered', 'Ulaşan'),
       stopped: tr('Stopped', 'Durdurulan'),

@@ -94,6 +94,12 @@ export class MailError extends Error {
     super('HodeConnect ' + code);
   }
 }
+// Cancellation or replay can supersede a row while its request is in flight.
+// A withdrawn grant or server-wide pause still applies to the session.
+export function sessionFailure(error: unknown): error is MailError {
+  return error instanceof MailError &&
+    (error.status === 401 || error.status === 403 || error.status === 429 || error.code === 'trust' || error.retry > 0);
+}
 function trust(detail: TrustFault, status = 0) {
   return new MailError(status, 'trust', 0, detail);
 }

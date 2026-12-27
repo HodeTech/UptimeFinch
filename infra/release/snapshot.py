@@ -84,6 +84,7 @@ def verify_schema(dest):
         (24, "hc_outbox", "everDelivered"),
         (25, "hc_profile", "scope purpose acceptedTotal deliveredTotal syntheticDrops writeRetry writeFailures writeFault "
                            "lookupRetry lookupFailures lookupFault identityEnd"),
+        (25, "hc_outbox", "classified"),
         (25, "hc_event", "fingerprint"),
         (25, "hc_cursor", "scope digest seen"),
         (25, "hc_proof", "job scope generation due attempts state cancellationRequested providerAcceptedAt deliveredAt fault"),

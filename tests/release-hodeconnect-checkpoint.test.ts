@@ -90,6 +90,9 @@ test('checkpoint validation binds a sealed classification to its exact direct co
   assert.equal(data.classification.key, 'sign-in-code');
   const valid = check();
   assert.equal(valid.status, 0, valid.stderr);
+  store.db.run('UPDATE hc_outbox SET classified=0 WHERE id=?', [id]);
+  assert.equal(check().status, 1);
+  store.db.run('UPDATE hc_outbox SET classified=1 WHERE id=?', [id]);
   data.classification.version = Number(data.classification.version);
   sealed.body = JSON.stringify(data);
   store.db.run('UPDATE hc_outbox SET payload=? WHERE id=?', [store.seal(scope, JSON.stringify(sealed)), id]);

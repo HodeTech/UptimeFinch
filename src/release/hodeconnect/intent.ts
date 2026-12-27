@@ -39,6 +39,7 @@ export interface Job {
   policyRevision: number;
   locale: Locale;
   edition: string;
+  classified: number;
   checks: number;
   cancelCheck: number;
   result: string | null;
@@ -120,11 +121,12 @@ export function enqueue(store: Store, intent: MailIntent) {
   const id = randomToken(24);
   const series = store.hash('hc-series', JSON.stringify([profile, recipient, subject]));
   const stamp = store.hash('hc-business', JSON.stringify([series, business]));
+  const classified = route.classify?.includes(variables.kind) ?? false;
   const body = JSON.stringify({
     sender: { profile, address: route.address },
     to: [{ address: to }],
     content: render(language, variables),
-    ...(route.classify?.includes(variables.kind) && {
+    ...(classified && {
       classification: classification(variables.kind),
     }),
     reference: id,
@@ -133,8 +135,8 @@ export function enqueue(store: Store, intent: MailIntent) {
   const sealed = store.seal('hc-body/' + id, JSON.stringify({ key, body }));
   const auth = store.seal('hc-auth/' + id, JSON.stringify(authority));
   const inserted = store.db.run(
-    `INSERT INTO hc_outbox(id,scope,purpose,business,recipient,series,created,expires,due,authority,payload,api,keyHash,intentKey,edition,locale,policyRevision,related)
- VALUES(?,?,?,?,?,?,?,?,?,?,?,2,?,?,?,?,?,?) ON CONFLICT(business) DO NOTHING`,
+    `INSERT INTO hc_outbox(id,scope,purpose,business,recipient,series,created,expires,due,authority,payload,api,keyHash,intentKey,edition,classified,locale,policyRevision,related)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,2,?,?,?,?,?,?,?) ON CONFLICT(business) DO NOTHING`,
     [
       id,
       route.scope,
@@ -150,6 +152,7 @@ export function enqueue(store: Store, intent: MailIntent) {
       store.hash('hc-key', key),
       store.seal('hc-key/' + id, key),
       edition(variables.kind),
+      Number(classified),
       language,
       route.policyRevision,
       authority.kind === 'operations' && authority.event === 'staff-inquiry'

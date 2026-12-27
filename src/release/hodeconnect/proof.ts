@@ -1,5 +1,5 @@
 import { day, minute, type Store } from '../core.ts';
-import { MailError, type Client, type Delivery } from './client.ts';
+import { MailError, sessionFailure, type Client, type Delivery } from './client.ts';
 import { retentionDays } from './catalog.ts';
 import type { Job } from './intent.ts';
 
@@ -32,12 +32,13 @@ interface Pending extends Job {
   cancellationRequested: number;
 }
 
+const readable = "(f.phase='live' OR (f.phase='held' AND j.reason='policy_drift' AND j.cancel=1))";
 function pending(store: Store, scope: string) {
   return store.db.get<Pending>(
     `SELECT j.*,p.generation,p.attempts proofAttempts,p.providerAcceptedAt,p.deliveredAt,p.cancellationRequested
      FROM hc_proof p INDEXED BY hc_proof_due JOIN hc_outbox j ON j.id=p.job AND j.scope=p.scope
      JOIN hc_feed f ON f.scope=p.scope AND f.generation=p.generation
-     WHERE p.scope=? AND p.due<=? AND j.admitted>? AND f.phase='live' AND j.message IS NOT NULL
+     WHERE p.scope=? AND p.due<=? AND j.admitted>? AND ${readable} AND j.message IS NOT NULL
      AND j.reason IS NOT 'review_closed' AND coalesce(j.reason,'') NOT LIKE 'reconcile_%'
      ORDER BY p.due LIMIT 1`,
     [scope, store.now, store.now - retentionDays * day]
@@ -45,7 +46,9 @@ function pending(store: Store, scope: string) {
 }
 
 function nextRead(store: Store, job: Pending, minimum = 0) {
-  const delay = Math.max(minimum, Math.min(6 * 60, 2 ** job.proofAttempts) * minute);
+  // Leave room for an independent fact after an extended feedback outage.
+  const later = [day, 7 * day, 20 * day];
+  const delay = Math.max(minimum, later[job.proofAttempts - 8] ?? 2 ** job.proofAttempts * minute);
   const due = store.now + delay;
   return job.proofAttempts < 11 && due < job.admitted! + retentionDays * day ? due : null;
 }
@@ -74,7 +77,7 @@ export async function readProof(store: Store, scope: string, connect: () => Prom
   if (!job) return 'idle';
   const current = () => permitted() && store.db.get(
     `SELECT 1 FROM hc_proof p JOIN hc_feed f USING(scope,generation) JOIN hc_outbox j ON j.id=p.job
-     WHERE p.job=? AND p.generation=? AND j.epoch=? AND p.attempts=? AND f.phase='live'`,
+     WHERE p.job=? AND p.generation=? AND j.epoch=? AND p.attempts=? AND ${readable}`,
     [job.id, job.generation, job.epoch, job.proofAttempts]
   );
   try {
@@ -85,11 +88,16 @@ export async function readProof(store: Store, scope: string, connect: () => Prom
     store.db.transaction(() => record(store, job, value));
     return 'evidence';
   } catch (err) {
-    if (!current()) return 'stale';
-    const error = err instanceof MailError ? err : new MailError();
-    const due = error.status === 404 ? null : nextRead(store, job, error.retry);
-    store.db.run('UPDATE hc_proof SET fault=?,attempts=attempts+1,due=? WHERE job=?', [error.code, due, job.id]);
-    if (error.status === 401 || error.status === 403 || error.code === 'trust') throw error;
-    return 'failed';
+    return proofFailure(store, job, err, !!current());
   }
+}
+
+function proofFailure(store: Store, job: Pending, err: unknown, fresh: boolean) {
+  if (!fresh && sessionFailure(err)) throw err;
+  if (!fresh) return 'stale';
+  const error = err instanceof MailError ? err : new MailError();
+  const due = error.status === 404 ? null : nextRead(store, job, error.retry);
+  store.db.run('UPDATE hc_proof SET fault=?,attempts=attempts+1,due=? WHERE job=?', [error.code, due, job.id]);
+  if (sessionFailure(error)) throw error;
+  return 'failed';
 }

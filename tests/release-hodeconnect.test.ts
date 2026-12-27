@@ -384,7 +384,9 @@ test('write identity denial blocks further attempts until restart with working c
   assert.equal(mailHealth(store).hodeconnect_attention, 1);
   api.discovery = original;
   advance(1000);
-  assert.equal(await worker(store, 'accounts', () => api)(), 'admitted');
+  const restarted = worker(store, 'accounts', () => api);
+  assert.equal(await restarted.events(), 'empty');
+  assert.equal(await restarted.work(), 'admitted');
   assert.equal(feed(store, scope).cursor, 'a'.repeat(16));
 });
 test('lookup miss permits a bounded byte-identical attempt only while authorized', async (t) => {
@@ -622,7 +624,9 @@ test('drain stamps original pending work even when restarted before the next tic
   await step();
   assert.equal(current().cancel, 1);
   route.mode = 'send';
-  assert.equal(await worker(store, 'accounts', () => api)(), 'stopped');
+  const restarted = worker(store, 'accounts', () => api);
+  assert.equal(await restarted.events(), 'empty');
+  assert.equal(await restarted.work(), 'stopped');
 });
 test('cancel revocation does not disable authorized event polling or status reading', async (t) => {
   const { step, api, access, store } = example(t);
@@ -850,7 +854,7 @@ for (const denied of ['events', 'status'] as const)
     route.mode = 'drain';
     const next = worker(store, 'accounts', () => api);
     if (denied === 'events') store.db.run('UPDATE hc_feed SET polled=NULL');
-    if (denied === 'events') assert.equal(await next(), 'failed');
+    assert.equal(await next.events(), denied === 'events' ? 'failed' : 'empty');
     advance(3000);
     assert.equal(await next(), 'cancelled');
     assert.equal(current().state, 'cancelled');
@@ -935,7 +939,9 @@ test('status throttling cannot block a valid cancellation, including after resta
     if (part === 'status') throw new MailError(429, 'throttled', 60000);
     return discovery(part);
   };
-  assert.equal(await worker(store, 'accounts', () => api)(), 'cancelled');
+  const restarted = worker(store, 'accounts', () => api);
+  await restarted.events();
+  assert.equal(await restarted(), 'cancelled');
   assert.ok(feed(store, scope).controlRetry > store.now);
   assert.equal(feed(store, scope).cancelRetry, 0);
   assert.equal(current().state, 'cancelled');
@@ -1266,11 +1272,13 @@ test('classification is sealed before validation, held until advertised and neve
   route.classify = [];
   advance(minute);
   api.discovery = async (part) => ({ ...await discover(part), classifications: [{ key: 'sign-in-code', version: '2' }] });
-  const resume = worker(store, 'accounts', () => api);
-  await resume.events();
-  assert.equal(await resume.work(), 'admitted');
+  await run.events();
+  assert.equal(await run.work(), 'admitted');
   assert.equal(requests[0]!.body, body);
   assert.equal(mailHealth(store).hc_accounts_classification_held, 0);
+  assert.equal(mailHealth(store).hc_accounts_classified, 1);
+  assert.equal(current().payload, null);
+  assert.equal(current().classified, 1);
 });
 
 test('existing unclassified intent stays byte-identical after catalog opt-in', async (t) => {
@@ -1283,6 +1291,8 @@ test('existing unclassified intent stays byte-identical after catalog opt-in', a
   assert.equal(await run.work(), 'admitted');
   assert.equal(requests[0]!.body, body);
   assert.equal(JSON.parse(body).classification, undefined);
+  assert.equal(current().classified, 0);
+  assert.equal(current().payload, null);
 });
 
 test('one owner and cursor serve two real intents with independent pacing, drain and counters', async (t) => {
@@ -1637,4 +1647,171 @@ test('scheduled control queries use profile-specific indexes in a shared scope',
   assert.equal(plans.length, 3);
   for (const plan of plans) assert.match(plan, /scope=\? AND purpose=\?/u);
   assert.match(plans[1]!, /hc_reconcile_due/u);
+});
+
+test('the current event owner must authorize a fresh poll even immediately after restart', async (t) => {
+  const { store, run, access, api, route, requests, advance } = example(t);
+  route.eventOwner = 'accounts';
+  store.config.hodeConnect!.operations = { ...route };
+  await access();
+  await run.events();
+  const denied = worker(store, 'accounts', (part) => {
+    if (part === 'events') throw new MailError(403, 'forbidden');
+    return api;
+  });
+  assert.equal(await denied.work(), 'idle');
+  assert.equal(await denied.events(), 'failed');
+  assert.equal(await denied.work(), 'idle');
+  advance(2000);
+  const discovery = api.discovery;
+  api.discovery = async (part) => ({
+    ...await discovery(part), end: store.now + (part === 'events' ? 6000 : day),
+  });
+  const owner = worker(store, 'accounts', () => api);
+  assert.equal(await owner.events(), 'empty');
+  advance(7000);
+  assert.equal(await owner.work(), 'idle');
+  assert.equal(requests.length, 0);
+  api.discovery = discovery;
+  assert.equal(await owner.events(), 'empty');
+  assert.equal(await owner.work(), 'admitted');
+});
+
+test('a superseded status denial fences later sends even after a successful independent cancellation', async (t) => {
+  const { store, access, run, api, request, staff, advance, requests, current } = example(t);
+  await access();
+  await run.events();
+  await run.work();
+  let rejectStatus!: (error: MailError) => void;
+  api.status = () => new Promise((_, reject) => { rejectStatus = reject; });
+  const slow = run.status();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  store.db.run('UPDATE hc_outbox SET cancel=1,due=?', [store.now]);
+  assert.equal(await run.cancel(), 'cancelled');
+  rejectStatus(new MailError(403, 'forbidden'));
+  assert.equal(await slow, 'failed');
+  assert.equal(feed(store, scope).controlFault, 'forbidden');
+  assert.equal(current().state, 'cancelled');
+  await request('admin', '/access?lang=tr', { email: staff[0]!.email });
+  advance(3000);
+  assert.equal(await run.work(), 'idle');
+  assert.equal(requests.length, 1);
+});
+
+test('a final lookup miss exhausts the budget before a new POST can begin', async (t) => {
+  const { store, access, run, api, advance, current } = example(t);
+  await access();
+  await run.events();
+  api.submit = async () => { throw new MailError(); };
+  await run.work();
+  store.db.run('UPDATE hc_outbox SET checks=11');
+  advance(3000);
+  api.lookup = async () => { throw new MailError(404, 'missing'); };
+  assert.equal(await run.lookup(), 'review');
+  assert.equal(current().checks, 12);
+  assert.equal(current().attempts, 1);
+  assert.equal(current().payload, null);
+  assert.equal(current().reason, 'unresolved');
+});
+
+test('a late unknown predecessor blocks the same series after a retryable lookup miss', async (t) => {
+  const { store, access, run, api, advance, current, requests, events, response } = example(t);
+  await access();
+  await run.events();
+  await run.work();
+  const predecessor = response('unknown', 5);
+  store.db.run('UPDATE hc_outbox SET cancel=1,due=?', [store.now]);
+  assert.equal(await run.cancel(), 'cancelled');
+  advance(minute);
+  await access();
+  await run.events();
+  const send = api.submit;
+  api.submit = async (...args) => { await send(...args); throw new MailError(); };
+  assert.equal(await run.work(), 'unconfirmed');
+  api.lookup = async () => { throw new MailError(404, 'missing'); };
+  advance(2000);
+  assert.equal(await run.lookup(), 'reconciling');
+  assert.equal(current().lookup, 2);
+  advance(3000);
+  consume(store, feed(store, scope), events(predecessor));
+  assert.equal(await run.work(), 'idle');
+  assert.equal(requests.length, 2);
+});
+
+test('restore discards cached cancellation state while keeping the original lookup key', async (t) => {
+  const { store, access, run, api, advance, current, response } = example(t);
+  await access();
+  await run.events();
+  api.submit = async () => { throw new MailError(); };
+  await run.work();
+  const result = { id: 'sub_' + 's'.repeat(24), recipientCount: 1, results: [response('cancelled', 8)] };
+  store.db.run('UPDATE hc_outbox SET result=?,cancel=1', [JSON.stringify(result)]);
+  advance(2000);
+  recoverFeed(store, feed(store, scope), true);
+  assert.equal(current().result, null);
+  assert.ok(current().intentKey);
+  api.status = async () => response('queued', 5);
+  assert.equal(await run.events(), 'reconcile');
+  assert.equal(await run.events(), 'reconcile');
+  assert.equal(current().state, 'queued');
+  assert.equal(current().revision, 5);
+  assert.equal(current().cancel, 1);
+});
+
+test('a conflicting same-revision complaint has no effect outside its quarantined job', async (t) => {
+  const { store, access, run, api, current, response } = example(t);
+  await access();
+  await run.events();
+  await run.work();
+  const other = config('operations').scope;
+  store.db.run('INSERT INTO hc_feed(scope) VALUES(?)', [other]);
+  store.db.run(`INSERT INTO hc_outbox(id,scope,purpose,business,recipient,series,created,expires,due,api)
+    VALUES('other',?,'operations','other',?,'other',1,100,1,2)`, [other, current().recipient]);
+  const message = store.db.get<Job>("SELECT * FROM hc_outbox WHERE purpose='accounts'")!;
+  recoverFeed(store, feed(store, scope));
+  api.status = async () => ({ ...response('complained', 1), reference: message.id, expiresAt: utc(message.expires) });
+  assert.equal(await run.events(), 'reconcile');
+  assert.ok(store.db.get("SELECT 1 FROM hc_outbox WHERE reason='reconcile_conflict'"));
+  assert.equal(store.db.get('SELECT 1 FROM hc_stop'), undefined);
+  assert.equal(current().cancel, 0);
+});
+
+test('policy drift permits only evidence needed for the held cancellation and respects platform hold', async (t) => {
+  const { store, api, run, access, receipt, current } = example(t);
+  api.submit = async () => {
+    const value = receipt();
+    value.selection.policyRevision = 2;
+    return value;
+  };
+  api.cancel = async () => { throw new MailError(409, 'too_late'); };
+  api.delivery = async (id) => ({ id, state: 'retry_wait', cancellationRequested: false });
+  await access();
+  await run.events();
+  await run.work();
+  assert.equal(feed(store, scope).phase, 'held');
+  assert.equal(await run.cancel(), 'too_late');
+  store.onHold = () => true;
+  assert.equal(await run.proof(), 'idle');
+  store.onHold = () => false;
+  assert.equal(await run.proof(), 'evidence');
+  assert.equal(current().cancelCheck, 0);
+  assert.equal(feed(store, scope).phase, 'held');
+});
+
+test('a completed cancellation barrier retires the transient lookup alarm', async (t) => {
+  const { store, api, run, access, advance, current } = example(t);
+  await access();
+  await run.events();
+  api.submit = async () => { throw new MailError(); };
+  api.lookup = async () => { throw new MailError(503, 'unavailable'); };
+  await run.work();
+  advance(2000);
+  assert.equal(await run.lookup(), 'failed');
+  assert.equal(mailHealth(store).hc_accounts_held, 1);
+  store.db.run('UPDATE hc_outbox SET cancel=1,due=?', [store.now]);
+  assert.equal(await run.cancel(), 'stopped');
+  assert.equal(current().reason, 'barrier');
+  advance(3000);
+  await run.work();
+  assert.equal(mailHealth(store).hc_accounts_held, 0);
 });

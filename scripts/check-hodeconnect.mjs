@@ -203,8 +203,8 @@ async function login(route, client, deliver) {
     const cookie = response.headers.get('set-cookie').split(';')[0];
     assert.equal(store.db.get('SELECT 1 FROM letters'), undefined);
     const tick = worker(store, 'accounts', () => client);
-    assert.equal(await tick(), 'empty');
-    assert.equal(await tick(), 'admitted');
+    assert.equal(await tick.events(), 'empty');
+    assert.equal(await tick.work(), 'admitted');
     const mail = await deliver();
     assert.ok(mail.to.address === recipient && mail.from.address === route.address);
     const code = mail.text.match(/\b\d{6}\b/u)?.[0];
@@ -214,6 +214,9 @@ async function login(route, client, deliver) {
     assert.equal(await readFeed(store, client, feed(store, route.scope)), 'events');
     const row = store.db.get('SELECT * FROM hc_outbox');
     assert.equal(row.state, 'delivered');
+    assert.equal(await tick.proof(), 'evidence');
+    assert.ok(store.db.get("SELECT 1 FROM hc_proof WHERE job=? AND state='delivered'", [row.id]));
+    assert.ok(store.db.get("SELECT 1 FROM hc_profile WHERE purpose='accounts' AND acceptedTotal=1 AND deliveredTotal=1"));
     assert.equal(row.payload, null);
     assert.equal(row.intentKey, null);
     assert.equal(row.api, 2);

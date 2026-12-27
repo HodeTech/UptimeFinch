@@ -143,7 +143,7 @@ These [pinned migration lists](../../tests/release-contract-docs.test.ts) are SH
 | Platform | 22 | `403c77cc052d0bc176e570a25b2212a49a46c97bbf87db13870d5ccf6c1600e3` |
 | Platform | 23 | `77796ba64bf525ef313322f340e2bea37b9f1ffbf8df2142e615e1680b439ca9` |
 | Platform | 24 | `115356417934f9a418e0bdad036f7a55b8fed5e7a08f4134a53384f4d5fcbfa4` |
-| Platform | 25 | `7d26eff9920a001e425f6f6bd6d8856037726492eee20d6a8127bdaeda8e6c54` |
+| Platform | 25 | `6dbbbeeeb0f98d472229bd9001b496ea385ae4fb382b75cec214fa970c136bd1` |
 | Independent journal | 2 | `8e22fa54aa342c793f5281172ec8f7dbab724167c6c909b5a59815d8ebe20f9a` |
 | Independent journal | 3 | `8c9bfde5593b165d960e7973ebf7264d15f9f35f221884dddf0bb00db951775a` |
 | Independent journal | 4 | `49e182a79014a1c8e6276b6996925e52e4e79de641b260b45d2e12e052e0b033` |

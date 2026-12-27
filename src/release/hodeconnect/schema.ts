@@ -95,6 +95,7 @@ CREATE INDEX hc_stop_recipient ON hc_stop(recipient,reason);
 
 export const mailEvidenceSchema = `
 ALTER TABLE hc_event ADD COLUMN fingerprint TEXT;
+ALTER TABLE hc_outbox ADD COLUMN classified INTEGER NOT NULL DEFAULT 0 CHECK(classified IN (0,1));
 CREATE TABLE hc_profile(
  scope TEXT NOT NULL REFERENCES hc_feed, purpose TEXT NOT NULL,
  acceptedTotal INTEGER NOT NULL DEFAULT 0, deliveredTotal INTEGER NOT NULL DEFAULT 0,

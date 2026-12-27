@@ -268,7 +268,11 @@ export function inbox(app: Hono, store: Store) {
         `SELECT state,count(*) n FROM (
           SELECT state FROM letters WHERE reference=?
           UNION ALL SELECT CASE
-            WHEN state IN ('unknown','review','failed','bounced','suppressed','complained') THEN state
+            WHEN reason LIKE 'reconcile_%' OR state='review' THEN 'review'
+            WHEN state='stopped' AND reason IN ('prior_api','restore','review_closed','prior_closed') THEN 'stopped'
+            WHEN uncertain AND NOT cancel THEN 'unknown'
+            WHEN reason='classification' AND NOT cancel THEN 'held'
+            WHEN state IN ('unknown','failed','bounced','suppressed','complained') THEN state
             WHEN state='cancelled' THEN 'canceled'
             WHEN deliveredAt IS NOT NULL OR state='delivered' THEN 'delivered'
             WHEN cancel AND (uncertain OR state IN ('pending','queued','scheduled','dispatching','retry_wait')) THEN 'cancelling'
@@ -276,7 +280,6 @@ export function inbox(app: Hono, store: Store) {
             WHEN admitted IS NOT NULL AND state IN ('queued','dispatching','retry_wait') THEN 'admitted'
             WHEN state='expired' OR (state='stopped' AND reason='expired') THEN 'expired'
             WHEN state='scheduled' THEN state
-            WHEN state='stopped' AND reason IN ('prior_api','restore') THEN 'stopped'
             WHEN state='stopped' AND reason NOT IN ('ineligible','barrier') THEN 'failed'
             WHEN state IN ('cancelled','stopped') THEN 'canceled'
             WHEN state IN ('pending','queued','retry_wait','dispatching') THEN 'queued'

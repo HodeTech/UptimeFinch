@@ -1,7 +1,7 @@
 import { AppError } from '../../lib/errors.ts';
 import { check, day, minute, type Store } from '../core.ts';
 import { type Profile, type Route } from './catalog.ts';
-import { MailError, type Client, type Limits, type Receipt } from './client.ts';
+import { MailError, sessionFailure, type Client, type Limits, type Receipt } from './client.ts';
 import { feed, admit, readFeed, recoverFeed, inFlight, updateStatus, quarantine, type Feed } from './feed.ts';
 import { readProof, seekProof } from './proof.ts';
 import { eligible, registerProfile, type Job } from './intent.ts';
@@ -78,7 +78,7 @@ function choose(store: Store, scope: string, profile: Profile, writing: boolean,
  AND (reason IS NULL OR reason NOT LIKE 'reconcile_%')
  AND (NOT ? OR (state='pending' AND (NOT uncertain OR (lookup=2 AND NOT cancel))))
  AND ((state='pending' AND (? OR uncertain AND lookup<>2 OR cancel OR expires<=?)) OR state IN ${inFlight})
- AND (state<>'pending' OR cancel OR uncertain OR expires<=? OR NOT EXISTS(SELECT 1 FROM hc_outbox p INDEXED BY hc_predecessor WHERE p.series=j.series
+ AND (state<>'pending' OR cancel OR (uncertain AND lookup<>2) OR expires<=? OR NOT EXISTS(SELECT 1 FROM hc_outbox p INDEXED BY hc_predecessor WHERE p.series=j.series
  AND p.rowid<j.rowid AND (p.uncertain OR p.state IN ${inFlight} OR p.state='review')))
  ORDER BY (cancel AND state IN ('pending','scheduled','queued','retry_wait')) DESC,
    (state='pending') DESC,uncertain DESC,due,rowid LIMIT 1`,
@@ -106,6 +106,7 @@ function frozen(store: Store, job: Job) {
       store.hash('hc-recipient', body.to[0].address) === job.recipient
   );
   const classification = body.classification as { key: string; version: string } | undefined;
+  check(job.classified === Number(classification !== undefined));
   if (classification) check(classification.key + '/' + classification.version === job.edition);
   return { ...data, address: body.sender.address, classification };
 }
@@ -159,6 +160,10 @@ function accepted(store: Store, job: Job, r: Receipt) {
     return 'admitted';
   });
 }
+function staleResponse(error: unknown) {
+  if (sessionFailure(error)) throw error;
+  return 'stale';
+}
 function awaitingLookup(error: MailError, prevent: boolean) {
   if (prevent) return error.status === 409 && error.code === 'too_late';
   return error.status === 404 && error.code === 'missing';
@@ -191,13 +196,14 @@ async function reconcile(store: Store, client: Client, item: Job, limits: Limits
   }
 }
 function reconcileFailure(store: Store, job: Job, prevent: boolean, e: unknown) {
-  if (!current(store, job)) return 'stale';
+  if (!current(store, job)) return staleResponse(e);
   if (e instanceof AppError && e.status === 409) {
     quarantine(store, job, 'conflict');
     return 'review';
   }
   const error = errorOf(e);
   if (awaitingLookup(error, prevent)) {
+    if (job.checks >= 12) return stop(store, job, 'unresolved', true);
     store.db.run(`UPDATE hc_outbox SET lookup=2,lease=0,cancelCheck=?,due=? WHERE id=?`, [
       Number(prevent),
       store.now + wait(job.checks - 1, error),
@@ -227,7 +233,10 @@ function reserveSubmission(store: Store, item: Job, limits: Limits, prior: Feed,
     const row = current(store, item);
     if (
       !row ||
-      row.lease > store.now ||
+      row.lease > store.now || row.checks >= 12 ||
+      store.db.get(`SELECT 1 FROM hc_outbox p INDEXED BY hc_predecessor
+        WHERE p.series=? AND p.rowid<(SELECT rowid FROM hc_outbox WHERE id=?)
+        AND (p.uncertain OR p.state IN ${inFlight} OR p.state='review') LIMIT 1`, [item.series, item.id]) ||
       !active(store, prior) ||
       pacing(store, prior.scope, row.purpose).writeRetry > store.now ||
       !allowed(store, route, row) ||
@@ -254,7 +263,7 @@ function reserveSubmission(store: Store, item: Job, limits: Limits, prior: Feed,
 }
 function submissionFailure(store: Store, item: Job, job: Job, e: unknown) {
   const error = errorOf(e);
-  if (!current(store, job)) return 'stale';
+  if (!current(store, job)) return staleResponse(e);
   if (e instanceof AppError && e.status === 409) {
     quarantine(store, job, 'conflict');
     return 'review';
@@ -342,7 +351,7 @@ async function follow(store: Store, client: Client, item: Job, route: Route, pre
   }
 }
 function followFailure(store: Store, job: Job, prevent: boolean, e: unknown) {
-  if (!current(store, job)) return 'stale';
+  if (!current(store, job)) return staleResponse(e);
   if (e instanceof AppError && e.status === 409) {
     quarantine(store, job, 'conflict');
     return 'review';
@@ -371,6 +380,22 @@ function withdraw(store: Store, route: Route, job: Job) {
 
 type Lane = 'all' | 'events' | 'work' | 'status' | 'lookup' | 'cancel' | 'proof';
 type Connection = { client: Client; limits: Limits; next: number };
+// Shared control credentials and event readiness belong to this writer process,
+// never to a persisted poll or to another store with the same scope string.
+interface ScopeSession { owner?: Profile; pollUntil: number; denied: Set<Part> }
+const scopes = new WeakMap<Store, Map<string, ScopeSession>>();
+function scopeSession(store: Store, scope: string, owner: Profile, ownsEvents: boolean) {
+  const groups = scopes.get(store) ?? new Map<string, ScopeSession>();
+  scopes.set(store, groups);
+  const existing = groups.get(scope);
+  if (existing && (!ownsEvents || !existing.owner)) {
+    if (ownsEvents) existing.owner = owner;
+    return existing;
+  }
+  const session: ScopeSession = { owner: ownsEvents ? owner : undefined, pollUntil: 0, denied: new Set() };
+  groups.set(scope, session);
+  return session;
+}
 export function worker(
   store: Store,
   profile: Profile,
@@ -384,7 +409,10 @@ export function worker(
   const opening = new Map<Part, Promise<Connection>>();
   let draining = false;
   const sessions: Partial<Record<Part, Connection>> = {};
-  const disabled = new Set<string>();
+  const shared = scopeSession(store, scope, route.eventOwner ?? profile, ownsEvents);
+  const readerReady = () => scopes.get(store)?.get(scope) === shared && shared.pollUntil > store.now;
+  let writeDisabled = false;
+  const disabled = (part: Part) => part === 'write' ? writeDisabled : shared.denied.has(part);
   async function open(part: Part) {
     let pending = opening.get(part);
     if (!pending) {
@@ -413,15 +441,18 @@ export function worker(
     return session;
   }
   function failed(prior: Feed, part: Part, err: unknown) {
+    if (feed(store, scope).generation !== prior.generation) return;
     const error = errorOf(err);
+    if (part === 'events') shared.pollUntil = 0;
     if (part === 'events' && error.status === 410 && error.code === 'cursor_expired') recoverFeed(store, prior);
     else failure(store, prior, error, part, profile);
     if (suspended(error)) {
-      disabled.add(part);
+      if (part === 'write') writeDisabled = true;
+      else shared.denied.add(part);
       // Lookup and message status exercise the same owner's read grant.
       if (part === 'lookup' || part === 'status') {
-        disabled.add('lookup');
-        disabled.add('status');
+        shared.denied.add('lookup');
+        shared.denied.add('status');
         if (part === 'lookup') failure(store, prior, error, 'status', profile);
       }
     }
@@ -429,7 +460,7 @@ export function worker(
   }
   async function controlConnection(prior: Feed, part: 'status' | 'cancel') {
     const due = part === 'status' ? prior.controlRetry : prior.cancelRetry;
-    if (disabled.has(part) || due > store.now) return;
+    if (disabled(part) || due > store.now) return;
     try {
       // A sibling may have lost a shared grant since this session was cached.
       if (part === 'cancel' ? prior.cancelFault : prior.controlFault) delete sessions[part];
@@ -474,7 +505,7 @@ export function worker(
   async function refresh(cycle: Cycle, scan: boolean) {
     const { prior, permitted } = cycle;
     cycle.part = scan ? 'status' : 'events';
-    if (scan && (disabled.has(cycle.part) || prior.controlRetry > store.now)) return 'idle';
+    if (scan && (disabled(cycle.part) || prior.controlRetry > store.now)) return 'idle';
     const reader = await open(cycle.part);
     const fresh = feed(store, scope);
     if (!permitted() || fresh.version !== prior.version || fresh.generation !== prior.generation)
@@ -485,11 +516,13 @@ export function worker(
         scope,
         prior.generation,
       ]);
-    if (!scan && result !== 'stale')
+    if (!scan && result !== 'stale') {
+      shared.pollUntil = reader.next;
       store.db.run('UPDATE hc_feed SET failures=0,fault=NULL WHERE scope=? AND generation=?', [
         scope,
         prior.generation,
       ]);
+    }
     return result;
   }
   function nextJob(prior: Feed, writing: boolean, writesOnly: boolean) {
@@ -503,9 +536,9 @@ export function worker(
     );
   }
   function authorized() {
-    return (['status', 'cancel', 'write'] as const).every((part) => {
+    return readerReady() && (['status', 'cancel', 'write'] as const).every((part) => {
       const session = sessions[part];
-      return !disabled.has(part) && session && session.next > store.now && session.limits.end > store.now + timeout;
+      return !disabled(part) && session && session.next > store.now && session.limits.end > store.now + timeout;
     });
   }
   async function write(cycle: Cycle, job: Job | undefined, writing: boolean) {
@@ -515,6 +548,7 @@ export function worker(
     const result = job && writing
       ? await submit(store, writer.client, job, writer.limits, prior, route, authorized)
       : 'idle';
+    if (result === 'held') writer.next = Math.min(writer.next, store.now + minute);
     if (result === 'admitted' || pacing(store, scope, profile).writeFault)
       store.db.run('UPDATE hc_profile SET writeFailures=0,writeFault=NULL WHERE scope=? AND purpose=?', [scope, profile]);
     return result;
@@ -532,7 +566,7 @@ export function worker(
     return follow(store, control.client, job, route, prevent, !!canceller);
   }
   async function lookup(cycle: Cycle, job: Job) {
-    if (disabled.has('lookup') || pacing(store, scope, profile).lookupRetry > store.now) return 'idle';
+    if (disabled('lookup') || pacing(store, scope, profile).lookupRetry > store.now) return 'idle';
     cycle.part = 'lookup';
     const { client, limits } = await open('lookup');
     const row = current(store, job);
@@ -550,6 +584,7 @@ export function worker(
   }
   function handleJob(cycle: Cycle, job: Job, reader: Control, canceller: Control, writesOnly: boolean) {
     if (job.message) return followMessage(cycle, job, reader, canceller);
+    if (job.uncertain && job.checks >= 12 && job.lookup === 2) return stop(store, job, 'unresolved', true);
     const cancel = withdraw(store, route, job);
     if (job.uncertain && (cancel || job.lookup !== 2)) {
       if (writesOnly) {
@@ -573,7 +608,7 @@ export function worker(
       cancel: `cancel AND cancelCheck=0 AND result IS NULL AND state<>'unknown' AND (message IS NOT NULL OR (uncertain AND lease<=?))`,
     }[lane];
     const params = [scope, profile, store.now, store.now];
-    if (lane !== 'cancel') params.push(Number(disabled.has('cancel') || prior.cancelRetry > store.now));
+    if (lane !== 'cancel') params.push(Number(disabled('cancel') || prior.cancelRetry > store.now));
     const index = lane === 'lookup' ? 'hc_reconcile_due' : 'hc_profile_jobs';
     return store.db.get<Job>(
       `SELECT * FROM hc_outbox INDEXED BY ${index} WHERE scope=? AND purpose=? AND api=2 AND due<=?
@@ -598,7 +633,7 @@ export function worker(
     const job = candidate(lane, latest);
     if (!job) return 'idle';
     if (lane === 'status') return follow(store, connection.client, job, route, false,
-      !disabled.has('cancel') && latest.cancelRetry <= store.now);
+      !disabled('cancel') && latest.cancelRetry <= store.now);
     if (job.message) return follow(store, connection.client, job, route, true, true);
     return reconcile(store, connection.client, job, connection.limits, true);
   }
@@ -610,9 +645,9 @@ export function worker(
     if (!permitted()) return 'idle';
     const latest = feed(store, scope);
     if (prior.version !== latest.version || prior.generation !== latest.generation) return 'idle';
-    const writeReady = !disabled.has('write') && pacing(store, scope, profile).writeRetry <= store.now;
+    const writeReady = !disabled('write') && pacing(store, scope, profile).writeRetry <= store.now;
     const writing =
-      canPoll &&
+      canPoll && readerReady() &&
       !!reader &&
       reader.limits.end > store.now + timeout &&
       !!canceller &&
@@ -628,7 +663,7 @@ export function worker(
     return write(cycle, job, writing);
   }
   function evidence(cycle: Cycle) {
-    if (!ownsEvents || disabled.has('status') || cycle.prior.controlRetry > store.now) return 'idle';
+    if (!ownsEvents || disabled('status') || cycle.prior.controlRetry > store.now) return 'idle';
     cycle.part = 'status';
     return readProof(store, scope, async () => (await open('status')).client, cycle.permitted);
   }
@@ -648,10 +683,11 @@ export function worker(
     try {
       const scan = prior.phase === 'status';
       const poll =
-        prior.phase === 'replay' || prior.backlog || prior.polled === null || store.now - prior.polled >= 10000;
+        !readerReady() || prior.phase === 'replay' || prior.backlog || prior.polled === null || store.now - prior.polled >= 10000;
       // An unavailable feed blocks admission, not independent revocation and status reads.
-      const canPoll = !disabled.has('events') && prior.retry <= store.now;
-      if ((lane === 'events' || lane === 'all') && ownsEvents && (scan || (poll && canPoll))) return await refresh(cycle, scan);
+      const canPoll = !disabled('events') && prior.retry <= store.now;
+      if ((lane === 'events' || lane === 'all') && ownsEvents && (scan || (poll && canPoll)))
+        return await refresh(cycle, scan);
       if (scan || lane === 'events') return 'idle';
       if (held || prior.phase === 'replay') return 'idle';
       if (lane === 'proof') return await evidence(cycle);

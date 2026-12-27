@@ -252,11 +252,46 @@ test('the staff inbox distinguishes scheduled mail, review and intentional stops
   for (const [state, reason, label] of [
     ['scheduled', null, 'Scheduled'], ['review', 'restore', 'Needs review'],
     ['stopped', 'prior_api', 'Stopped'], ['stopped', 'restore', 'Stopped'],
-    ['stopped', 'provider', 'Delivery failed'],
+    ['stopped', 'provider', 'Delivery failed'], ['stopped', 'review_closed', 'Stopped'],
+    ['queued', 'reconcile_missing', 'Needs review'], ['submitted', 'reconcile_conflict', 'Needs review'],
+    ['pending', 'classification', 'On hold'],
   ] as const) {
     db.run("UPDATE hc_outbox SET state=?,reason=? WHERE id='ticket'", [state, reason]);
     const html = await (await staff.get('/inbox?id=' + id)).text();
     assert.ok(html.includes(label), label);
     if (label !== 'Delivery failed') assert.doesNotMatch(html, /Delivery failed/);
   }
+});
+
+test('the inbox distinguishes delivery evidence, cancellation and unknown outcomes in both languages', async (t) => {
+  const { request, store, signIn } = release(t);
+  const staff = await signIn('admin', 'alice@one.test');
+  await request('site', '/contact', message);
+  const { db } = store;
+  const id = db.get<{ id: string }>('SELECT id FROM contacts')!.id;
+  db.run("INSERT INTO hc_feed(scope) VALUES('local')");
+  db.run(`INSERT INTO hc_outbox(id,scope,purpose,business,recipient,series,created,expires,due,related,api)
+    VALUES('ticket','local','operations','ticket','recipient','series',1,2,1,?,2)`, [store.hash('hc-inquiry', id)]);
+  db.run("INSERT INTO hc_proof(job,scope,generation) VALUES('ticket','local',1)");
+  async function labels(en: string, tr: string) {
+    for (const [lang, label] of [['en', en], ['tr', tr]] as const) {
+      const html = await (await staff.get('/inbox?id=' + id + '&lang=' + lang)).text();
+      assert.ok(html.includes(label + ' 1'), label);
+    }
+  }
+  db.run('UPDATE hc_outbox SET uncertain=1');
+  await labels('Outcome unknown', 'Sonuç belirsiz');
+  db.run("UPDATE hc_outbox SET uncertain=0,state='queued',admitted=1");
+  await labels('Accepted by HodeConnect', 'HodeConnect kabul etti');
+  db.run('UPDATE hc_outbox SET cancel=1');
+  await labels('Cancellation requested', 'İptal istendi');
+  db.run("UPDATE hc_outbox SET reason='reconcile_missing'");
+  await labels('Needs review', 'İnceleme gerekiyor');
+  db.run("UPDATE hc_outbox SET reason=NULL,state='cancelled'");
+  await labels('Cancelled', 'İptal');
+  db.run("UPDATE hc_outbox SET state='submitted',cancel=0");
+  db.run('UPDATE hc_proof SET providerAcceptedAt=2');
+  await labels('Accepted by provider', 'Sağlayıcı kabul etti');
+  db.run('UPDATE hc_proof SET deliveredAt=3');
+  await labels('Delivered to mail server', 'Posta sunucusuna iletildi');
 });

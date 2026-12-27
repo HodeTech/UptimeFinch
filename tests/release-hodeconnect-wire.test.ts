@@ -91,6 +91,9 @@ test('discovery pins the product sender, exact direct-only permissions and recei
     { content: ['direct', 'direct'] }, { retentionDays: 33 }, { retentionDays: 31 },
     { senders: [{ ...sender, replyProfiles: ['reply'] }] },
     { senders: [{ ...sender, address: route.address.toLowerCase() }] },
+    { defaultProfile: 'unknown' }, { validitySeconds: 0 },
+    { senders: [sender, { ...sender, profile: 'invalid type' }] },
+    { defaultAddress: route.address, senders: [sender, { ...sender, profile: 'alerts', class: 'notification' }] },
     { senders: [sender, sender] }, { senders: [{ ...sender, class: 'notification' }] },
     { classifications: [{ key: 'bad tag', version: '1' }] }, { classifications: [{ key: 'test', version: '0' }] },
   ]) assert.throws(() => discover(route, 'accounts', 'messages.write', { ...cap, ...invalid }));

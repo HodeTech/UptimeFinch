@@ -86,7 +86,7 @@ def quarantine(db):
                    "AND NOT (state='stopped' AND uncertain=0) THEN 'review' ELSE state END,reason=CASE WHEN reason IN ('prior_closed','review_closed') OR reason LIKE 'reconcile_%' THEN reason ELSE 'restore' END")
     if db.execute("SELECT 1 FROM schema_migrations WHERE version=22").fetchone():
         db.execute("UPDATE hc_feed SET backlog=0,writeRetry=0,writeFault=NULL,writeFailures=0,quotaRevision=NULL,quotaMode=NULL")
-        db.execute("UPDATE hc_outbox SET cancelCheck=0")
+        db.execute("UPDATE hc_outbox SET cancelCheck=0,result=NULL")
         db.execute("UPDATE hc_outbox SET state='review',reason='prior_api' WHERE api=1 AND reason IS NOT 'prior_closed'")
         db.execute("UPDATE hc_outbox SET state='stopped',intentKey=NULL WHERE api=2 AND message IS NULL AND attempts=0")
     if db.execute("SELECT 1 FROM schema_migrations WHERE version=23").fetchone():
@@ -151,7 +151,7 @@ def approve(db, digest):
              "OR lag<>0 OR retry<>0 OR failures<>0 OR fault IS NOT NULL OR identityEnd IS NOT NULL",
              "hc_outbox WHERE cancel<>1 OR lease<>0 OR due<>0 OR payload IS NOT NULL OR authority IS NOT NULL OR state='pending' OR revision<>0"),
         22: ("hc_feed WHERE backlog<>0 OR writeRetry<>0 OR writeFailures<>0 OR writeFault IS NOT NULL "
-             "OR quotaMode IS NOT NULL OR quotaRevision IS NOT NULL", "hc_outbox WHERE cancelCheck<>0"),
+             "OR quotaMode IS NOT NULL OR quotaRevision IS NOT NULL", "hc_outbox WHERE cancelCheck<>0 OR result IS NOT NULL"),
         23: ("hc_feed WHERE controlRetry<>0 OR controlFault IS NOT NULL OR controlFailures<>0",),
         24: ("hc_feed WHERE cancelRetry<>0 OR cancelFault IS NOT NULL OR cancelFailures<>0",),
         25: ("hc_cursor", "hc_proof",

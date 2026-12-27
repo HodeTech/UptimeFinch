@@ -66,6 +66,7 @@ function validateClassification(value: unknown, edition: unknown, revision: numb
   check(/^[1-9]\d{0,8}$/u.test(value.version) && value.key + '/' + value.version === edition);
 }
 function validateMailEvidence(database: DatabaseSync) {
+  check(!database.prepare('SELECT 1 FROM hc_outbox WHERE classified=1 AND (api<>2 OR edition IS NULL)').get());
   check(!database.prepare(`SELECT 1 FROM hc_profile WHERE purpose NOT IN ('accounts','alerts','billing','operations')
     OR acceptedTotal<0 OR deliveredTotal<0 OR syntheticDrops<0 OR writeRetry<0 OR writeFailures<0
     OR lookupRetry<0 OR lookupFailures<0`).get());
@@ -338,6 +339,7 @@ try {
         const sealed = JSON.parse(key.open('hc-body/' + row.id, String(row.payload)));
         const data = JSON.parse(sealed.body);
         validateClassification(data.classification, row.edition, revision);
+        if (revision >= 25) check(row.classified === Number(data.classification !== undefined));
         check(
           data.sender.profile === row.purpose &&
             data.reference === row.id &&
