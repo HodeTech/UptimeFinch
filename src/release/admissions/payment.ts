@@ -44,7 +44,7 @@ export function discount(store: Store, user: Actor, a: Application, code: string
   const { db, now } = store;
   if (!code) {
     if (db.run('DELETE FROM admission_discount WHERE application=?', [a.id]).changes)
-      store.event(user.id, 'coupon_removed', a.id);
+      store.event(user.id, 'coupon_removed', a.id, 'application', 'application');
     return;
   }
   check(accepting(store, a.plan), 409);
@@ -54,7 +54,7 @@ export function discount(store: Store, user: Actor, a: Application, code: string
   checkCampaign(store, user, p, a.plan, '', a.id);
   const current = db.get<{ expires: number }>('SELECT expires FROM admission_discount WHERE application=?', [a.id]);
   const expires = Math.min(p.ends, now + 5 * minute, current && current.expires > now ? current.expires : Infinity);
-  store.event(user.id, 'coupon_applied', a.id);
+  store.event(user.id, 'coupon_applied', a.id, 'application', 'application');
   db.run('INSERT OR REPLACE INTO admission_discount VALUES(?,?,?,?,?)', [a.id, a.version, p.id, user.id, expires]);
 }
 export function checkout(store: Store, user: Actor, a: Application) {
@@ -119,7 +119,7 @@ export function placeOrder(store: Store, user: Actor, a: Application, f: URLSear
     store.hash('admission-order', JSON.stringify([a.digest, ...fields])),
   ]);
   store.db.run('DELETE FROM admission_discount WHERE application=?', [a.id]);
-  store.event(user.id, terms.total ? 'transfer_requested' : 'coupon_accepted', a.id);
+  store.event(user.id, terms.total ? 'transfer_requested' : 'coupon_accepted', a.id, 'application', 'application');
 }
 
 // Customer team administrators and general staff portal access confer no authority here.
@@ -165,7 +165,7 @@ export function confirmTransfer(store: Store, user: Actor, a: Application, f: UR
     store.hash('admission-settlement', JSON.stringify([o.seal, ...fields])),
   ]);
   store.db.run('UPDATE admission_application SET updated=? WHERE id=?', [store.now, a.id]);
-  store.event(user.id, 'transfer_confirmed', a.id);
+  store.event(user.id, 'transfer_confirmed', a.id, 'application', 'application');
   return a.id;
 }
 

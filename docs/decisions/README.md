@@ -28,5 +28,6 @@
 | [ADR-22](22-application-transfers.md) | Application prices, percentage coupons and manual transfer approval |
 | [ADR-23](23-hodeconnect.md) | Scoped HodeConnect transport, eligibility, recovery and cutover |
 | [ADR-24](24-hodeconnect-m4f.md) | M4f scope ownership, evidence and the subscriber boundary |
+| [ADR-25](25-audit-and-backup-trust.md) | Authenticated audit retention and independent backup verification |
 
 Use a successor for changed accepted decisions. Follow the [implementation workflow](../roadmap/current.md#implementation-and-review) and link validation evidence from the [completion record](../roadmap/completed-works.md).

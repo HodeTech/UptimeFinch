@@ -686,7 +686,7 @@ export function access(app: Hono, store: Store, portal: Portal) {
         application = !staff && (!!row.plan || pendingOwner(store, row.email));
         if (application) acceptOwner(store, id, row.email, row.plan, lang(c));
         issue(c, store, id, row.plan);
-        store.event(id, 'login', id);
+        store.event(id, 'login', id, 'account');
         return;
       }
       db.run('DELETE FROM sessions WHERE principal=?', [id]);
@@ -698,7 +698,7 @@ export function access(app: Hono, store: Store, portal: Portal) {
         store.now + 30 * minute,
         existing ? null : row.plan,
       ]);
-      store.event(id, 'login', id);
+      store.event(id, 'login', id, 'account');
     });
     setCookie(c, binding, '', { ...locked, maxAge: 0 });
     if (!store.config.operations) setCookie(c, cookie, token, { ...locked, maxAge: 1800 });
@@ -714,7 +714,7 @@ export function access(app: Hono, store: Store, portal: Portal) {
       db.transaction(() => {
         db.run('DELETE FROM sessions WHERE principal=?', [actor.id]);
         db.run('DELETE FROM challenges WHERE portal=? AND email=?', [portal, actor.email]);
-        store.event(actor.id, 'sign_out', actor.id);
+        store.event(actor.id, 'sign_out', actor.id, 'account');
       });
     else db.run('DELETE FROM sessions WHERE principal=?', [actor.id]);
     setCookie(c, cookie, '', { ...locked, maxAge: 0 });

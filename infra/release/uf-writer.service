@@ -24,6 +24,7 @@ Environment=UF_CONTROL=/etc/uptimefinch/control
 Environment=UF_PUBLIC=/var/lib/uf-public
 RuntimeDirectory=uf-writer
 RuntimeDirectoryMode=0750
+Environment=UF_MONITOR_ACL=1
 Restart=on-failure
 RestartSec=3
 TimeoutStopSec=20

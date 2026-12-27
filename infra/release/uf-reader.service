@@ -19,6 +19,7 @@ ReadOnlyPaths=/var/lib/uf-public
 Environment=UF_PUBLIC=/var/lib/uf-public
 RuntimeDirectory=uf-reader
 RuntimeDirectoryMode=0750
+Environment=UF_MONITOR_ACL=1
 Restart=on-failure
 RestartSec=3
 TimeoutStopSec=20

@@ -346,7 +346,7 @@ export function submitSource(store: Store, user: Actor, d: Draft, operation: str
           info.effective,
         ]
       );
-      store.event(user.id, 'source_submitted', id);
+      store.event(user.id, 'source_submitted', id, 'monitoring', 'source');
       return id;
     });
   });
@@ -381,7 +381,7 @@ export function approveSource(store: Store, user: Actor, page: string, id: strin
       if (job.effective < store.now + 3 * minute) {
         invalidateSchedule(store, page);
       }
-      store.event(user.id, 'source_approved', id);
+      store.event(user.id, 'source_approved', id, 'monitoring', 'source');
       return id;
     });
   });
@@ -457,7 +457,7 @@ function activate(store: Store, job: SourceJob, d: Draft) {
   }
   store.db.run("UPDATE source_draft SET state='active' WHERE id=?", [job.id]);
   store.db.run('UPDATE pages SET dirty=1,retry=0 WHERE id=?', [page]);
-  store.event(job.reviewer!, 'source_activated', job.id);
+  store.event(job.reviewer!, 'source_activated', job.id, 'monitoring', 'source');
 }
 
 function queuedSource(store: Store) {
@@ -499,7 +499,7 @@ export function sourceWork(store: Store): string {
           state,
           job.id,
         ]);
-        store.event('diagnostic', 'source_' + state, job.id);
+        store.event('diagnostic', 'source_' + state, job.id, 'monitoring', 'source');
         return state;
       });
     } catch (error) {
@@ -512,7 +512,7 @@ export function sourceWork(store: Store): string {
         store.db.get('SELECT 1 FROM page_identity WHERE page=? AND binding=?', [job.page, job.binding])
       )
         invalidateSchedule(store, job.page);
-      store.event('diagnostic', 'source_held', job.id);
+      store.event('diagnostic', 'source_held', job.id, 'monitoring', 'source', 'held');
       return 'held';
     }
   });

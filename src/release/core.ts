@@ -1,3 +1,4 @@
+import { auditSchema, auditLocation, beginAudit, installAudit, pruneAudit, verifyAudit, type AuditScope, type AuditTarget, type AuditOutcome } from './audit.ts';
 import { expireTransfers } from './admissions/reservations.ts';
 import { integritySchema, validateIdentifiers } from './commerce/integrity.ts';
 import { paymentSchema } from './admissions/payment-schema.ts';
@@ -314,6 +315,7 @@ export const migrationsForRelease = [
   { version: 23, name: 'mail-delivery-controls', sql: mailControlsSchema },
   { version: 24, name: 'mail-reconciliation', sql: mailRecoverySchema },
   { version: 25, name: 'mail-delivery-evidence', sql: mailEvidenceSchema },
+  { version: 26, name: 'scoped-audit', sql: auditSchema },
 ];
 export const schemaFingerprint = sha256Hex(JSON.stringify(migrationsForRelease));
 function validateInvitations(invitations: readonly Invitation[], staff: readonly Staff[]) {
@@ -421,7 +423,9 @@ export class Store {
     const expected = [...migrationsForRelease, ...migrations];
     this.db = new Database(
       file,
-      expected,
+      expected.map((entry) => entry.version === 26
+        ? { ...entry, afterApply: (db: Database) => beginAudit(db.raw, config.secret) }
+        : entry),
       clock,
       (db) => {
         check(!db.get("SELECT 1 FROM sqlite_schema WHERE name='recovery_hold'"), 503);
@@ -435,6 +439,7 @@ export class Store {
         );
         checkSchema(db, expected.slice(0, existing.length));
         validateIdentifiers(db.raw, existing.length);
+        if (existing.length >= 26) verifyAudit(db.raw, config.secret);
         if (existing.length >= 16)
           check(
             !db.get(`SELECT 1 FROM finance_entry WHERE NOT json_valid(totals) OR json_extract(totals,'$.state') IS NOT state
@@ -476,12 +481,13 @@ export class Store {
         supportAgent(this, { id: String(id), domain: String(domain), category: category as Category })?.id ?? null
     );
     this.db.raw.function('writer_ms', () => this.now);
+    installAudit(this.db.raw, config.secret);
     this.db.exec(`
       CREATE TEMP TRIGGER event_immutable BEFORE UPDATE ON main.events BEGIN
         SELECT RAISE(ABORT,'Immutable event');
       END;
       CREATE TEMP TRIGGER event_retention BEFORE DELETE ON main.events
-      WHEN OLD.at IS NULL OR OLD.at>=writer_ms()-${400 * day} BEGIN
+      WHEN OLD.seq>(SELECT floor FROM event_state) OR OLD.at IS NULL OR OLD.at>=writer_ms()-${400 * day} BEGIN
         SELECT RAISE(ABORT,'Retained event');
       END;
       CREATE TEMP TRIGGER private_hold BEFORE UPDATE OF state ON main.restricted_binding
@@ -529,9 +535,11 @@ export class Store {
   person(address: string) {
     return this.config.staff.find((s) => s.email === address);
   }
-  event(actor: string, action: string, entity: string) {
+  event(actor: string, action: string, entity: string, scope: AuditScope, target: AuditTarget = {}, outcome: AuditOutcome = 'recorded') {
     effect(action);
-    this.db.run('INSERT INTO events(actor,action,entity,at) VALUES(?,?,?,?)', [actor, action, entity, this.now]);
+    const location = auditLocation(this.db, this.config.secret, entity, target);
+    this.db.run('INSERT INTO events(actor,action,entity,at,scope,tenant,page,binding,outcome) VALUES(?,?,?,?,?,?,?,?,?)',
+      [actor, action, entity, this.now, scope, ...location, outcome]);
   }
   limit(scope: string, value: string, max: number, period = 15 * minute) {
     const count = this.db.get<{ hits: number; expires: number }>(
@@ -641,7 +649,7 @@ export class Store {
       'DELETE FROM admission_discount WHERE rowid IN (SELECT rowid FROM admission_discount WHERE expires<=? LIMIT 200)',
       [this.now]
     );
-    this.db.run('DELETE FROM events WHERE at<?', [this.now - 400 * day]);
+    pruneAudit(this.db, this.config.secret, this.now - 400 * day);
     this.db.run('DELETE FROM contacts WHERE closed<=?', [this.now - 90 * day]);
   }
 }

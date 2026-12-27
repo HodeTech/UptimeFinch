@@ -83,7 +83,7 @@ export function propose(store: Store, actor: Actor, domain: string, version: num
       note,
       store.now,
     ]);
-    store.event(actor.id, 'term_proposed', id);
+    store.event(actor.id, 'term_proposed', id, 'operations', { domain });
     return id;
   });
 }
@@ -137,7 +137,7 @@ export function confirmTerm(store: Store, actor: Actor, domain: string, id: stri
     db.run('INSERT INTO term_notice VALUES(?,?,?,?,?)', [domain, id, row.owner, version, store.now]);
     termChange(store, domain, id, row.owner, version);
     reminders(store, domain);
-    store.event(actor.id, 'term_corrected', id);
+    store.event(actor.id, 'term_corrected', id, 'operations', { domain });
   });
 }
 
@@ -218,7 +218,7 @@ export function reminderWork(store: Store) {
     )
       return 'obsolete';
     if (end !== row.effectiveEnd) renewal(store, row, job.milestone);
-    store.event('writer', 'term_reminder', job.domain);
+    store.event('writer', 'term_reminder', job.domain, 'operations', { domain: job.domain });
     return 'recorded';
   });
 }

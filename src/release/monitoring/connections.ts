@@ -108,7 +108,8 @@ export function changeConnection(store: Store, user: Actor, f: URLSearchParams) 
         : action === 'return-request'
           ? 'connection_returned'
           : 'connection_withdrawn',
-      id
+      id,
+      'monitoring', { page: id, binding: s.binding }
     );
   });
 }

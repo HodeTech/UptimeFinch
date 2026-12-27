@@ -33,7 +33,7 @@ jobs:
         with:
           node-version: '22.23.1'
           package-manager-cache: false
-      - run: npm ci --ignore-scripts && npm run test:month
+      - run: node scripts/check-registry.mjs && npm ci --ignore-scripts && npm run test:month
 
   build:
     name: Validate and package
@@ -54,7 +54,9 @@ jobs:
       - name: Verify application and isolated regression suites
         run: |
           set -euo pipefail
+          node scripts/check-registry.mjs
           npm ci --ignore-scripts
+          npm audit signatures --registry=https://registry.npmjs.org/
           npm run typecheck
           npm run lint
           npm run mail:templates
@@ -113,10 +115,14 @@ jobs:
       - name: Verify workflow and Linux units
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
-          (cd "$RUNNER_TEMP" && apt-get download prometheus && dpkg-deb -x prometheus_*.deb prom)
-          "$RUNNER_TEMP/prom/usr/bin/promtool" check rules infra/release/alerts.yml
-          (cd infra/release && "$RUNNER_TEMP/prom/usr/bin/promtool" test rules alerts.test.yml)
+          # SHA-256 reviewed separately at https://prometheus.io/download/ (Linux amd64).
+          archive=prometheus-3.13.7.linux-amd64
+          curl -qfsSL --proto '=https' --proto-redir '=https' --retry 2 --max-time 180 \
+            "https://github.com/prometheus/prometheus/releases/download/v3.13.7/$archive.tar.gz" -o "$RUNNER_TEMP/prom.tgz"
+          echo "69b8fa6c5edd912da5f5ad1d8a89520c325cd859a0838b30bf98621e593dac89  $RUNNER_TEMP/prom.tgz" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/prom.tgz" -C "$RUNNER_TEMP" --strip-components=1 "$archive/promtool"
+          "$RUNNER_TEMP/promtool" check rules infra/release/alerts.yml
+          (cd infra/release && "$RUNNER_TEMP/promtool" test rules alerts.test.yml)
           shellcheck infra/release/*.sh infra/hetzner/*.sh
           curl -qfsSL --proto '=https' --proto-redir '=https' --retry 2 'https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz' -o "$RUNNER_TEMP/lint.tgz"
           echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/lint.tgz" | sha256sum --check --strict

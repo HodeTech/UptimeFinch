@@ -1,8 +1,8 @@
 #!/bin/bash
-# Run as root locally. The output contains aggregate measurements only.
+# Run as uf-metrics locally. The output contains aggregate measurements only.
 set -euo pipefail
 umask 022
-exporter=${TEXTFILE_DIRECTORY:-/var/lib/prometheus/node-exporter}
+exporter=${TEXTFILE_DIRECTORY:-/var/lib/uf-metrics}
 [[ -d $exporter ]]
 tmp=$(mktemp "$exporter/.uptimefinch.XXXXXX")
 trap 'rm -f "$tmp"' EXIT
@@ -34,12 +34,14 @@ for unit in reader writer withdrawal; do
   fi
   printf 'uptimefinch_service_up{component="%s"} %s\n' "$unit" "$up" >> "$tmp"
 done
-last=$(stat -c %Y /var/lib/uf-backup/last-success 2>/dev/null || echo 0)
+marker=/var/lib/uf-backup-status/last-success
+last=0
+if [[ -f $marker && ! -L $marker ]]; then last=$(stat -c %Y "$marker"); fi
 printf 'uptimefinch_last_backup_seconds %s\n' "$last" >> "$tmp"
 # Only an independent restoration check may write this root-owned receipt.
 verified=0
 receipt=/etc/uptimefinch/control/verified-checkpoint
-if [[ -f $receipt && ! -L $receipt && $(stat -c '%u:%a:%h:%s' "$receipt") =~ ^0:600:1:5[12]$ &&
+if [[ -f $receipt && ! -L $receipt && $(stat -c '%u:%G:%a:%h:%s' "$receipt") =~ ^0:uf-metrics:640:1:5[12]$ &&
       $expected =~ ^[a-f0-9]{40}$ ]] && read -r revision epoch extra < "$receipt" &&
    [[ $revision == "$expected" && $epoch =~ ^[1-9][0-9]{8,9}$ && -z $extra &&
       $(wc -l < "$receipt") == 1 && $(cat "$receipt") == "$revision $epoch" ]] && (( epoch <= last && epoch <= $(date +%s) )); then

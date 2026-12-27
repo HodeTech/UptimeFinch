@@ -346,6 +346,7 @@ try {
   assert.equal(commercial.prepare("SELECT name FROM schema_migrations WHERE version=23").get().name, 'mail-delivery-controls');
   assert.equal(commercial.prepare("SELECT name FROM schema_migrations WHERE version=24").get().name, 'mail-reconciliation');
   assert.equal(commercial.prepare("SELECT name FROM schema_migrations WHERE version=25").get().name, 'mail-delivery-evidence');
+  assert.equal(commercial.prepare("SELECT name FROM schema_migrations WHERE version=26").get().name, 'scoped-audit');
   commercial.close();
   const result = validate();
   assert.equal(result.status, 0, result.stderr);

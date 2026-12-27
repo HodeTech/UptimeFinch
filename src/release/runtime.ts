@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { privateFile } from '../lib/private-file.ts';
 import { connect, createServer } from 'node:net';
 import { readFileSync, readdirSync, chmodSync, rmSync, lstatSync, realpathSync } from 'node:fs';
@@ -95,6 +96,12 @@ export async function bind(name: string, fetch: (req: Request) => Response | Pro
   server.listen(socket);
   await once(server, 'listening');
   chmodSync(socket, name === 'monitor' || name === 'observations' || name === 'restricted' ? 0o600 : 0o660);
+  if (name === 'monitor' && process.env.UF_MONITOR_ACL === '1') {
+    // Give the collector traversal and monitor access only, outside both proxy groups.
+    for (const [path, rights] of [[runDir, '--x'], [socket, 'rw-']] as const) {
+      execFileSync('/usr/bin/setfacl', ['-m', 'u:uf-metrics:' + rights, '--', path], { timeout: 3000 });
+    }
+  }
   servers.push(server);
 }
 export async function monitor(healthy: () => boolean, subscriberReady?: () => boolean) {

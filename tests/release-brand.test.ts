@@ -121,6 +121,9 @@ test('Private artwork and sorted services reach only the current claim, then rem
     const view = await owner.get('/brand/view' + query + '&locale=tr&width=' + width + '&frame=1');
     assert.equal(view.status, 200);
     const html = await view.text();
+    assert.match(view.headers.get('content-security-policy')!, /style-src 'self'/u);
+    assert.match(html, /<link rel="stylesheet" href="\/status\.css">/u);
+    assert.doesNotMatch(html, /<style\b|\sstyle=|<a\b[^>]*\shref=/iu);
     assert.equal(html.includes('/brand/asset'), width !== 0);
     assert.ok(!html.includes('/brand/0000000'));
     assert.match(html, /Billing/u);
@@ -226,8 +229,11 @@ test('Page-only changes preserve shared rollback, independent titles and default
   const shared = await review(await owner.post('/brand', { id: 'b', action: 'undoShared', base: await base('b') }));
   assert.match(
     await (await owner.get('/brand/view' + shared.query + '&site=b&locale=en&width=0')).text(),
-    /--accent:#6c425d/u
+    /class="palette-plum"/u
   );
+  const styles = await owner.get('/status.css');
+  assert.match(styles.headers.get('content-type')!, /text\/css/u);
+  assert.match(await styles.text(), /body\.palette-plum\{--accent:#6c425d\}/u);
   assert.equal((await shared.apply()).status, 303);
   flush();
   assert.equal(read().color, 'forest');

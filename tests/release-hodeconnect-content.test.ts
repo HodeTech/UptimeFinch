@@ -45,6 +45,7 @@ test('all direct previews match the writer, reviewed edition, language, fields a
       assert.ok(content.html.includes('<meta name="viewport"'));
       assert.ok(content.html.includes('<title>' + content.subject + '</title>'));
       assert.doesNotMatch(content.text + content.html + content.subject, /[{}]|undefined/u);
+      assert.doesNotMatch(content.html, /<style\b|\sstyle=|<link\b/iu);
       if ('code' in sample) {
         assert.ok(content.text.includes(sample.code));
         assert.ok(content.html.includes('>' + sample.code + '</strong>'));
@@ -62,6 +63,7 @@ test('all direct previews match the writer, reviewed edition, language, fields a
   }
   // A change to either the reviewed copy or generated HTML needs a new product edition.
   const reviewed: Record<number, string> = {
+    3: '03a0d1b03608f8062f75517ff5c6cb9e4e0f785875986133b9a9c8694407d352',
     2: 'bc0cf195b13f611ee1baa2371db2648cf11ce04b6563bfa303857115abdb5a35',
   };
   assert.equal(sha256Hex(JSON.stringify(previews)), reviewed[templateVersion]);
@@ -73,9 +75,10 @@ test('sealed editions remain scoped to their profile and unsupported editions fa
     ['renewal-reminder', 'billing'], ['team-invite', 'operations'],
   ] as const) {
     assert.ok(knownEdition(kind + '/1', profile));
+    assert.ok(knownEdition(kind + '/2', profile));
     assert.ok(knownEdition(edition(kind), profile));
     assert.ok(!knownEdition(edition(kind), profile === 'accounts' ? 'operations' : 'accounts'));
-    for (const value of [null, kind + '/0', kind + '/3', kind + '/2/2', 'unknown/2'])
+    for (const value of [null, kind + '/0', kind + '/4', kind + '/2/2', 'unknown/2'])
       assert.ok(!knownEdition(value, profile));
   }
 });
@@ -101,7 +104,7 @@ test('missing or repeated fields, unknown copy and unsafe input fail without fal
       assert.throws(() => render('en-US', sample), invalid);
     }
     copy.body = '012345 & <test> {{code}}';
-    assert.match(render('en-US', sample).html, /012345 &amp; &lt;test&gt; <strong [^>]+>012345<\/strong>/u);
+    assert.match(render('en-US', sample).html, /012345 &amp; &lt;test&gt; <strong>012345<\/strong>/u);
     for (const subject of ['{{code}}', 'Header\r\nExtra', '', 'Tab\t', 'Line\u2028break', 'Bidi\u2067',
       'Invisible\u200b', '\ufeffPrefix', 'Unpaired\ud800']) {
       copy.subject = subject;

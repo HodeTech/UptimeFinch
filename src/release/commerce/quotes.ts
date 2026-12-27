@@ -76,7 +76,7 @@ export function quote(store: Store, user: Actor, scope: Access, f: URLSearchPara
       stamp,
       operation,
     ]);
-    store.event(user.id, 'quote_recorded', id);
+    store.event(user.id, 'quote_recorded', id, 'commerce', 'quote');
     return;
   }
   check(billing, 403);
@@ -90,7 +90,7 @@ export function quote(store: Store, user: Actor, scope: Access, f: URLSearchPara
     return;
   check(current && current.id === id && current.accepted === null && eligible(store, scope, current), 409);
   db.run('INSERT INTO quote_acceptance VALUES(?,?,?)', [id, user.id, now]);
-  store.event(user.id, 'quote_acknowledged', id);
+  store.event(user.id, 'quote_acknowledged', id, 'commerce', 'quote');
 }
 function eligible(store: Store, scope: Access, current: Quote) {
   if (current.voided || current.issued > store.now || current.expires <= store.now) return false;

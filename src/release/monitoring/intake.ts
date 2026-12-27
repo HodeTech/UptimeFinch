@@ -167,7 +167,7 @@ function audit(store: Store, grant: MachineGrant | undefined, action: string, co
       [bucket, store.now + MINUTE_MS, store.now]
     ).changes
   )
-    store.event(actor, action, entity);
+    store.event(actor, action, entity, 'monitoring', grant ?? {});
 }
 
 // This application is reachable only on the private peer-authenticated socket.

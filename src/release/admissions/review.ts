@@ -448,7 +448,7 @@ export function activate(store: Store, id: string, actor: Actor, reservation: st
     db.run("UPDATE admission_application SET state='ready',updated=? WHERE id=?", [ready, a.id]);
     notify(store, a.id + '/' + a.version + '/ready', a.owner, 'ready');
     reminders(store, a.domain);
-    store.event(actor.id, 'workspace_ready', a.id);
+    store.event(actor.id, 'workspace_ready', a.id, 'application', 'application');
     // Last step before writer commit. If the witness fails no workspace becomes usable.
     store.continuity?.consume(
       { domain: a.domain, lineage: r.lineage, started: ready },

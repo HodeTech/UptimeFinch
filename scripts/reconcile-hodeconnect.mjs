@@ -221,8 +221,8 @@ function verifyDatabase(db) {
     db.prepare('PRAGMA journal_mode').get().journal_mode === 'delete' &&
       db.prepare('PRAGMA integrity_check(1)').get().integrity_check === 'ok' &&
       !db.prepare('PRAGMA foreign_key_check').get() &&
-      latest?.version === 25 &&
-      latest.name === 'mail-delivery-evidence',
+      ((latest?.version === 25 && latest.name === 'mail-delivery-evidence') ||
+        (latest?.version === 26 && latest.name === 'scoped-audit')),
     'invalid_database'
   );
 }

@@ -19,7 +19,7 @@ import {
   type Store,
 } from '../core.ts';
 import { frontPage } from '../publication.ts';
-import { colors, languages, renderSnapshot, type Snapshot } from '../public.ts';
+import { colors, languages, renderSnapshot, statusStyles, type Snapshot } from '../public.ts';
 import { projection } from '../reader-data/projection.ts';
 import { publicLabels } from './locale-data.ts';
 import {
@@ -192,7 +192,7 @@ function preview(c: Context, store: Store, parent: Scope, token: string, propose
       .replace('srcset="/brand/' + logo + '/large 2x"', () => `srcset="${image}&amp;size=large 2x"`);
   c.header(
     'Content-Security-Policy',
-    "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+    "default-src 'none'; img-src 'self'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
   );
   // An isolated viewport gives the actual media queries the requested layout width.
   if (width !== '0' && !c.req.query('frame')) {
@@ -218,13 +218,14 @@ function preview(c: Context, store: Store, parent: Scope, token: string, propose
     c.header('X-Frame-Options', 'SAMEORIGIN');
     c.header(
       'Content-Security-Policy',
-      "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'self'; form-action 'none'"
+      "default-src 'none'; img-src 'self'; style-src 'self'; base-uri 'none'; frame-ancestors 'self'; form-action 'none'"
     );
   }
-  return c.html(html.replaceAll(/<a href="[^"]*"/gu, '<a aria-disabled="true"').replaceAll(/ href="[^"]*"/gu, ''));
+  return c.html(html.replaceAll(/(<a\b[^>]*?) href="[^"]*"/gu, '$1 aria-disabled="true"'));
 }
 
 export function brandRoutes(app: Hono, store: Store) {
+  app.get('/status.css', statusStyles);
   const read = (c: Context) => brandScope(store, c.req.query('id') ?? '', account(c, store, 'management'));
   app.get('/brand/asset', (c) => {
     const scope = read(c);

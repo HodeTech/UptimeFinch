@@ -342,6 +342,12 @@ const readerCss = `
   footer{gap:.4rem 1rem;margin-top:1.5rem}
  }
 `;
+const statusCss = readerCss + historyCss +
+  Object.entries(colors).map(([name, color]) => 'body.palette-' + name + '{--accent:' + color + '}').join('') +
+  '.reader-error main{padding-top:12vh}.reader-error h1{margin:1.2rem 0}';
+export function statusStyles(c: Context) {
+  return c.body(statusCss, 200, { 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
+}
 const day = 86400000;
 function calendar(items: Notice[], l: Language, first: Notice | undefined) {
   if (!first || !items.length) return '';
@@ -583,7 +589,7 @@ export function renderSnapshot(
   else if (s.items.length) updates = `<a href="${home}#planned">${plannedLabel[l]}</a>`;
   const body = archive?.body ?? `<h1>${title}</h1>${renderReports(s, l, monitored, now)}`;
   return `<!doctype html><html lang="${l}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(s.title)} · ${esc(section)}</title>
-    <style>body{--accent:${colors[s.color]}}${readerCss}${s.data ? historyCss : ''}</style></head><body>
+    <link rel="stylesheet" href="/status.css"></head><body class="palette-${s.color}">
     <a class="skip" href="#main">${copy(l).skip}</a><header><div class="wrap"><strong class="identity">${identityMark(s)}<span>${esc(s.title)}</span></strong>
     <nav aria-label="${w[0]}"><a href="${home}#main"${archive ? '' : ' aria-current="page"'}>${h[0]}</a><a href="${home}#services">${h[1]}</a>${updates}${nav}${subscribe}</nav>
     ${s.languages.length > 1 ? `<nav aria-label="${{ en: 'Language', tr: 'Dil', fr: 'Langue', de: 'Sprache', es: 'Idioma' }[l]}">${languageLinks}</nav>` : ''}</div></header>
@@ -837,8 +843,8 @@ function htmlError(c: Context, l: Language, status: 400 | 403 | 404 | 429 | 503)
   c.header('Content-Language', l);
   const help = 'https://uptimefinch.com/' + (l === 'tr' ? 'iletisim.html' : 'contact.html');
   return c.html(
-    `<!doctype html><html lang="${l}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>UptimeFinch · ${label}</title><style>body{--accent:#1b5948}main{padding-top:12vh}h1{margin:1.2rem 0}${readerCss}</style></head>
-    <body><main><h1>${label}</h1><nav><a href="/?lang=${l}">↻ ${words[l][0]}</a><a href="${help}" rel="help noreferrer">UptimeFinch</a></nav></main></body></html>`,
+    `<!doctype html><html lang="${l}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>UptimeFinch · ${label}</title><link rel="stylesheet" href="/status.css"></head>
+    <body class="palette-forest reader-error"><main><h1>${label}</h1><nav><a href="/?lang=${l}">↻ ${words[l][0]}</a><a href="${help}" rel="help noreferrer">UptimeFinch</a></nav></main></body></html>`,
     status
   );
 }
@@ -933,7 +939,7 @@ export function reader(directory: string, clock = Date.now, hosts?: readonly str
     const images = c.req.path === '/' || c.req.path === '/history' ? "img-src 'self';" : '';
     c.header(
       'Content-Security-Policy',
-      `default-src 'none';${images}style-src 'unsafe-inline';frame-ancestors 'none';base-uri 'none';form-action ` +
+      `default-src 'none';${images}style-src 'self';frame-ancestors 'none';base-uri 'none';form-action ` +
         (c.req.path === '/history' ? "'self'" : "'none'")
     );
     c.header('Cross-Origin-Opener-Policy', 'same-origin');
@@ -942,6 +948,11 @@ export function reader(directory: string, clock = Date.now, hosts?: readonly str
     c.header('X-Content-Type-Options', 'nosniff');
     c.header('Referrer-Policy', 'no-referrer');
     await next();
+  });
+  app.get('/status.css', (c) => {
+    const host = c.req.header('host') ?? new URL(c.req.url).host;
+    if (host !== 'subscribe.uptimefinch.com' && !admittedHost(host, hosts)) return c.notFound();
+    return admission(c, false, host) ?? statusStyles(c);
   });
   // The public hostname digest is a lookup hint only. Resolve it exclusively
   // against admission and a fresh snapshot, without any subscriber storage.

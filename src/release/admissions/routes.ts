@@ -131,7 +131,7 @@ function change(store: Store, user: Actor, f: URLSearchParams) {
       [store.now, 'uf-' + randomToken(), id]
     );
   }
-  store.event(user.id, 'application_' + action, id);
+  store.event(user.id, 'application_' + action, id, 'application', 'application');
   return id;
 }
 function applicationIssue(c: Context, key: string, fileKey: string) {
@@ -512,7 +512,7 @@ async function staff(c: Context, store: Store, pending: Map<string, Promise<bool
         field(f, 'product'),
         field(f, 'reason')
       );
-    store.event(user.id, 'admission_' + action, id);
+    store.event(user.id, 'admission_' + action, id, 'application', 'application');
     return task(store, live).reservation ?? id;
   });
   if (placing) {

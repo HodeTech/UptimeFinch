@@ -1,3 +1,4 @@
+import { verifyAudit } from './audit.ts';
 import { privateFile } from '../lib/private-file.ts';
 import { knownEdition } from './hodeconnect/content.ts';
 import type { Profile } from './hodeconnect/catalog.ts';
@@ -154,6 +155,7 @@ try {
   }
   check(!db.prepare(`SELECT 1 FROM events WHERE typeof(at)<>'integer' OR typeof(actor)<>'text'
     OR typeof(action)<>'text' OR action='' OR typeof(entity)<>'text' LIMIT 1`).get());
+  if (revision >= 26) verifyAudit(db, config.secret);
   validateMembers(db);
   validateOwnership(db, config);
   if (revision >= 19) validateRequestStore(db);

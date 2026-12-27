@@ -183,7 +183,7 @@ export class Continuity {
         ]).changes === 1,
         503
       );
-      this.store.event('writer', 'rollback_reconciled', String(revision));
+      this.store.event('writer', 'rollback_reconciled', String(revision), 'operations');
     });
   }
   private rollbackProof(prior: number, revision: number) {
@@ -327,8 +327,8 @@ export class Continuity {
       withdraw(store, domain, at);
       db.run('INSERT INTO exit_receipt VALUES(?,?,?,?,?)', [domain, reference, at, at + 30 * day, digest]);
       const reviewer = this.db.get<{ actor: string }>('SELECT actor FROM exit_actor WHERE reference=?', [reference]);
-      if (reviewer) store.event(reviewer.actor, 'approve_retirement', reference);
-      store.event('writer', 'exit_reconciled', reference);
+      if (reviewer) store.event(reviewer.actor, 'approve_retirement', reference, 'operations');
+      store.event('writer', 'exit_reconciled', reference, 'operations');
     });
   }
 }

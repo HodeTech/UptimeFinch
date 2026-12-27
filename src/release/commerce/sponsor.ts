@@ -127,7 +127,7 @@ function issue(store: Store, actor: Actor, f: URLSearchParams, { row, finance }:
     deadline,
     scope.version,
   ]);
-  store.event(actor.id, 'sponsor_issued', id);
+  store.event(actor.id, 'sponsor_issued', id, 'commerce', 'sponsor');
   return { kind: 'issued', code, deadline, expires: now + 7 * day, funding } as const;
 }
 function live(store: Store, o: Offer, scope: Access) {
@@ -204,7 +204,7 @@ function accept(store: Store, actor: Actor, f: URLSearchParams, scope: Access, o
     now,
     row.domain,
   ]);
-  store.event(actor.id, 'sponsor_accepted', o.id);
+  store.event(actor.id, 'sponsor_accepted', o.id, 'commerce', 'sponsor');
 }
 export function sponsor(store: Store, actor: Actor, f: URLSearchParams) {
   const { db } = store;
@@ -237,7 +237,7 @@ export function sponsor(store: Store, actor: Actor, f: URLSearchParams) {
         409
       );
       db.run('UPDATE continuity_anchor SET revision=revision+1');
-      store.event(actor.id, 'sponsor_revoked', id);
+      store.event(actor.id, 'sponsor_revoked', id, 'commerce', 'sponsor');
       return;
     }
     check(scope.owner, 403);
@@ -252,7 +252,7 @@ export function sponsor(store: Store, actor: Actor, f: URLSearchParams) {
           [now, domain]
         );
         db.run('INSERT INTO sponsor_stop VALUES(?,?,?)', [current.id, actor.id, now]);
-        store.event(actor.id, 'sponsor_stop', current.id);
+        store.event(actor.id, 'sponsor_stop', current.id, 'commerce', 'sponsor');
       }
       return;
     }

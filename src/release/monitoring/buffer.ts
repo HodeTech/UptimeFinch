@@ -24,7 +24,7 @@ function expire(store: Store, page: string, binding: number) {
     binding,
     store.now,
   ]).changes;
-  if (count) store.event('system', 'observation_expired', JSON.stringify([page, binding, count]));
+  if (count) store.event('system', 'observation_expired', JSON.stringify([page, binding, count]), 'monitoring', { page, binding });
 }
 
 // The sender owns this buffer. No request handler polls the receiver or waits
@@ -46,7 +46,7 @@ export function enqueueObservation(store: Store, page: string, binding: number, 
     if (prior) return prior.digest === digest;
     const expires = Math.min(now, event.observedAt) + lifetime;
     if (expires <= now) {
-      store.event('system', 'observation_expired', JSON.stringify(scope));
+      store.event('system', 'observation_expired', JSON.stringify(scope), 'monitoring', { page, binding });
       return false;
     }
     const { n } = db.get<{ n: number }>(
@@ -54,7 +54,7 @@ export function enqueueObservation(store: Store, page: string, binding: number, 
       scope
     )!;
     if (n >= 1800) {
-      store.event('system', 'observation_overflow', JSON.stringify(scope));
+      store.event('system', 'observation_overflow', JSON.stringify(scope), 'monitoring', { page, binding }, 'failed');
       // Do not evict an in-flight handoff or split a replacement chain.
       const evicted = db.run(
         `DELETE FROM observation_queue WHERE rowid=(
@@ -195,7 +195,8 @@ export async function flushObservations(
         store.event(
           pending.producer,
           action === 'reject' ? 'observation_rejected' : 'observation_expired',
-          JSON.stringify(scope)
+          JSON.stringify(scope),
+          'monitoring', { page, binding }, action === 'reject' ? 'rejected' : 'recorded'
         );
       }
     });

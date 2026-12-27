@@ -1,3 +1,4 @@
+import { referenceStyles } from './styles.ts';
 import { portalHead, portalHeader } from './portal.ts';
 import { networkKey } from './network.ts';
 import { escapeHtml, documentHtml } from './html.ts';
@@ -93,10 +94,11 @@ export function configureHttp(app: Hono, staffOrigin?: string, workforce = false
     c.header('Cross-Origin-Opener-Policy', 'same-origin');
     c.header('Cross-Origin-Resource-Policy', 'same-origin');
     c.header('X-Frame-Options', 'DENY');
-    const styles = staffOrigin && html ? "style-src 'unsafe-inline' 'self'; img-src 'self'; font-src 'self'" : "style-src 'unsafe-inline'";
+    const styles = staffOrigin && html ? "style-src 'self'; img-src 'self'; font-src 'self'" : "style-src 'self'";
     if (!c.res.headers.has('Content-Security-Policy')) c.header('Content-Security-Policy', `default-src 'none'; ${styles}; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`);
     if (!c.res.headers.get('Cache-Control')) c.header('Cache-Control', 'no-store');
   });
+  app.get('/reference.css', referenceStyles);
   app.onError(async (error, c) => {
     const safe = safeHttpError(error);
     if (safe.retryAfterSeconds !== undefined) c.header('Retry-After', String(safe.retryAfterSeconds));

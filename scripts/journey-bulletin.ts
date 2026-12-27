@@ -1,3 +1,4 @@
+import { referenceStyles } from '../src/web/styles.ts';
 import { createAdaptorServer } from '@hono/node-server';
 import { existsSync, lstatSync, readFileSync, renameSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -25,12 +26,12 @@ if (!action) {
       const url = new URL(req.url);
       if (
         req.method === 'GET' &&
-        url.pathname === '/' &&
+        ['/', '/reference.css'].includes(url.pathname) &&
         url.port === '8900' &&
         url.hostname.endsWith('-bulletin.localhost')
       ) {
         const response = reader.read(url.hostname);
-        if (response) return response;
+        if (response) return url.pathname === '/reference.css' ? referenceStyles() : response;
       }
       return new Response(null, { status: 404 });
     },

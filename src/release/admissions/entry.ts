@@ -91,7 +91,7 @@ export function inviteOwner(store: Store, actor: Actor, address: string, plan: P
   ]);
   notify(store, id, key, 'invite');
   ownerInvitation(store, id, address, locale, plan);
-  store.event(actor.id, 'owner_invited', id);
+  store.event(actor.id, 'owner_invited', id, 'application');
   return id;
 }
 // Called only after both proofs have succeeded. An invitation is never a membership.
@@ -134,6 +134,6 @@ export function startApplication(store: Store, owner: string, plan: Plan, locale
  VALUES(?,?,?,?,?,?,'draft',1,?,?,?)`,
     [id, owner, origin, locale, plan, offerRevision, candidate, store.now, 'uf-' + randomToken()]
   );
-  store.event(owner, 'application_created', id);
+  store.event(owner, 'application_created', id, 'application');
   return id;
 }

@@ -360,7 +360,7 @@ export function supportAction(store: Store, user: Actor, fields: URLSearchParams
       id = r.id;
     }
     db.run('INSERT INTO support_command VALUES(?,?,?,?,?,?)', [user.id, operation, digest, id, x.action, store.now]);
-    store.event(user.id, 'support_' + x.action, id);
+    store.event(user.id, 'support_' + x.action, id, 'support', 'support');
     return { id: x.action === 'release' || x.action === 'handoff' ? '' : id, data, exportAfter };
   });
 }

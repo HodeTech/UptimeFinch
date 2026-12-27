@@ -676,7 +676,14 @@ test('replacement grants require a new sign-in and a fresh export vote even for 
   assert.equal((await j.request('/page/' + b.id, first.cookie)).status, 403);
   assert.equal((await j.request(download, now.cookie, { csrf: now.csrf })).status, 403);
   const tr = await j.request('/page/' + b.id + '?lang=tr', now.cookie);
-  assert.match(await tr.text(), /Eki indir/u);
+  const html = await tr.text();
+  assert.match(html, /Eki indir/u);
+  assert.doesNotMatch(html, /<style\b|\sstyle=/iu);
+  assert.match(html, /href="\/restricted\.css"/u);
+  assert.match(tr.headers.get('content-security-policy')!, /style-src 'self'/u);
+  const css = await j.request('/restricted.css');
+  assert.match(css.headers.get('content-type')!, /text\/css/u);
+  assert.match(await css.text(), /:focus-visible/u);
   assert.equal((await post(j.reviewer, 'hold', ref(b))).status, 303);
   assert.equal((await j.request('/page/' + b.id, now.cookie)).status, 403);
 });
@@ -684,6 +691,7 @@ test('qualification opt-in, explicit Scale entitlement, isolated metadata and fr
   const pilot = release(t);
   assert.equal((await pilot.request('management', '/restricted')).status, 404);
   assert.equal((await restrictedReader(pilot.store).request(origin + '/signin/unavailable')).status, 403);
+  assert.equal((await restrictedReader(pilot.store).request(origin + '/restricted.css')).status, 403);
   const j = await setup(t);
   const fields = j.proposal();
   assert.equal((await post(j.owner, 'propose', { ...fields, entry: 'https://one.example.com/signin' })).status, 422);

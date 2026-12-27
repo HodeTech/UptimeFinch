@@ -14,6 +14,9 @@ sed -i 's|/etc/uptimefinch/staff-ca.pem|/tmp/staff-ca.pem|; s|/etc/uptimefinch/u
 sed -i 's|/opt/uptimefinch/node|/usr/local/bin/node|' recover.py host.py
 # Only the copied Docker harness authorizes its synthetic qualification settings.
 sed -i 's/"CREDENTIALS_DIRECTORY":/"UF_DISPOSABLE": "1", "CREDENTIALS_DIRECTORY":/' recover.py host.py
+sed -i 's|/etc/uptimefinch/backup-verification.pem|/tmp/verification.pem|; s|/etc/uptimefinch/control/legacy-inventory.sha256|/tmp/legacy-pin|' host.py
+openssl genpkey -algorithm ED25519 -out /tmp/backup-creds/backup-signing.pem
+openssl pkey -in /tmp/backup-creds/backup-signing.pem -pubout -out /tmp/verification.pem
 cp /run/uf-test-credentials/*.json /tmp/config/
 printf 'RESTIC_REPOSITORY=synthetic\n' >/tmp/config/backup.env
 printf 'synthetic\n' >/tmp/config/backup.password
@@ -123,7 +126,25 @@ copy_checkpoint
 cd /tmp/restore
 export CREDENTIALS_DIRECTORY=/tmp/backup-creds
 setpriv --reuid=1204 --regid=1304 --clear-groups python3 -I /tmp/host-tools/host.py capture
-[[ ! -e host/Caddyfile && -f host/uptimefinch.slice ]]
+[[ ! -e host/Caddyfile && -f host/uptimefinch.slice && -s host/inventory.sig && ! -e host/backup-signing.pem ]]
+# Disposable signer to exercise checks that must still run on authentic but invalid input.
+install -o 1205 -m 0400 /tmp/backup-creds/backup-signing.pem /tmp/fixture-signer
+chmod 0666 /tmp/verification.pem
+if python3 -I /tmp/host-tools/host.py verify 2>/dev/null; then exit 1; fi
+chmod 0644 /tmp/verification.pem
+python3 -I /tmp/host-tools/host.py verify
+# A historical inventory needs its own authentic receipt, never a v6 signature bypass.
+mv host/inventory.sig /tmp/current-signature
+mv host/inventory.json /tmp/current-inventory
+sed 's/"version": 6/"version": 5/' /tmp/current-inventory >host/inventory.json
+if python3 -I /tmp/host-tools/host.py verify 2>/dev/null; then exit 1; fi
+sha256sum /tmp/current-inventory | cut -d' ' -f1 >/tmp/legacy-pin
+if python3 -I /tmp/host-tools/host.py verify 2>/dev/null; then exit 1; fi
+sha256sum host/inventory.json | cut -d' ' -f1 >/tmp/legacy-pin
+python3 -I /tmp/host-tools/host.py verify
+rm /tmp/legacy-pin
+mv /tmp/current-inventory host/inventory.json
+mv /tmp/current-signature host/inventory.sig
 chown -R 1205:1305 /tmp/restore
 setpriv --reuid=1205 --regid=1305 --clear-groups python3 -I - <<'PY'
 import hashlib
@@ -144,7 +165,20 @@ def reject():
     result = subprocess.run(["python3", "-I", recover], stderr=subprocess.DEVNULL)
     assert result.returncode and not Path("prepared").exists() and not list(Path().glob(".restore-*"))
 
-assert inventory["version"] == 5
+assert inventory["version"] == 6
+def sign_fixture():
+    manifest.write_text(json.dumps(inventory))
+    subprocess.run(["openssl", "pkeyutl", "-sign", "-rawin", "-inkey", "/tmp/fixture-signer",
+                    "-in", manifest, "-out", "host/inventory.sig"], check=True)
+
+signature = Path("host/inventory.sig")
+original_sig = signature.read_bytes()
+signature.unlink()
+reject()
+signature.write_bytes(original_sig)
+manifest.write_bytes(manifest.read_bytes() + b" ")
+reject()
+sign_fixture()
 marker = Path("capture-time")
 captured = marker.stat().st_mtime_ns
 import os
@@ -155,11 +189,11 @@ unit = Path("host/uf-backup.service")
 saved = unit.read_bytes()
 unit.write_bytes(saved + b"# drift\n")
 inventory["sha256"][unit.name] = hashlib.sha256(unit.read_bytes()).hexdigest()
-manifest.write_text(json.dumps(inventory))
+sign_fixture()
 reject()
 unit.write_bytes(saved)
 inventory["sha256"][unit.name] = hashlib.sha256(saved).hexdigest()
-manifest.write_text(json.dumps(inventory))
+sign_fixture()
 
 extra = Path("host/unexpected")
 extra.touch()
@@ -184,11 +218,11 @@ data = json.loads(valid)
 del data["mailKey"]
 settings.write_text(json.dumps(data))
 inventory["sha256"]["production.json"] = hashlib.sha256(settings.read_bytes()).hexdigest()
-manifest.write_text(json.dumps(inventory))
+sign_fixture()
 reject()
 settings.write_bytes(valid)
 inventory["sha256"]["production.json"] = hashlib.sha256(valid).hexdigest()
-manifest.write_text(json.dumps(inventory))
+sign_fixture()
 for statement in [
     "UPDATE authority SET stamp=hex(randomblob(32))",
     "UPDATE promotions SET amount=2",
@@ -229,18 +263,21 @@ for statement in [
     "UPDATE challenges SET digits=6, connected=0",
     "ALTER TABLE hc_feed RENAME COLUMN cancelFault TO renamed",
     "UPDATE schema_migrations SET name='wrong' WHERE version=1",
-    "INSERT INTO events(seq,at) VALUES(100,1)",
+    "INSERT INTO events(seq,actor,action,entity,at) SELECT max(seq)+2,'system','restore','invalid',1 FROM events",
+    "UPDATE events SET actor='changed' WHERE seq=(SELECT max(seq) FROM events)",
+    "DELETE FROM events WHERE seq=(SELECT max(seq) FROM events)",
+    "DELETE FROM event_state",
 ]:
     conn = sqlite3.connect(db)
     with conn:
         conn.execute(statement)
     conn.close()
     inventory["sha256"][db.name] = hashlib.sha256(db.read_bytes()).hexdigest()
-    manifest.write_text(json.dumps(inventory))
+    sign_fixture()
     reject()
     db.write_bytes(original)
 inventory["sha256"][db.name] = hashlib.sha256(original).hexdigest()
-manifest.write_text(json.dumps(inventory))
+sign_fixture()
 
 # Fail inside the transaction after successful validation, then retry in place.
 connect = sqlite3.connect

@@ -76,7 +76,7 @@ function card(entry) {
     locale +
     '</small>' +
     content
-      .replaceAll('<h1 ', '<h2 ')
+      .replaceAll('<h1>', '<h2>')
       .replaceAll('</h1>', '</h2>')
       .replaceAll(/ href="[^"]+"/gu, '') +
     (html ? '<details><summary>' + label + '</summary>' : '') +
@@ -87,8 +87,9 @@ function card(entry) {
     '</article>'
   );
 }
+writeFileSync(directory + '/preview.css', `body{font:16px/1.55 system-ui;background:#f4f7f6;color:#172e32;max-width:620px;margin:2em auto;padding:0 1em}article{margin:1.5em auto;background:white;border-radius:12px;padding:1.5em;box-shadow:0 1px 4px #1222;overflow-wrap:anywhere}small{display:block;color:#00645a;font-weight:600;margin-bottom:1em}h2{font-size:1.14em}p{margin-bottom:0}summary{margin-top:1em;cursor:pointer}a{color:#006257}`);
 writeFileSync(
   directory + '/preview.html',
-  `<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UptimeFinch · E-posta önizlemeleri</title><style>body{font:16px/1.55 system-ui;background:#f4f7f6;color:#172e32;max-width:620px;margin:2em auto;padding:0 1em}article{margin:1.5em auto;background:white;border-radius:12px;padding:1.5em;box-shadow:0 1px 4px #1222;overflow-wrap:anywhere}small{display:block;color:#00645a;font-weight:600;margin-bottom:1em}h2{font-size:1.14em}p{margin-bottom:0}summary{margin-top:1em;cursor:pointer}a{color:#006257}</style><main><h1>UptimeFinch</h1><p>REST v2 · 13 işlem türü · Türkçe ve İngilizce</p><p>Bu örneklerdeki veriler sentetiktir. Bağlantılar ve gerçek gönderim kapalıdır.</p><p><a href="#subscribers">Abone metinlerine geç</a></p>${examples.map(card).join('')}<h2 id="subscribers">Abone iletileri · Gönderim kapalı</h2><p>Beş dilde metin taslakları. Kişiye özel bağlantılar ve tek tıkla ayrılma başlıkları bu örneklere dahil değildir.</p>${drafts.map(card).join('')}</main></html>`
+  `<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UptimeFinch · E-posta önizlemeleri</title><link rel="stylesheet" href="preview.css"><main><h1>UptimeFinch</h1><p>REST v2 · 13 işlem türü · Türkçe ve İngilizce</p><p>Bu örneklerdeki veriler sentetiktir. Bağlantılar ve gerçek gönderim kapalıdır.</p><p><a href="#subscribers">Abone metinlerine geç</a></p>${examples.map(card).join('')}<h2 id="subscribers">Abone iletileri · Gönderim kapalı</h2><p>Beş dilde metin taslakları. Kişiye özel bağlantılar ve tek tıkla ayrılma başlıkları bu örneklere dahil değildir.</p>${drafts.map(card).join('')}</main></html>`
 );
 console.log(examples.length, 'REST v2 direct previews,', drafts.length, 'isolated subscriber copy samples');

@@ -126,7 +126,7 @@ export function receive(site: Hono, store: Store) {
           "INSERT INTO contacts(id,fingerprint,topic,role,plan,body,opened,state,updated) VALUES(?,?,?,?,?,?,?,'new',?)",
           [id, fingerprint, topic, role, offer, payload, store.now, store.now]
         );
-        store.event('visitor', 'contact', id);
+        store.event('visitor', 'contact', id, 'contact');
         if (store.config.operations) {
           // Only the original response carries this proof. Duplicate submissions
           // return the same reference without a means to claim it.
@@ -284,7 +284,9 @@ export function inbox(app: Hono, store: Store) {
         [id,store.hash('hc-inquiry',id)]
       );
       const log = db.all<{ name: string; action: string; at: number }>(
-        'SELECT p.email name,e.action,e.at FROM events e LEFT JOIN principals p ON e.actor=p.id WHERE entity=? ORDER BY seq DESC LIMIT 40',
+        `SELECT p.email name,e.action,e.at FROM events e LEFT JOIN principals p ON e.actor=p.id
+         WHERE entity=? AND (e.scope='contact' OR (e.scope='legacy' AND e.action IN
+           ('contact','claim','release','waiting','working','closed'))) ORDER BY seq DESC LIMIT 40`,
         [id]
       );
       const choices = ticketActions(r, user.email, available(r), tr);
@@ -417,7 +419,7 @@ export function inbox(app: Hono, store: Store) {
         target === 'closed' ? (r.closed ?? store.now) : null,
         id,
       ]);
-      store.event(user.id, action, id);
+      store.event(user.id, action, id, 'contact');
     });
     return c.redirect(url(c, '/inbox?id=' + id), 303);
   });

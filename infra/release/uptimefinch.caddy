@@ -50,7 +50,7 @@ uptimefinch.com {
 		root * /opt/uptimefinch/current/site
 		@pages path / *.html
 		header @pages Cache-Control "no-store"
-		header Content-Security-Policy "default-src 'self'; base-uri 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
+		header Content-Security-Policy "default-src 'self'; base-uri 'none'; img-src 'self' data:; style-src 'self'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
 		file_server
 	}
 }
@@ -116,7 +116,8 @@ subscribe.uptimefinch.com {
 	import uf_guard
 	log_skip
 	header X-Robots-Tag "noindex, nofollow"
-	handle /return/* {
+	@returns path /return/* /status.css
+	handle @returns {
 		reverse_proxy unix//run/uf-reader/public.sock {
 			header_up Host {host}
 			header_up X-Real-IP {http.request.remote.host}

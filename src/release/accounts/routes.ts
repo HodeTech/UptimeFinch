@@ -222,7 +222,7 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
       const response = store.db.transaction(() => {
         if (action === 'terminate') {
           endSessions(store, actor.id);
-          store.event(actor.id, 'account_terminate', actor.id);
+          store.event(actor.id, 'account_terminate', actor.id, 'account');
           return () => {
             setCookie(c, cookie, '', { ...locked, maxAge: 0 });
             return c.redirect(url(c, '/signin'), 303);
@@ -255,7 +255,7 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
             store.db.run('DELETE FROM account_passkey WHERE principal=? AND id=?', [actor.id, field(f, 'key')]).changes,
             409
           );
-          store.event(actor.id, 'passkey_removed', actor.id);
+          store.event(actor.id, 'passkey_removed', actor.id, 'account');
         } else {
           check(action === 'verify' && !linked(store, actor.id), 403);
           const p = principal(store, actor.id)!;
@@ -269,7 +269,7 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
           const session = sessionState(store, actor.id, actor.sessionId!);
           check(session, 401);
           issue(c, store, actor.id, actor.plan, store.now, session.started);
-          store.event(actor.id, 'account_verified', actor.id);
+          store.event(actor.id, 'account_verified', actor.id, 'account');
           const transfer = field(f, 'transfer');
           if (realm === 'admin' && /^a[0-9a-f]{32}$/u.test(transfer))
             return () => c.redirect(url(c, '/applications?transfer=' + transfer), 303);

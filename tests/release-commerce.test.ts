@@ -1093,18 +1093,23 @@ from contextlib import closing
 globals().update(runpy.run_path(sys.argv[2]))
 with closing(sqlite3.connect(sys.argv[1])) as db:
     db.execute("PRAGMA foreign_keys=ON")
+    secret = sys.stdin.buffer.read()
     with db:
+        previous = db.execute("SELECT head FROM event_state").fetchone()[0]
         quarantine(db)
+        seal_recovery(db, previous, secret)
     validate(db)
     digest = hashlib.sha256(Path(sys.argv[1]).read_bytes()).hexdigest()
     with db:
+        previous = db.execute("SELECT head FROM event_state").fetchone()[0]
         approve(db, digest)
+        seal_recovery(db, previous, secret)
     validate(db)
 `,
       snapshot,
       helper,
     ],
-    { stdio: 'pipe' }
+    { stdio: 'pipe', input: store.config.secret }
   );
   const revision = () => store.continuity!.db.get<{ revision: number }>('SELECT revision FROM anchor')!.revision;
   const before = revision();

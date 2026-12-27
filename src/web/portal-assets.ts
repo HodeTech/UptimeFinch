@@ -35,7 +35,7 @@ export function maintenanceRead(request: Request, staffHost: string | undefined)
   if (!staffHost || request.method !== 'GET') return false;
   const url = new URL(request.url);
   if ((request.headers.get('host') ?? url.host).toLowerCase() !== staffHost) return false;
-  return url.pathname === '/staff/login' ||
+  return url.pathname === '/staff/login' || url.pathname === '/reference.css' ||
     (url.pathname.startsWith('/ui/') && Object.hasOwn(resources, url.pathname.slice(4)));
 }
 

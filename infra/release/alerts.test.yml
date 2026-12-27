@@ -152,7 +152,9 @@ tests:
         alertname: UptimeFinchMailIntegration
         exp_alerts:
           - exp_labels: {instance: east, severity: critical}
+            exp_annotations: {summary: "Check mail authorization, queue, event progress and unresolved cancellations"}
           - exp_labels: {instance: west, severity: warning}
+            exp_annotations: {summary: "Review mail drain, credential lifetime, unmatched events and delivery evidence"}
       - eval_time: 3m
         alertname: UptimeFinchMailIntegration
         exp_alerts: []

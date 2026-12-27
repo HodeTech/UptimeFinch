@@ -33,6 +33,7 @@ test('platform and journal upgrade baselines are append-only', () => {
         '77796ba64bf525ef313322f340e2bea37b9f1ffbf8df2142e615e1680b439ca9',
         '115356417934f9a418e0bdad036f7a55b8fed5e7a08f4134a53384f4d5fcbfa4',
         '6dbbbeeeb0f98d472229bd9001b496ea385ae4fb382b75cec214fa970c136bd1',
+        '12f2e0cb2eb90ea759d7e39bffaa78d4962b133e4dd914b2cda3691d91a53a79',
       ],
     ],
     [

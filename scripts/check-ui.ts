@@ -286,6 +286,9 @@ try {
   }
   async function expectHeading(heading: string) {
     await expectBrowserState('document.querySelector("h1")?.textContent', heading);
+    await expectBrowserState('document.readyState', 'complete');
+    await expectBrowserState('!!document.querySelector(\'link[href="/reference.css"]\')?.sheet', true);
+    assert.equal(await evaluate('document.querySelectorAll("style,[style]").length'), 0);
   }
   async function keyStroke(key: string, code: string, windowsVirtualKeyCode: number, text?: string) {
     await call('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode, text });

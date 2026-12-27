@@ -187,10 +187,10 @@ if [[ ${1:-} == shared ]]; then
   confirm
   [[ -f $control/hold && -f $control/enrolled && ! -e $control/initialize-customer-ledger ]]
   [[ ! -e $control/reconciled-init ]]
-  mkdir -p /var/lib/uf-backup /tmp/export
+  mkdir -p /var/lib/uf-backup-status /tmp/export
   receipt=$control/verified-checkpoint
   now=$(date +%s)
-  touch -d "@$now" /var/lib/uf-backup/last-success
+  touch -d "@$now" /var/lib/uf-backup-status/last-success
   expect_metric() {
     local expected=$1
     TEXTFILE_DIRECTORY=/tmp/export bash /fixture/metrics.sh 2>/dev/null
@@ -198,10 +198,17 @@ if [[ ${1:-} == shared ]]; then
   }
   expect_metric 0
   printf '%s %s\n' "$sha" "$now" >/tmp/receipt
-  chmod 600 /tmp/receipt
+  chgrp uf-metrics /tmp/receipt
+  chmod 640 /tmp/receipt
   ln -s /tmp/receipt "$receipt"
   expect_metric 0
   mv -Tf /tmp/receipt "$receipt"
+  chgrp root "$receipt"
+  expect_metric 0
+  chgrp uf-metrics "$receipt"
+  chmod 644 "$receipt"
+  expect_metric 0
+  chmod 640 "$receipt"
   expect_metric "$now"
   echo "$sha $((now-3700))" > "$receipt"
   expect_metric "$((now-3700))"

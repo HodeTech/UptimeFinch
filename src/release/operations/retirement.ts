@@ -68,7 +68,7 @@ export function retirement(store: Store, user: Actor, domain: string, scope: str
         scope,
         store.now,
       ]);
-      store.event(user.id, 'request_retirement', id);
+      store.event(user.id, 'request_retirement', id, 'operations', { domain });
     });
     return id;
   }

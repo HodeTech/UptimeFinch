@@ -222,7 +222,7 @@ function revoke(c: Context, store: Store, user: Actor, id: string) {
     );
     db.run('DELETE FROM promotion_hold WHERE promotion=?', [id]);
     db.run('UPDATE continuity_anchor SET revision=revision+1');
-    store.event(user.id, 'revoke', id);
+    store.event(user.id, 'revoke', id, 'commerce');
   });
   return c.redirect(url(c, '/promotions'), 303);
 }
@@ -373,7 +373,7 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
           per,
           user.id,
         ]);
-        store.event(user.id, 'issue', id);
+        store.event(user.id, 'issue', id, 'commerce');
         return undefined;
       });
       if (existing)
@@ -489,7 +489,7 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
             [r.domain, p.id, now]
           );
           const expires = Math.min(hold?.expires ?? at + 5 * minute, p.ends, user.issued + 10 * minute);
-          store.event(user.id, 'promotion_preview', p.id);
+          store.event(user.id, 'promotion_preview', p.id, 'commerce');
           db.run('INSERT OR REPLACE INTO promotion_hold VALUES(?,?,?,?,?)', [r.domain, p.id, user.id, stamp, expires]);
           return { r, p, grant, stamp, contract, expires };
         }
@@ -530,7 +530,7 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
             r.domain,
           ]);
         }
-        store.event(user.id, 'redeem', p.id);
+        store.event(user.id, 'redeem', p.id, 'commerce');
         return null;
       });
       if (!result) return c.redirect(url(c, '/page?id=' + id + '&tab=term'), 303);

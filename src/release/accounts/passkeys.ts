@@ -168,7 +168,7 @@ export function passkeyRoutes(app: Hono, store: Store, realm: Realm) {
           ]).changes,
           409
         );
-        store.event(actor.id, 'passkey_added', actor.id);
+        store.event(actor.id, 'passkey_added', actor.id, 'account');
       });
     } else {
       const credential = db.get<{ counter: number; publicKey: string }>(
@@ -201,7 +201,7 @@ export function passkeyRoutes(app: Hono, store: Store, realm: Realm) {
           401
         );
         issue(c, store, actor.id, actor.plan, store.now, session.started, session.revision, session.expires);
-        store.event(actor.id, 'passkey_verified', actor.id);
+        store.event(actor.id, 'passkey_verified', actor.id, 'account');
       });
     }
     return c.redirect(url(c, '/account'), 303);

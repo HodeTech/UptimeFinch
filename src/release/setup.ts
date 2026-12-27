@@ -452,7 +452,7 @@ function recordApproval(store: Store, user: Actor, r: PageRecord, lineage: strin
     store.credential(person),
     store.now,
   ]);
-  store.event(user.id, 'review_vote', r.id);
+  store.event(user.id, 'review_vote', r.id, 'setup');
   return previous ? 'final' : 'first';
 }
 function correction(c: Context, r: PageRecord, user: Actor, f: URLSearchParams) {
@@ -732,7 +732,7 @@ export function setup(management: Hono, admin: Hono, store: Store) {
         }
         db.run('DELETE FROM monitor_request WHERE page=? AND binding=0', [key]);
         for (const request of requested) saveRequest(store, key, 0, user.id, request.key, request.preference);
-        store.event(user.id, 'submit', key);
+        store.event(user.id, 'submit', key, 'setup');
       });
       return c.redirect(url(c, '/page?id=' + key), 303);
     } catch (error) {
@@ -919,7 +919,7 @@ export function setup(management: Hono, admin: Hono, store: Store) {
         }
         carryRequests(store, id, r.owner, pending);
       }
-      store.event(user.id, action, id);
+      store.event(user.id, action, id, 'setup');
       db.run('UPDATE pages SET decision=version WHERE id=?', [id]);
       notify(store, getPage(store, id).r);
     });

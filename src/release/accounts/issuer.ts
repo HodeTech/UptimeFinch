@@ -165,7 +165,7 @@ export function issuerRoutes(app: Hono, store: Store, realm: Realm) {
         const application = realm === 'management' && (attempt.plan || pendingOwner(store, p.email));
         if (application) acceptOwner(store, p.id, p.email, attempt.plan, language);
         issue(c, store, p.id, attempt.plan, Math.min(now, claims.auth_time! * 1000), now, authority.revision);
-        store.event(p.id, 'issuer_login', p.id);
+        store.event(p.id, 'issuer_login', p.id, 'account');
         return application ? '/applications' : '/';
       });
       // A same-origin navigation sends the Strict cookie after the external redirect.

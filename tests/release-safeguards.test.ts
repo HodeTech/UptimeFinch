@@ -51,6 +51,8 @@ test('maintenance permits only the staff login and known portal assets on the st
     maintenanceRead(new Request('https://' + host + path, { method }), 'staff.test');
   assert.ok(allowed('/staff/login'));
   assert.ok(allowed('/ui/portal.css'));
+  assert.ok(allowed('/reference.css'));
+  assert.equal(allowed('/reference.css', 'POST'), false);
   assert.equal(allowed('/staff/login', 'POST'), false);
   assert.equal(allowed('/ui/missing.css'), false);
   assert.equal(allowed('/staff'), false);

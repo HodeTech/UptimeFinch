@@ -134,7 +134,7 @@ export function accept(store: Store, job: Intent, message: string, at: number) {
       period(at),
       job.started,
     ]);
-    store.event('sender', 'adjustment_reconciled', job.id);
+    store.event('sender', 'adjustment_reconciled', job.id, 'subscriber');
   }
   check(
     store.db.run('UPDATE usage_entry SET period=?,accepted=?,receipt=? WHERE intent=? AND accepted IS NULL', [

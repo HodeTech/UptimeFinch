@@ -15,6 +15,7 @@ LoadCredential=production.json:/etc/uptimefinch/production.json
 LoadCredential=staff-ca.pem:/etc/uptimefinch/staff-ca.pem
 LoadCredential=hosts.json:/etc/uptimefinch/hosts.json
 LoadCredential=backup.env:/etc/uptimefinch/backup.env
+LoadCredential=backup-signing.pem:/etc/uptimefinch/backup-signing.pem
 LoadCredential=backup.password:/etc/uptimefinch/backup.password
 ExecStart=/usr/local/lib/uptimefinch/backup.sh
 TimeoutStartSec=12min
@@ -25,6 +26,7 @@ CacheDirectoryMode=0700
 Environment=RESTIC_CACHE_DIR=/var/cache/uf-backup
 UMask=0077
 ProtectSystem=strict
+ReadWritePaths=/var/lib/uf-backup-status
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes

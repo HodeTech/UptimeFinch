@@ -180,7 +180,7 @@ function saveLocale(store: Store, state: LocalePage, user: Actor, action: string
     [r.id, scope.binding, revision + 1, input ? JSON.stringify(input) : null, store.now]
   );
   if (action === 'apply') apply(store, state, user);
-  else store.event(user.id, 'locale_' + action, r.id);
+  else store.event(user.id, 'locale_' + action, r.id, 'branding', { page: r.id });
 }
 
 function handle(c: Context, store: Store, user: Actor, f: URLSearchParams) {

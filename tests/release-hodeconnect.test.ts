@@ -1261,9 +1261,9 @@ test('classification is sealed before validation, held until advertised and neve
   assert.throws(() => validateRoutes({ accounts: { ...route, classify: ['staff-inquiry'] } }, true));
   await access();
   const initial = current();
-  assert.equal(initial.edition, 'sign-in-code/2');
+  assert.equal(initial.edition, 'sign-in-code/3');
   const { body } = JSON.parse(store.open('hc-body/' + initial.id, initial.payload));
-  assert.deepEqual(JSON.parse(body).classification, { key: 'sign-in-code', version: '2' });
+  assert.deepEqual(JSON.parse(body).classification, { key: 'sign-in-code', version: '3' });
   const discover = api.discovery;
   const validate = t.mock.method(api, 'validate');
   api.discovery = async (part) => ({ ...await discover(part), classifications: [{ key: 'sign-in-code', version: '1' }] });
@@ -1274,7 +1274,7 @@ test('classification is sealed before validation, held until advertised and neve
   assert.equal(requests.length, 0);
   route.classify = [];
   advance(minute);
-  api.discovery = async (part) => ({ ...await discover(part), classifications: [{ key: 'sign-in-code', version: '2' }] });
+  api.discovery = async (part) => ({ ...await discover(part), classifications: [{ key: 'sign-in-code', version: '3' }] });
   await run.events();
   assert.equal(await run.work(), 'admitted');
   assert.equal(requests[0]!.body, body);

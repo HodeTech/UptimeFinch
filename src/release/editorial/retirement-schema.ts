@@ -1,11 +1,7 @@
-// Keep the old claim's history isolated. Retiring an identity is not a
-// correction or privacy withdrawal, so it cannot authorize new messages.
-export const retirementSchema = `
-CREATE TABLE editorial_retirement(
- page TEXT NOT NULL,binding INTEGER NOT NULL,at INTEGER NOT NULL,jobs INTEGER,templates INTEGER,
- PRIMARY KEY(page,binding),FOREIGN KEY(page,binding) REFERENCES host_claim(page,binding));
-CREATE TRIGGER retire_editorial AFTER INSERT ON editorial_retirement BEGIN
- INSERT INTO events(actor,action,entity,at) VALUES('identity','editorial_retired',NEW.page,NEW.at);
+export const retireEditorial = (scoped: boolean) => `CREATE TRIGGER retire_editorial AFTER INSERT ON editorial_retirement BEGIN
+ ${scoped
+   ? "INSERT INTO events(actor,action,entity,at,scope,page,binding) VALUES('identity','editorial_retired',NEW.page,NEW.at,'editorial',NEW.page,NEW.binding);"
+   : "INSERT INTO events(actor,action,entity,at) VALUES('identity','editorial_retired',NEW.page,NEW.at);"}
  UPDATE editorial_revision SET state='cancelled' WHERE page=NEW.page AND binding=NEW.binding
    AND state IN ('draft','submitted','approved','returned');
  UPDATE editorial_report SET draft=NULL,live=NULL WHERE page=NEW.page AND binding=NEW.binding;
@@ -15,7 +11,15 @@ CREATE TRIGGER retire_editorial AFTER INSERT ON editorial_retirement BEGIN
  UPDATE delivery_intent SET state='withheld',canceled=NEW.at,reason='superseded'
    WHERE page=NEW.page AND binding=NEW.binding AND state IN ('pending','leased','held')
    AND seq IN (SELECT seq FROM editorial_event WHERE page=NEW.page AND binding=NEW.binding);
-END;
+END;`;
+
+// Keep the old claim's history isolated. Retiring an identity is not a
+// correction or privacy withdrawal, so it cannot authorize new messages.
+export const retirementSchema = `
+CREATE TABLE editorial_retirement(
+ page TEXT NOT NULL,binding INTEGER NOT NULL,at INTEGER NOT NULL,jobs INTEGER,templates INTEGER,
+ PRIMARY KEY(page,binding),FOREIGN KEY(page,binding) REFERENCES host_claim(page,binding));
+${retireEditorial(false)}
 -- Capture the counts before detach_calendar removes jobs and templates.
 CREATE TRIGGER retire_claim BEFORE UPDATE OF binding ON page_identity WHEN OLD.binding<>NEW.binding BEGIN
  INSERT INTO editorial_retirement

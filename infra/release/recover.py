@@ -2,6 +2,8 @@
 """Prepare a quarantine, or release the exact copy reconciled by the operator."""
 from contextlib import closing
 import hashlib
+import hmac
+import json
 import os
 from pathlib import Path
 import re
@@ -24,6 +26,25 @@ def validate_release(stage):
     subprocess.run(["/opt/uptimefinch/node", "/opt/uptimefinch/current/validate.mjs"],
                    env={"CREDENTIALS_DIRECTORY": str(Path("host").resolve())},
                    cwd=stage, check=True, timeout=300)
+
+
+def seal_recovery(db, previous, secret):
+    # Keep the same canonical UTF-8 arrays as audit.ts. Never renew old seals.
+
+    def mac(*fields):
+        payload = json.dumps(fields, ensure_ascii=False, separators=(",", ":")).encode()
+        return hmac.digest(secret, b"uf-audit-v1\0" + payload, "sha256").hex()
+
+    floor, prior, head, stamp, proof = db.execute("SELECT floor,prior,head,stamp,proof FROM event_state").fetchone()
+    if previous != head or proof != mac("range", floor, prior, head, stamp):
+        raise ValueError("Unexpected recovery audit boundary")
+    for row in db.execute("SELECT seq,scope,actor,action,entity,at,tenant,page,binding,outcome FROM events WHERE seq>? ORDER BY seq", (head,)):
+        if row[0] != head + 1:
+            raise ValueError("Unexpected recovery audit sequence")
+        head = row[0]
+        stamp = mac("entry", stamp, *row)
+    db.execute("UPDATE event_state SET head=?,stamp=?,proof=?",
+               (head, stamp, mac("range", floor, prior, head, stamp)))
 
 
 def quarantine(db):
@@ -225,10 +246,16 @@ def main():
             validate(db)
             with db:
                 db.execute("BEGIN IMMEDIATE")
+                audited = db.execute("SELECT 1 FROM schema_migrations WHERE version=26").fetchone()
+                if audited:
+                    previous = db.execute("SELECT coalesce((SELECT seq FROM sqlite_sequence WHERE name='events'),0)").fetchone()[0]
                 if digest:
                     approve(db, digest)
                 else:
                     quarantine(db)
+                if audited:
+                    secret = json.loads(Path("host/production.json").read_bytes())["secret"].encode()
+                    seal_recovery(db, previous, secret)
                 validate(db)
         if digest:
             validate_release(stage)

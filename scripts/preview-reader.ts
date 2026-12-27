@@ -41,7 +41,7 @@ const server = serve({
     if (html) {
       const tr = headers.get('Content-Language') === 'tr';
       const label = tr ? 'TEST · Örnek veriler · Canlı durumu göstermez' : 'TEST · Sample data · Simulated service status';
-      body = body.replace('<header>', '<aside style="text-align:center;padding:10px;background:#fff0c7;color:#442f00"><strong>' +
+      body = body.replace('<header>', '<aside class="synthetic-notice"><strong>' +
         label + '</strong></aside><header>')
         .replaceAll(/http:\/\/[a-z]+-bulletin\.localhost:\d+\//gu, '/bulletin')
         .replaceAll(/http:\/\/[a-z]+-review\.localhost:\d+\//gu, '/');

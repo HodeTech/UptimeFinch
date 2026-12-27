@@ -11,6 +11,7 @@ export interface Migration {
   version: number;
   name: string;
   sql: string;
+  afterApply?: (db: Database) => void;
 }
 
 // SQLite reserves the literal prefix `sqlite_` (case-insensitive). GLOB is
@@ -223,6 +224,7 @@ function runMigrations(db: Database, migrations: readonly Migration[], clock: Cl
   for (const migration of migrations) {
     if (db.get('SELECT version FROM schema_migrations WHERE version = ?', [migration.version])) continue;
     db.exec(migration.sql);
+    migration.afterApply?.(db);
     db.run('INSERT INTO schema_migrations VALUES (?,?,?,?)', [
       migration.version,
       migration.name,

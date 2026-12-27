@@ -454,7 +454,7 @@ export function teamAction(store: Store, user: Actor, c: Command) {
     ]);
     db.run('INSERT INTO team_receipt VALUES(?,?,?,?,?,?)', [user.id, c.operation, digest, id, c.action, store.now]);
     if (c.action === 'approve') teamInvitation(store, id);
-    store.event(user.id, 'team_' + c.action, id);
+    store.event(user.id, 'team_' + c.action, id, 'team', 'team');
     return { id, replay: false };
   });
 }

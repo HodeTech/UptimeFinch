@@ -13,7 +13,7 @@ export type Variables =
   | { kind: 'owner-invite'; plan: string }
   | { kind: Exclude<Operation, 'owner-invite'> };
 
-export const templateVersion = 2;
+export const templateVersion = 3;
 export const classification = (kind: Variables['kind']) => ({ key: kind, version: String(templateVersion) });
 export const edition = (kind: Variables['kind']) => kind + '/' + templateVersion;
 export const templateProfiles: Record<Variables['kind'], Profile> = {
@@ -38,7 +38,7 @@ export function knownEdition(value: unknown, profile: Profile): boolean {
   return (
     Object.hasOwn(templateProfiles, kind) &&
     templateProfiles[kind] === profile &&
-    (value === kind + '/1' || value === edition(kind))
+    (value === kind + '/1' || value === kind + '/2' || value === edition(kind))
   );
 }
 
@@ -120,7 +120,7 @@ export function render(lang: Locale, v: Variables) {
   const body = escapeHtml(copy.body).replace(token, (_, key: string) => {
     const value = escapeHtml(data[key]!);
     return key === 'code'
-      ? '<strong style="font-size:22px;letter-spacing:2px;white-space:nowrap">' + value + '</strong>'
+      ? '<strong>' + value + '</strong>'
       : value;
   });
   const tr = lang === 'tr-TR';
@@ -130,7 +130,7 @@ export function render(lang: Locale, v: Variables) {
     ? 'Bu ileti size yanlışlıkla geldiyse içeriğini paylaşmadan UptimeFinch destek ekibine bildirin.'
     : 'If you received this email by mistake, contact UptimeFinch support without forwarding its contents.';
   const link = url
-    ? '<p style="margin:24px 0 0"><a style="color:#006257;font-weight:bold" href="' +
+    ? '<p><a href="' +
       escapeHtml(url) +
       '">' +
       cta +
@@ -141,7 +141,7 @@ export function render(lang: Locale, v: Variables) {
     lang +
     '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' +
     escapeHtml(copy.subject) +
-    '</title></head><body style="color:#162f35;background:#f3f6f6;font:16px/1.6 Arial,sans-serif;margin:0;padding:16px"><main style="max-width:520px;overflow-wrap:anywhere;background:white;margin:auto;padding:24px;border-radius:12px"><strong style="color:#006257">UptimeFinch</strong><h1 style="font-size:21px;line-height:1.3">' +
+    '</title></head><body><main><strong>UptimeFinch</strong><h1>' +
     escapeHtml(copy.subject) +
     '</h1><p>' +
     body +

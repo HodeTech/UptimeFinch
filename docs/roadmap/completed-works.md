@@ -4,6 +4,10 @@
 
 **Through 27 December 2026, Istanbul.** This is the completion record. Each section identifies the environment and evidence. Local implementation, a private deployment and an accepted commercial release are separate outcomes. For future entries add the date, phase task ID, result, revision, two reviews, verification scope and link to the evidence. Record the implementation once even if several acceptance decisions use it.
 
+## F06-06 · Local security maintenance · 27 December 2026 UTC
+
+- [x] Qualify the dedicated metrics account, signed inventory v6 and scoped platform v26 audit records in isolation. Serve external styles, verify registry signatures and pin the Promtool archive independently. [Evidence and remaining gates](../evidence/security-maintenance.md#second-rehearsal) · [ADR-25](../decisions/25-audit-and-backup-trust.md).
+
 ## HodeConnect REST v2 · 27 December 2026, Istanbul
 
 - [x] Replace the retired transport, add four scoped profiles and 13 bilingual transactional messages. Two independent review rounds, a paired synthetic exercise and [local evidence](../evidence/hodeconnect.md) · `ae1f18f` → `d2c7f81` → `5865133` → `49ecb69` → `db7e233`. Private qualification, subscriber sending and hosted rollout remain open.

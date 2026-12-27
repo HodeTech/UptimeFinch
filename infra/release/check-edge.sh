@@ -101,7 +101,8 @@ sandbox=(setpriv --reuid=1201 --regid=1301 --clear-groups --no-new-privs node --
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 for (const f of ['/run/uf-test-credentials/production.json','/var/lib/uf-writer/platform.sqlite',
-                 '/var/lib/uf-customer-ledger/continuity.sqlite','/var/lib/uf-checkpoint/platform.sqlite','/var/lib/uf-backup/last-success']) {
+                 '/var/lib/uf-customer-ledger/continuity.sqlite','/var/lib/uf-checkpoint/platform.sqlite','/var/lib/uf-backup-status/last-success',
+                 '/etc/uptimefinch/backup-signing.pem']) {
   assert.throws(() => readFileSync(f), {code:'ERR_ACCESS_DENIED'});
 }
 DENIED
@@ -197,7 +198,14 @@ grep -qi '^cache-control: no-store' /tmp/headers
 fetch uptimefinch.com /contact.html -D /tmp/headers
 grep -qi '^cache-control: no-store' /tmp/headers
 grep -q '/contact?lang=' /tmp/result
-fetch status.example.com /
+if grep -qi 'unsafe-inline' /tmp/headers; then exit 1; fi
+fetch status.example.com /status.css -D /tmp/headers
+grep -qi '^content-type: text/css' /tmp/headers
+grep -q 'body.palette-forest' /tmp/result
+fetch status.example.com / -D /tmp/headers
+grep -qi "style-src 'self'" /tmp/headers
+grep -q 'href="/status.css"' /tmp/result
+if grep -Eiq '<style| style=|unsafe-inline' /tmp/headers /tmp/result; then exit 1; fi
 grep -q 'État des services' /tmp/result
 # This recipient has no enrollment. The writer must not queue a message.
 fetch admin.uptimefinch.com /access -H 'Origin: https://admin.uptimefinch.com' -d 'email=unknown%40example.test'
@@ -224,7 +232,14 @@ grep -qx 'Verified packaged logo worker limits' /tmp/writer.log
 # A platform hold hides only the optional CTA, without publishing any pending changes.
 touch /tmp/controls/hold
 for ((i=0;i<50;i++)); do
-  fetch status.example.com /
+  if grep -qi 'unsafe-inline' /tmp/headers; then exit 1; fi
+fetch status.example.com /status.css -D /tmp/headers
+grep -qi '^content-type: text/css' /tmp/headers
+grep -q 'body.palette-forest' /tmp/result
+fetch status.example.com / -D /tmp/headers
+grep -qi "style-src 'self'" /tmp/headers
+grep -q 'href="/status.css"' /tmp/result
+if grep -Eiq '<style| style=|unsafe-inline' /tmp/headers /tmp/result; then exit 1; fi
   if ! grep -q 'subscribe.uptimefinch.com' /tmp/result; then break; fi
   sleep .1
 done
@@ -325,6 +340,9 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
     manifest.write_text(json.dumps(inventory))
     def verify():
         return subprocess.run(['python3','-I',run,'verify'],cwd=snapshot,stderr=DEVNULL).returncode
+    assert verify()!=0
+    subprocess.run(["openssl","pkeyutl","-sign","-rawin","-inkey","/tmp/fixture-signer",
+                    "-in",manifest,"-out",snapshot/"host/inventory.sig"],check=True)
     assert verify()==0
     for name in ('JOURNAL','validate.mjs','reader.mjs','writer.mjs','withdrawal.mjs','logo-worker.mjs'):
         file=release/name

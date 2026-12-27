@@ -232,7 +232,7 @@ export function frontPage(store: Store, page: string, plan: Plan) {
 }
 export function touch(store: Store, id: string, actor: Actor, action: string) {
   store.db.run('UPDATE pages SET dirty=1,retry=0,version=version+1,updated=? WHERE id=?', [store.now, id]);
-  store.event(actor.id, action, id);
+  store.event(actor.id, action, id, 'publication', { page: id });
 }
 export const authorized = (store: Store, r: Pick<PageRecord, 'host' | 'verified'>) =>
   !!store.config.hosts?.includes(r.host) && r.verified + day > store.now;
@@ -247,7 +247,7 @@ export function publishOne(store: Store, dir: string, interrupted?: () => void) 
     return project(store, dir, row, interrupted);
   } catch (error) {
     store.db.run('UPDATE pages SET retry=? WHERE id=? AND version=?', [store.now + 60000, row.id, row.version]);
-    store.event('writer', 'projection_failed', row.id);
+    store.event('writer', 'projection_failed', row.id, 'publication', { page: row.id }, 'failed');
     throw error;
   }
 }

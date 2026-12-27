@@ -39,7 +39,7 @@ def verify_schema(dest):
                 (4, "publication-identity"), (5, "subscriber-consent"), (6, "subscriber-continuity"),
                 (7, "scoped-monitoring"), (8, "public-history"), (9, "monitoring-continuity"), (10, "page-appearance"), (11, "reviewed-publications"),
                 (12, "publication-recovery"), (13, "customer-operations"), (14, "customer-lifecycle"), (15, "commercial-agreements"), (16, "commercial-statements"), (17, "commercial-followup"), (18, "commercial-integrity"), (19, "monitoring-requests"), (20, "application-checkout"), (21, "hodeconnect-outbox"), (22, "hodeconnect-rest-v2"), (23, "mail-delivery-controls"), (24, "mail-reconciliation"),
-                (25, "mail-delivery-evidence")]
+                (25, "mail-delivery-evidence"), (26, "scoped-audit")]
     if mapping and len(migrations) >= 12:
         raise ValueError("Mapping is for legacy versions 3 through 11 only")
     if len(migrations) < (3 if mapping else 12) or migrations != expected[:len(migrations)]:
@@ -93,6 +93,12 @@ def verify_schema(dest):
             row[1] for row in dest.execute(f"PRAGMA table_info({table})")
         ):
             raise ValueError("Missing mail recovery state")
+    if len(migrations) >= 26:
+        required.add("event_state")
+        if not {"scope", "tenant", "page", "binding", "outcome"}.issubset(
+            row[1] for row in dest.execute("PRAGMA table_info(events)")
+        ):
+            raise ValueError("Missing event scope")
     if len(migrations) >= 20:
         required.update({"admission_legacy", "admission_order", "admission_settlement", "admission_period", "admission_discount"})
     if len(migrations) >= 19:

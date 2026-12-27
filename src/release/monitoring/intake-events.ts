@@ -62,8 +62,8 @@ export function cleanIntake(store: Store) {
       SELECT rowid FROM observation_queue WHERE expires<=? ORDER BY expires LIMIT 4096) RETURNING page,binding`,
       [now]
     );
-    for (const scope of new Set(removed.map((r) => JSON.stringify([r.page, r.binding]))))
-      store.event('system', 'observation_expired', scope);
+    for (const [scope, location] of new Map(removed.map((r) => [JSON.stringify([r.page, r.binding]), r])))
+      store.event('system', 'observation_expired', scope, 'monitoring', location);
     db.run(
       `DELETE FROM observation WHERE rowid IN (
       SELECT rowid FROM observation WHERE received<? AND ${compactedSlot} ORDER BY received LIMIT 4096)`,

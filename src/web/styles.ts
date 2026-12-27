@@ -1,4 +1,5 @@
 export const STYLES = `
+.synthetic-notice{text-align:center;padding:10px;background:#fff0c7;color:#442f00}
 :root {
   color-scheme: light;
   --ink: #202c27;
@@ -230,3 +231,10 @@ hr { border: 0; border-block-start: 1px solid var(--line); margin-block: 1rem; }
   .day-strip > span { forced-color-adjust: none; }
 }
 `;
+
+export function referenceStyles() {
+  return new Response(STYLES, { headers: {
+    'Content-Type': 'text/css; charset=utf-8', 'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'public, max-age=300', 'Cross-Origin-Resource-Policy': 'same-origin',
+  } });
+}

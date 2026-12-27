@@ -142,7 +142,7 @@ export function sso(app: Hono, store: Store) {
         );
         const at = Math.min(now, result.authenticated);
         issue(c, store, id, null, at, at, authority.revision, result.expires);
-        store.event(id, 'saml_login', id);
+        store.event(id, 'saml_login', id, 'account');
       });
     } catch {
       check(false, 403);

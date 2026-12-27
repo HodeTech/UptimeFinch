@@ -59,7 +59,7 @@ function decision(store: Store, r: Report, e: Entry, actor: string, action: stri
     ).changes,
     412
   );
-  store.event(actor, 'editorial_' + action, r.page);
+  store.event(actor, 'editorial_' + action, r.page, 'editorial', { page: r.page, binding: r.binding });
 }
 function supersede(store: Store, r: Report) {
   if (!r.draft) return;

@@ -149,7 +149,7 @@ export function fileAction(store: Store, a: Access, actor: Actor, f: URLSearchPa
         freshUntil(store, actor),
       ]
     );
-    store.event(actor.id, 'migration_request', id);
+    store.event(actor.id, 'migration_request', id, 'migration', 'export');
     return;
   }
   const grant = db.get<Grant>(
@@ -160,7 +160,7 @@ export function fileAction(store: Store, a: Access, actor: Actor, f: URLSearchPa
   check(grant, 409);
   if (action === 'revoke') {
     db.run('UPDATE migration_export SET revoked=1 WHERE id=?', [grant.id]);
-    store.event(actor.id, 'migration_revoke', grant.id);
+    store.event(actor.id, 'migration_revoke', grant.id, 'migration', 'export');
     return;
   }
   check(grant.owner === a.r.owner && currentSession(store, grant.owner, grant.session, true), 403);
@@ -176,7 +176,7 @@ export function fileAction(store: Store, a: Access, actor: Actor, f: URLSearchPa
       approved,
       grant.id,
     ]);
-    store.event(actor.id, 'migration_approve', grant.id);
+    store.event(actor.id, 'migration_approve', grant.id, 'migration', 'export');
     return;
   }
   check(action === 'download', 400);
@@ -201,7 +201,7 @@ export function fileAction(store: Store, a: Access, actor: Actor, f: URLSearchPa
     ]).changes,
     409
   );
-  store.event(actor.id, 'migration_download', grant.id);
+  store.event(actor.id, 'migration_download', grant.id, 'migration', 'export');
   return file;
 }
 
@@ -227,5 +227,5 @@ export function assess(store: Store, a: Access, actor: Actor, f: URLSearchParams
     store.now,
     evidence ? 'fresh-opt-in-required' : 'missing',
   ]);
-  store.event(actor.id, 'migration_consent', id);
+  store.event(actor.id, 'migration_consent', id, 'migration', { page: a.page, binding: a.binding });
 }

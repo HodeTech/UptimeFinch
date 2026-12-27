@@ -114,7 +114,7 @@ function attach(store: Store, r: Registration, slot: number, symptom: Symptom, r
   signal(store, r, reopen ? 'reopen' : 'open', current);
   if (symptom==='impact' && (result.raw.state==='down'||result.raw.state==='degraded'))
     notifyImpact(store,current.id,current.generation,result.raw.state,slot);
-  store.event('measurement', reopen ? 'case_reopen' : 'case_open', String(current.id));
+  store.event('measurement', reopen ? 'case_reopen' : 'case_open', String(current.id), 'monitoring', 'investigation');
 }
 
 // Only called in the observed minute transaction. History corrections cannot enter this path.
@@ -177,7 +177,7 @@ export function endScopes(store: Store) {
       item.id,
       item.generation,
     ]);
-    store.event('measurement', 'case_scope_ended', String(item.id));
+    store.event('measurement', 'case_scope_ended', String(item.id), 'monitoring', 'investigation');
   }
   return ended.length;
 }
@@ -192,7 +192,7 @@ function checkpoint(store: Store) {
   if (!item) return;
   signal(store, item, 'escalate-' + item.checkpoint, item);
   db.run('UPDATE investigation SET checkpoint=?,escalated=? WHERE id=?', [item.checkpoint + windowMs, now, item.id]);
-  store.event('duty', 'case_escalated', String(item.id));
+  store.event('duty', 'case_escalated', String(item.id), 'monitoring', 'investigation');
 }
 
 // Delivery is an atomic write to the scoped workforce inbox. Never involve visitor or account mail.
@@ -225,7 +225,7 @@ export function alertWork(store: Store) {
         now + Math.min(minute, 2000 * 2 ** Math.min(5, pending.attempts)),
         pending.id,
       ]);
-      if (!pending.attempts) store.event('duty', 'unstaffed', String(pending.id));
+      if (!pending.attempts) store.event('duty', 'unstaffed', String(pending.id), 'monitoring', 'investigation');
       return 'failed';
     }
     db.run('UPDATE staff_signal SET delivered=?,attempts=attempts+1,recipients=? WHERE id=?', [
@@ -349,7 +349,7 @@ function linkCase(store: Store, item: Detail, actor: Actor, reference: string) {
     store.now,
   ]);
   store.db.run('UPDATE investigation SET version=version+1 WHERE id=?', [item.id]);
-  store.event(actor.id, 'case_linked', String(item.id));
+  store.event(actor.id, 'case_linked', String(item.id), 'monitoring', 'investigation');
 }
 
 function transition(store: Store, actor: Actor, cmd: Command, item: Detail) {
@@ -359,7 +359,7 @@ function transition(store: Store, actor: Actor, cmd: Command, item: Detail) {
   check(reason || (!cmd.reference && (actions[item.state] as string[]).includes(stage)), 409);
   if (!reason && stage === 'closed') check(recovered(store, item), 409);
   if (reason && !dismissal(store, actor, item, cmd.reference)) {
-    store.event(actor.id, 'dismiss_request', String(cmd.id));
+    store.event(actor.id, 'dismiss_request', String(cmd.id), 'monitoring', 'investigation');
     return;
   }
   const disposition = reason ? 'dismissed' : 'recovered';
@@ -379,7 +379,7 @@ function transition(store: Store, actor: Actor, cmd: Command, item: Detail) {
   signal(store, item, 'transition-' + item.version + '-' + stage, item);
   if (stage === 'closed' && disposition === 'recovered' && item.symptom === 'impact')
     notifyImpact(store, item.id, item.generation, 'recovered', item.slot);
-  store.event(actor.id, reason ? 'dismiss_review' : 'case_' + stage, String(cmd.id));
+  store.event(actor.id, reason ? 'dismiss_review' : 'case_' + stage, String(cmd.id), 'monitoring', 'investigation');
 }
 
 export function respond(store: Store, actor: Actor, cmd: Command) {
@@ -404,7 +404,7 @@ export function respond(store: Store, actor: Actor, cmd: Command) {
   if (cmd.action === 'draft') {
     check(!cmd.reference);
     db.run('UPDATE investigation SET draft=?,version=version+1 WHERE id=?', [clean(cmd.draft ?? '', 1000), item.id]);
-    store.event(actor.id, 'case_draft', String(item.id));
+    store.event(actor.id, 'case_draft', String(item.id), 'monitoring', 'investigation');
   } else {
     check(!cmd.draft);
     if (cmd.action === 'link') linkCase(store, item, actor, cmd.reference);

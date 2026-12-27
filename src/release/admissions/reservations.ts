@@ -25,7 +25,7 @@ export function closeTransfer(store: Store, id: string, actor: string, reason: '
   );
   if (!changed.changes) return false;
   db.run("UPDATE admission_task SET state='replaced' WHERE application=? AND state IN ('queued','held')", [id]);
-  store.event(actor, 'transfer_' + reason, id);
+  store.event(actor, 'transfer_' + reason, id, 'application', 'application');
   return true;
 }
 
