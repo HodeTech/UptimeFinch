@@ -10,7 +10,7 @@ UptimeFinch is a shared service for checking product health and communicating in
 
 **29 of 40 roadmap outcomes complete (72.5%).** Phases 01–05 are complete. [Phase 06 local preparation](docs/evidence/phase06-preparation.md) is merged, including a [held shared CX33 package](docs/runbooks/shared-cx33.md) with no demo data, collection or sending. All 11 external outcomes remain open.
 
-**In progress · [F06-01](docs/roadmap/phase06-continuity-and-production-acceptance.md#f06-01--choose-the-runtime-from-measurements).** The [read-only baseline](docs/evidence/phase06-execution.md#external-evidence-and-next-actions) started on 26 December. Verify the installation history and compare runtime options without incremental spending. The PR 2 merge alone cannot establish a deployed revision. Follow the [upgrade procedure](docs/runbooks/cx33-production.md#existing-stores-before-helper-installation) before any separately approved rollout.
+**In progress · [F06-01](docs/roadmap/phase06-continuity-and-production-acceptance.md#f06-01--choose-the-runtime-from-measurements).** The [read-only observation](docs/evidence/phase06-execution.md#external-evidence-and-next-actions) started on 26 December. A qualified window still needs the verified collector. Verify the installation history and compare runtime options without incremental spending. The PR 2 merge alone cannot establish a deployed revision. Follow the [upgrade procedure](docs/runbooks/cx33-production.md#existing-stores-before-helper-installation) before any separately approved rollout.
 
 **CX33 pilot.** [Implementation and review log](docs/evidence/master-release.md) · [Deployment and Relavium onboarding](docs/runbooks/cx33-production.md) · [Capacity and purchasing report](docs/research/cx33-production.md). Subscriber delivery is disabled by default. See the [acceptance register](docs/roadmap/current.md#acceptance-register) before promotion.
 
@@ -21,6 +21,10 @@ UptimeFinch is a shared service for checking product health and communicating in
 **New local customer journey.** Run `npm run journey` on Node 22 with the locked dependencies. Start with [account verification and setup](docs/runbooks/journey.md), then test [workspace, billing and closure](docs/runbooks/journey.md#run-customer-and-workforce-operations). Use disposable data. [Evidence and remaining gates](docs/evidence/journey-evidence.md).
 
 **Customer journey design.** [Explore the offline prototype](docs/product/portal-preview.html) · [Signup to activation](docs/product/customer-journey.md) · [Customer and workforce portals](docs/product/portal-workspaces.md) · [Six delivery phases](docs/roadmap/current.md#delivery-phases). The private UAT deployment still uses operator-created accounts.
+
+## Transactional email
+
+The isolated writer supports HodeConnect REST v2 for access codes, monitored incidents, billing reminders and operational notices. Run `npm run mail:templates` for 26 bilingual direct messages and 25 isolated subscriber samples. [Setup and reversal](docs/integrations/hodeconnect.md) · [Review and verification](docs/evidence/pr-9-remediation.md). Hosted delivery requires separate qualification.
 
 ## Start here
 

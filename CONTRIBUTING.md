@@ -6,6 +6,8 @@ Use Turkish for the existing [Turkish product inventory](docs/reviews/product-ca
 
 ## Reference implementation
 
+Install the OpenSSL command-line tools for local TLS tests. Run `npm run mail:templates` for the direct-content preview under `artifacts/hodeconnect`. Normal CI includes standalone wire and template tests. Before a sender change, run `npm run check:hodeconnect -- ../HodeConnect` with the pinned sibling revision, local Docker socket, cached PostgreSQL 18 digest and populated offline pnpm store. The [paired check](scripts/check-hodeconnect.mjs) uses absolute executable paths for Git, tar, Docker and pnpm. It needs no hosted identity. Keep local qualification distinct from [hosted approval](docs/integrations/hodeconnect.md).
+
 Use Node 22.19 or later in the Node 22 line for development with the D1 emulator. CI uses 22.23.1. The local portable reference runtime requires Node 22.13 or later.
 
 ```sh

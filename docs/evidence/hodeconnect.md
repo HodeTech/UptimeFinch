@@ -1,49 +1,49 @@
-# HodeConnect REST v2 · doğrulama ve açılış kararı
+# HodeConnect REST v2 · Qualification and opening decision
 
-**27 Aralık 2026 UTC · UptimeFinch development · F06-02**
+**27 December 2026 UTC · UptimeFinch development · F06-02**
 
-[Teslim formu](../integrations/hodeconnect.md) · [Sürüm ve uyumluluk kararı](../decisions/23-hodeconnect.md) · [Sahip kararı](../reviews/owner.md#hodeconnect-integration) · [Açık kabul işleri](../roadmap/current.md#acceptance-register)
+[Delivery form](../integrations/hodeconnect.md) · [Version and compatibility decision](../decisions/23-hodeconnect.md) · [Owner direction](../reviews/owner.md#hodeconnect-integration) · [Open acceptance work](../roadmap/current.md#acceptance-register)
 
-**Sonuç.** Yerel mühendislik ve sentetik prova tamamlandı. Staging ve üretim açılışı bekliyor. Paylaşımlı CX33 bakım kilidi, kurulu pilotun ayarları ve abone teslim yetkisi değişmedi. Gerçek alıcıya trafik, sağlayıcı veya ek ücret yok. Yayın kararı Cemil ILIK ve yetkili işletim sorumlularında.
+**Hold hosted opening.** The local integration and synthetic exercise passed. The shared CX33 stays in maintenance. Preserve the installed pilot and subscriber delivery hold. See [PR 9 review and verification](pr-9-remediation.md) for the subsequent findings, including the failed SonarCloud gate at `d180c58`. Earlier Master results apply only to their own revision.
 
-## Sürümler ve bağımsız inceleme
+## Revisions and independent review
 
-- Başlangıç UptimeFinch `596a2a4`. HodeConnect `7937775cd39571388b7abdc15ee44fdae268b1ed`. Kaynaklar `docs/integrations/README.md`, 14 bağlı rehber ve `contracts/v2.openapi.json` 2.0.0. İki depolu test sabit sürümü geçici alana çıkarır, çevrimdışı derler ve yerel PostgreSQL 18 ile yalnız sentetik taşıyıcı kullanır. Ürün verisi, özel ağ ve harici sağlayıcı gerekmez.
-- Uygulama `ae1f18f`. [İstemci](../../src/release/hodeconnect/client.ts), [kalıcı niyet](../../src/release/hodeconnect/intent.ts), [işçi](../../src/release/hodeconnect/worker.ts), [olaylar](../../src/release/hodeconnect/feed.ts), [işlem izinleri](../../src/release/hodeconnect/operations.ts), [içerik](../../src/release/hodeconnect/templates.json), portal komutları ve tanı göstergeleri. Eski gönderim biçimi ve yayın girdileri kaldırıldı. Eski kayıtlar yalnız geçiş ve kapalı kopya denetimi için okunur.
-- İlk turda üç bağımsız inceleme, sözleşmeyi, kuyruk ve kurtarmayı, uygulama yetkilerini değerlendirdi. `d2c7f81` ile ayrı gönderim ve denetim bütçeleri, gecikmiş makbuz doğrulaması, tekil eski iş incelemesi, kimlik, davet ve uyarı uygunluğu düzeltildi.
-- İkinci turda üç yeni inceleme aynı alanlarda ek senaryoları yeniden üretti. `5865133` ile olay izni kaybında iptal, imleç kaybında anahtar sorgusu, kesin retlerin geri yüklenmesi, önceki nesilden şikâyet, hesap yetkisi ve personel adresi değişimi, çift form gönderimi, oturumsuz bağlantılar ve iptal yanıtının sınırlandırılması düzeltildi. `49ecb69` ekip, destek ve süre düzeltme testlerini, `db7e233` bağımsız mTLS istemci testini ekledi. Bu iki değişiklik yalnız test dosyalarındadır.
-- [Karşılıklı test](../../scripts/check-hodeconnect.mjs) ayrı bir ajan tarafından oluşturuldu. Kontrol son değişikliklerle yeniden çalıştırıldı. Teslim formu bağımsız olarak incelendi. Hesap işlemlerinin alarm eşiği ve dönemsel maliyet uzlaştırmasının durumu düzeltildi.
+- Baseline UptimeFinch `596a2a4`. HodeConnect `7937775cd39571388b7abdc15ee44fdae268b1ed`, `docs/integrations/README.md`, 14 linked guides and `contracts/v2.openapi.json` 2.0.0. The paired check extracts this revision into a temporary directory and builds offline with local PostgreSQL 18 and a synthetic sink. No private routing, user data or external provider required.
+- Implementation `ae1f18f` added the [client](../../src/release/hodeconnect/client.ts), [durable intent](../../src/release/hodeconnect/intent.ts), [worker](../../src/release/hodeconnect/worker.ts), [events](../../src/release/hodeconnect/feed.ts), [business checks](../../src/release/hodeconnect/operations.ts), [content](../../src/release/hodeconnect/templates.json), portal commands and diagnostics. The previous request format and publication inputs were removed. Legacy rows remain readable for migration and isolated validation.
+- Three independent reviews covered the contract, queue and recovery, and product permissions. Fix `d2c7f81` separated submission and control budgets and corrected late receipts, individual retired-job review, credentials, invitations and alert eligibility.
+- Three fresh reviews reproduced further cases. Fix `5865133` addressed cancellation after event denial, key lookup after cursor loss, definitive rejections during restore, earlier-generation complaints, account and staff changes, duplicate forms, signed-out navigation and cancellation response bounds. Test-only changes `49ecb69` and `db7e233` added team, support, term correction and independent mutual TLS client tests.
+- A separate reviewer created the [paired exercise](../../scripts/check-hodeconnect.mjs). It ran again after fixes. Independent handoff review corrected the account alert threshold and clarified outstanding periodic cost reconciliation.
 
-## Kanıt ve açılış kararı
+## Acceptance evidence
 
-| Aşama | Durum, tarih, sorumlu ve kanıt |
+| Stage | Status and owner on 27 December |
 | --- | --- |
-| Ürün deposunda gerçek adaptör ve tekrar | 27 Aralık · Geçti · Mesajlaşma. Dört geliştirme kapsamı, her birinde tek haklı dört kimlik, beklenen ve alınan politika 1, kota kapalı 0, saklama 32 gün. İki dilde 6 hesap, 6 hizmet, 2 süre, 16 işlem örneği. Ayrıca Türkçe personel girişinde portal, kuyruk, işçi, teslim, olay ve doğrulayıcı zinciri. Toplam 31 sentetik teslim. Eşzamanlı aynı istek tek makbuz, değişen gövde 409 |
-| Kimlik, kapsam, içerik, süre, iptal ve kesinti | 27 Aralık · Geçti · Kimlik ve Mesajlaşma. Yanlış ortam, güven kökü, yetki, kapsam, profil, kopya, süre ve politika reddi. Başka kapsamın mesajı okunamadı. Kabul öncesi iptal engeli ve kabul sonrası iki iptal yolu doğru. Yönetilen şablon uygulanmaz |
-| Olay tekrarı, eşzamanlı okuma, 410 ve nesil değişimi | 27 Aralık · Geçti · Mesajlaşma. [İşçi testleri](../../tests/release-hodeconnect.test.ts) eski okuyucu, atomik sayfa, kayıp yanıt, erken şikâyet, 410, çelişki, düşük taban ve inceleme kilidini sınar. Geçici v23 SQLite kopyasında [kurtarma yordamı](../../infra/release/recover.py) kesin ret ve iptal engelini kapalı tuttu, gönderilmemiş içeriği sildi, yalnız belirsiz işin korunan anahtarını bıraktı |
-| Ürünün çalışma ağından DNS, mTLS, keşif ve panel | Bekliyor · Altyapı ve HodeConnect. Yerel mTLS denendi. Özel eş, güven paketi, rota, DNS, izin ve panel tutanağı gerekli |
-| Kimlik yenileme, iptal, durdurma ve geri dönüş | Kısmi · 27 Aralık · Kimlik ve Yayın. Yerel ret, yeniden başlatma, durdurma, şema ve paket geri dönüşü geçti. Gerçek kimlik değişimi, iptal ve geri okuma bekliyor |
-| Sağlayıcı, izin, geri bildirim ve kurtarma kabulü | Bekliyor · Platform ve Gizlilik. Aboneler için tek tıkla ayrılma başlıkları, sağlayıcı kabul kimliği ve UTC zamanı ile bağımsız geri bildirim gerekli. 25 abone metni yalnız önizleme |
-| Kaybolan ölçüm ve bağımsız bildirim yolunun geri dönüşü | Kısmi · 27 Aralık · Operasyon. Kural ve uygulama sinyalleri yerel olarak sınandı. Gerçek alarm yönlendirmesi, kayıp ölçüm ve yedek kanal tatbikatı bekliyor |
-| Kontrollü ilk akış | Kapalı · Ürün sahibi. Alıcı grubu, onaylı maliyet, izleme aralığı, açılış zamanı, geri alma sorumlusu ve ikinci kanal henüz belirlenmedi |
+| Adapter and retry | Messaging passed four development scopes with four single-right identities each. Policy 1 matched. Quota off at revision 0 |
+| Identity, content, expiry, cancellation and interruption | Identity and Messaging exercised wrong environment, trust root, grant, scope, profile, copy, deadline and policy |
+| Event replay, competing readers, 410 and generation | Messaging passed [worker tests](../../tests/release-hodeconnect.test.ts) for stale consumers, atomic cursors and restoration |
+| DNS, mutual TLS, discovery and panel from the product network | Infrastructure and HodeConnect still need the private peer, trust bundle, route, DNS, grants and panel receipts. Only local mutual TLS was exercised |
+| Rotation, revocation, pause and reversal | Identity and Release passed local denial, restart, pause, migration and archive reversal. Hosted rotation remains open |
+| Provider, consent, feedback and recovery | Platform and Privacy still need subscriber one-click headers, provider acceptance ID and UTC timestamp, independent feedback and recovery |
+| Missing telemetry and independent escalation | Operations checked local rules and application signals. Prove live routing, acknowledgement and recovery independently |
+| First controlled audience | Closed pending owner selection of audience, approved cost, observation window, start, rollback owner and secondary channel |
 
-## Çalıştırılan kontroller
+## Original local results
 
-Tüm sonuçlar 27 Aralık 2026 UTC tarihlidir. UptimeFinch Node 22.23.1. Yerel gönderim denemeleri işlem başına tek sentetik adrese yapıldı. Oturum testinde tüm ürün yolu, diğer 30 örnekte gerçek istemci ile servis arası ve alıcı çıktısı sınandı. İş kararları ayrıca portal testlerinde sınandı.
+These results predate the PR 9 remediation. Node 22.23.1, 27 December 2026 UTC. The sign-in case exercised the complete product path. Thirty other cases exercised client, service and recipient output. Portal tests exercised business decisions independently.
 
-| Komut veya yöntem | Gözlem |
+| Check | Original observation |
 | --- | --- |
-| `npm run check:hodeconnect -- ../HodeConnect` | 31 teslim ve olumsuz sözleşme kontrolleri geçti. Önkoşullar yerel Docker PostgreSQL 18 görüntüsü, OpenSSL, pnpm ve dolu çevrimdışı paket deposu |
-| HodeConnect geçici kopyasında `pnpm test:integration` | 7/7 geçti. İlk denemede yerel sistem Python sürümü uygun değildi. Bağımlılık bağlantıları çevrimdışı kilit dosyasından düzeltildi ve prova ayrı kopyada Python 3.15 ile tamamlandı. HodeConnect kaynak ağacı temiz |
-| `npm run mail:templates` ve yerel Chromium ile axe | 26 işlem önizlemesi ve 25 abone metni. 320 ve 1024 pikselde yatay taşma veya otomatik ihlal yok. Gerçek posta istemcilerinin görüntüsü henüz doğrulanmadı |
-| `npm run check` | Tip denetimi, lint ve 862/862 test geçti. Test süresi 24,5 saniye |
-| `npm run coverage` | 862/862 geçti. Eşlenen 66.783 uygulama satırının 63.824’ü (%95,57), `src/release/hodeconnect` satırlarının %96,13’ü çalıştı. İki depolu komut ayrıca çalıştırıldı |
-| `npm run check:ui`, `npm run check:customer`, `npm run check:release` | Geçti. İki dil, üç paket, dar ve geniş ekran. 18 statik sayfa, yüzde 100 ve 200 metin, 173 erişilebilirlik taraması. İletişim, e-posta ve ikinci faktör, gelen kutusu ve oturum kapatma |
-| `npm run test:month` | 43.200 dakika, kayıp, örtüşme, kapsama ve geç veri denetimi geçti |
-| `promtool test rules alerts.test.yml` | Prometheus 3.0.1 ile yerel kural paketi geçti |
-| `npm run build:production` ve `bash infra/release/verify.sh production` | `5865133` paketi geçti. Özel kurulum, yalıtım, kesintili kurtarma, karantina, sürüm uyuşmazlığı ve geri dönüş kontrolleri |
-| `npm run build:shared` ve `bash infra/release/verify.sh shared` | `5865133` paketi geçti. Boş kurulum, bakım kilidi ve kontrol noktası denetimi |
+| `npm run check:hodeconnect -- ../HodeConnect` | 31 synthetic deliveries and negative contract checks passed. Requires cached PostgreSQL 18, local Docker, OpenSSL, pnpm and a populated offline store |
+| Temporary HodeConnect copy with `pnpm test:integration` | 7/7 passed. The first attempt used an incompatible system Python. Dependency links were repaired offline from the lockfile and the exercise completed with Python 3.15 on a separate copy. The sibling checkout stayed clean |
+| `npm run mail:templates`, Chromium and axe | 26 transactional previews and 25 subscriber samples. No automated violations or horizontal overflow at 320 and 1024 pixels. Real mail clients remain unverified |
+| `npm run check` | Typecheck, lint and 862/862 tests passed in 24.5 seconds of test time |
+| `npm run coverage` | 862/862 passed. Mapped application lines 63,824 of 66,783 (95.57%). HodeConnect lines 96.13%. Paired command ran separately |
+| `npm run check:ui`, `npm run check:customer`, `npm run check:release` | Passed both languages, three plans, narrow and wide layouts, 18 static pages, 100% and 200% text and 173 accessibility scans. Covered contact, email, second factor, inbox and sign-out |
+| `npm run test:month` | 43,200 minutes including missing, overlapping, coverage and late data checks |
+| `promtool test rules alerts.test.yml` | Local Prometheus 3.0.1 rule tests passed |
+| `npm run build:production` and `bash infra/release/verify.sh production` | `5865133` passed isolated installation, interruption, quarantine, version mismatch and rollback |
+| `npm run build:shared` and `bash infra/release/verify.sh shared` | `5865133` passed empty installation, maintenance and checkpoint checks |
 
-Yazılı yapılandırma örneği uygulamanın doğrulayıcısından geçti. 13 işlem satırının her birinde iki dil bulundu. Kurulum rehberindeki 18 platform parmak izi, v6–v23 arasındaki sıralı geçişlerden yeniden hesaplanan değerlerle eşleşti.
+The example configuration passed application validation. All 13 transactional rows had two languages. The 18 platform fingerprints for v6–v23 matched the ordered migrations of that revision.
 
-**Sonraki adım.** Platform ve Altyapı ekipleri her ortam için ayrı erişim kaydını ve yetkileri sağlamalı. [Teslim formundaki doğrulama ve geri dönüş adımlarını](../integrations/hodeconnect.md#qualification-and-reversal) özel ortamda yetki verildiğinde çalıştırın. Eksik engel, birden çok kabul, yetki sapması veya kayıp kanıt varsa kapsamı durdurun. Eski sözleşmeye istek göndermeyin. Sağlayıcı ve gerçek trafik gözlemi olmadan F06-02 veya F06-06 kapanmaz.
+Platform and Infrastructure must supply separate environment and grant records before any [private qualification and reversal](../integrations/hodeconnect.md#qualification-and-reversal).

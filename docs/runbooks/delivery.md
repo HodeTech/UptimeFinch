@@ -4,6 +4,14 @@
 
 For a transactional `UptimeFinchMailIntegration` alert, inspect the affected profile on the private diagnostics screen. Check pending age, unresolved submissions, poll age and identity expiry. Stop new work with `drain` when necessary. Preserve the original credentials for authorized reads and cancellation. Follow the [scope recovery sequence](../integrations/hodeconnect.md#qualification-and-reversal) before reopening. Keep the independent subscriber workflow below available.
 
+### Pausing a transactional profile
+
+Only in an approved change window, Messaging and the rollback owner record the profile, policy, last receipt and outstanding counts. Set that profile to `mode=drain` in the protected configuration and restart the writer under the existing release controls. Preserve the original scope and grants. Once processing is allowed, verify new admissions have stopped, account entry returns the localized pause response where applicable, and eligible cancellations and status reads continue. The write identity is still checked for expiry. A complete maintenance hold stops normal processing, including cancellation. Use only [read-only recovery](../integrations/hodeconnect.md#qualification-and-reversal) under that hold.
+
+Investigate warnings after one minute and critical alarms after 30 seconds. Check poll freshness, oldest age, outstanding receipts, expiring identities, hard stops, drift and quota. Record only opaque references. Compare cumulative counts to the independent period ledger. Resolve original jobs before any switch. A separately reviewed resume requires fresh policy and identity checks, complete suppression evidence, a new poll, no unresolved work, two named operators and approval to restore `send`. Restart and observe the scoped operation. Keep the prior sender available for its own pending work.
+
+### Subscriber incident steps
+
 1. Scope the alert to product, update and channel. Compare due age, outbox progress, quota, hard bounces, complaints and feedback freshness. Check the public timeline. Escalate sustained failure to the communications owner for a delivery-delay notice.
 2. Pause affected consumers if suppression, receipt or recipient scope is uncertain. Keep revocation open. Record leased IDs and counts privately. A queue timeout alone is insufficient reason to send again.
 3. Compare the [ledger rules](../reference/delivery.md) with provider events. Quarantine mismatched destinations, honor hard bounces, resolve uncertain submissions by positive evidence and inspect dead letters. If evidence never arrives keep the intent uncertain for manual disposition. Never promise inbox receipt.

@@ -4,7 +4,7 @@
 
 Planning date 21 December 2026. Helsinki, one primary writer, two initial customers and manual incident publishing. Prices exclude tax, exchange fees, engineering and on-call time. EUR and USD are independent monthly budgets. Confirm the existing VM price, regional availability, data processing agreements, region, quotas and billing thresholds in each account before ordering. Nothing has been purchased.
 
-**22 December 2026 · Mail budget revision.** The [HodeConnect decision](../reviews/owner.md#email-delivery--22-december-2026) removes the earlier $20/month Resend purchase assumption. The infrastructure subtotals below exclude mail. Confirm HodeConnect’s allocated costs and any existing commitments separately. This revision assumes neither a free service nor a cancellation.
+**22 December 2026 · Mail budget revision.** The [HodeMail decision](../reviews/owner.md#email-delivery--22-december-2026) removes the earlier $20/month Resend purchase assumption. The infrastructure subtotals below exclude mail. Confirm HodeMail’s allocated costs and any existing commitments separately. This revision assumes neither a free service nor a cancellation.
 
 ## Recommendation
 
@@ -20,7 +20,7 @@ Before a paid launch move to a dedicated CX33 if other products share the machin
 | [Primary IPv4](https://docs.hetzner.com/general/infrastructure-and-availability/ipv4-pricing/) | One for all origins via SNI | €0.50 | Reuse existing address and IPv6 if already configured. |
 | [VM backups](https://docs.hetzner.com/cloud/billing/faq/) | 20% of VM price | €1.70 | Recovery convenience. Check other applications on a shared disk before enabling. |
 | [Backblaze B2](https://www.backblaze.com/cloud-storage/pricing) | EU bucket, 100 GB average retained at $6.95/TB/30 days | $0.70 | Encrypted, separate recovery credentials, retention lock and deletion protection. Budget before allowances. |
-| [HodeConnect](../integrations/hodeconnect.md) | Account and subscriber traffic, measured separately | Pending | No new mail purchase. Obtain volume, provider, operations and recovery allocations before approval. |
+| [HodeMail](../integrations/hodeconnect.md) | Account and subscriber traffic, measured separately | Pending | No new mail purchase. Obtain volume, provider, operations and recovery allocations before approval. |
 | [Grafana Cloud](https://grafana.com/pricing/) | Start within free allowance, 14 days, up to 50 GB per signal and 10k active series | $0 | Export only approved aggregates and scrubbed events. Confirm regional limits and external probe allowance. |
 | DNS, HTTPS, DB, queue | Existing DNS, Caddy ACME, Node and SQLite WAL | €0 incremental | Domain registration already covered. Include renewals in the domain account. |
 

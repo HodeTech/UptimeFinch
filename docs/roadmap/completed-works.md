@@ -10,7 +10,7 @@
 
 ## Phase 06 follow-up · 26 December 2026, Istanbul
 
-[Local execution and acceptance record](../evidence/phase06-execution.md) on `development`. A subsequent read-only inspection started the first 72-hour baseline. The 11 external outcomes remain open.
+[Local execution and acceptance record](../evidence/phase06-execution.md) on `development`. A subsequent read-only inspection started exploratory sampling. Both qualified host windows remain open. The 11 external outcomes remain open.
 
 - [x] Add continuous capacity sampling, host and source alarms and bilingual diagnostics with two review rounds · `a3a40be` → `b3783f1` → `01ab6c9` / `c825311`.
 - [x] Check prerequisites and plan availability, preserve existing orders and unsaved input, and exercise compiled holds in two review rounds · `48d66e2` → `318ceab` → `77bf2d9` / `b82c6da`.
