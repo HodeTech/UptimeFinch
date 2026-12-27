@@ -82,7 +82,7 @@ export function target(at: number, calendar: Calendar, priority: Priority) {
 }
 // General cases require operational access. Specialist grants stay within their category.
 const generalRoles = "('admin','support','publisher','backup','responder','viewer')";
-export function customerScope(store: Store, user: Actor, domain: string, category: Category, page: string) {
+export function customerScope(store: Store, user: Pick<Actor,'id'|'portal'>, domain: string, category: Category, page: string) {
   check(user.portal === 'management', 403);
   const role = category === 'billing' || category === 'privacy' ? category : undefined;
   if (role) check(teamRole(store, domain, user.id, role, page), 403);

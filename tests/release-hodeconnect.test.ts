@@ -6,26 +6,23 @@ import { arrangement, bucket, load, traffic } from './release-evaluate-fixture.t
 import { day, minute } from '../src/release/core.ts';
 import { reminderWork } from '../src/release/operations/deadlines.ts';
 import { totpCode } from '../src/lib/crypto.ts';
-import {
-  discover,
-  validateRoutes,
-  validateVariables,
-  type Route,
-  type Profile,
-} from '../src/release/hodeconnect/catalog.ts';
+import { discover, validateRoutes, type Route, type Profile } from '../src/release/hodeconnect/catalog.ts';
 import { MailError, utc, type Client, type Message, type Page } from '../src/release/hodeconnect/client.ts';
 import { eligible, type Job } from '../src/release/hodeconnect/intent.ts';
 import { consume, feed, readFeed, recoverFeed } from '../src/release/hodeconnect/feed.ts';
 import { worker } from '../src/release/hodeconnect/worker.ts';
 import { mailHealth, cleanMail } from '../src/release/hodeconnect/monitor.ts';
-import schemas from '../src/release/hodeconnect/variables.json' with { type: 'json' };
+import { render } from '../src/release/hodeconnect/content.ts';
 
 function config(p: Profile = 'accounts'): Route {
   return {
     mode: 'send',
     origin: 'https://127.0.0.1:3100',
     scope: 'hodetech/uptimefinch/' + p + '/development',
-    content: { id: 'uf-' + p + '-1', version: 1 },
+    policyRevision: 1,
+    address: p + '@example.org',
+    perMinute: 600,
+    perHour: 50,
   };
 }
 const scope = config().scope;
@@ -60,12 +57,36 @@ function example(t: TestContext) {
     };
     return page;
   };
+  const selection = {
+    mode: 'direct' as const,
+    senderProfile: 'accounts',
+    policyRevision: 1,
+    resolvedLocale: 'tr-TR',
+  };
+  const receipt = () => ({
+    id: 'sub_' + 's'.repeat(24),
+    selection,
+    acceptedAt: now,
+    expiresAt: response().expiresAt,
+    recipients: [{ role: 'to', index: 0, revision: 1, messageId: response().id, state: 'queued' }] as [
+      { role: 'to'; index: 0; revision: 1; messageId: string; state: 'queued' },
+    ],
+  });
   const api: Client = {
-    discovery: async () => ({ end: store.now + day, perMinute: 600, perHour: 50 }),
+    validate: async () => ({ valid: true, recipientCount: 1, selection }),
+    lookup: async () => receipt(),
+    cancelSubmission: async () => ({ cancelled: true }),
+    discovery: async () => ({
+      end: store.now + day,
+      perMinute: route.perMinute,
+      perHour: 50,
+      retentionDays: 32,
+      quota: { revision: 0, mode: 'off' },
+    }),
     events: async () => page,
     submit: async (key, body) => {
       requests.push({ key, body });
-      return response();
+      return receipt();
     },
     cancel: async () => response('cancelled', 3),
     status: async () => response('queued', 1),
@@ -75,9 +96,9 @@ function example(t: TestContext) {
     advance(delay);
     return run();
   };
-  return { ...env, events, api, response, step, run, current, access, requests, route };
+  return { ...env, receipt, events, api, response, step, run, current, access, requests, route };
 }
-test('HodeConnect exact scope, private target, distinct roles, strict variables and both content pins', () => {
+test('HodeConnect exact scope, private target, distinct roles, strict direct content and approved policy', () => {
   const route = config();
   validateRoutes({ accounts: route }, true);
   assert.throws(() => validateRoutes({ accounts: route }, false));
@@ -91,42 +112,32 @@ test('HodeConnect exact scope, private target, distinct roles, strict variables 
   };
   validateRoutes({ accounts: privateRoute }, false);
   assert.throws(() => validateRoutes({ accounts: { ...privateRoute, ip: '192.0.2.1' } }, false));
-  validateVariables('accounts', { code: '012345', validMinutes: 10 });
-  assert.throws(() => validateVariables('accounts', { code: '12345678', validMinutes: 10 }));
-  assert.throws(() =>
-    validateVariables('billing', { accountPage: 'billing', plan: 'Launch', renewalDate: '2027-02-29' })
-  );
-  const templates = ['en-US', 'tr-TR'].map((locale) => ({
-    sender: {
-      organization: 'hodetech',
-      project: 'uptimefinch',
-      application: 'accounts',
-      environment: 'development',
-      profile: 'accounts',
-    },
-    owner: scope,
-    locale,
-    key: 'sign-in-code',
-    version: 1,
-    revision: 'uf-accounts-1',
-    placeholders: ['code'],
-    replyProfiles: [],
+  assert.throws(() => render('en-US', { kind: 'sign-in-code', code: '12345678' }));
+  assert.throws(() => render('en-US', { kind: 'renewal-reminder', plan: 'Team', renewalDate: '2027-02-29' }));
+  const cap = {
+    apiVersion: 2,
+    scope: route.scope,
+    credentialExpiresAt: utc(Date.now() + day),
+    policyRevision: 1,
+    rights: ['messages.write'],
+    retentionDays: 32,
+    quota: { mode: 'off', revision: 0 },
+    content: ['direct'],
+    senders: [{ profile: 'accounts', class: 'identity', address: route.address, replyProfiles: [] }],
+    copies: false,
+    assets: false,
     schedule: false,
-    maxCopiesPerList: 0,
-    variables: schemas.accounts,
-    content: route.content,
-  }));
-  const check = (items: unknown[]) => discover(route, 'accounts', { templates: items });
-  check(templates);
-  assert.throws(() => check([...templates, ...templates]));
-  assert.throws(() => check(templates.slice(1)));
-  for (const change of [
-    { variables: schemas.billing },
-    { senderAddresses: ['one@example.org', 'two@example.org'] },
-    { owner: 'another' },
-    { content: { ...route.content, version: 2 } },
+  };
+  discover(route, 'accounts', 'messages.write', cap);
+  for (const invalid of [
+    { senders: [] },
+    { policyRevision: 2 },
+    { content: ['template'] },
+    { apiVersion: 1 },
+    { rights: ['events.read'] },
+    { scope: 'wrong' },
   ])
-    assert.throws(() => check([{ ...templates[0], ...change }, templates[1]]));
+    assert.throws(() => discover(route, 'accounts', 'messages.write', { ...cap, ...invalid }));
 });
 test('login enqueues one protected request, excludes the old sender and still requires the authenticator', async (t) => {
   const { store, step, access, requests, staff, current, request } = example(t);
@@ -139,12 +150,14 @@ test('login enqueues one protected request, excludes the old sender and still re
   assert.equal(await step(), 'admitted');
   const data = JSON.parse(requests[0]!.body);
   assert.equal(current().payload, null);
-  assert.equal(data.template.locale, 'tr-TR');
-  assert.equal(data.template.variables.code.length, 6);
+  assert.equal(data.content.locale, 'tr-TR');
+  const code = data.content.text.match(/\d{6}/u)[0];
+  assert.equal(code.length, 6);
+  assert.equal(current().submission, 'sub_' + 's'.repeat(24));
   assert.equal(data.reference, current().id);
   assert.equal(data.expiresAt, utc(current().expires));
   assert.equal(store.db.get('SELECT 1 FROM sessions'), undefined);
-  assert.equal((await request('admin', '/verify', { code: data.template.variables.code }, cookie)).status, 200);
+  assert.equal((await request('admin', '/verify', { code }, cookie)).status, 200);
   assert.equal(store.db.get('SELECT 1 FROM sessions'), undefined);
   assert.equal(
     (await request('admin', '/verify', { code: totpCode(staff[1]!.factor, store.now) }, cookie)).status,
@@ -154,14 +167,17 @@ test('login enqueues one protected request, excludes the old sender and still re
   assert.equal(requests.length, 1);
   assert.equal(store.db.get('SELECT 1 FROM usage_entry'), undefined);
 });
-test('disabled path, enrollment and unknown users never produce HodeConnect sign-in mail', async (t) => {
+test('registration stays separate, unknown users and drain never trigger login mail', async (t) => {
   const { store, access, route, request } = example(t);
   assert.equal((await request('management', '/access', { email: 'owner@one.test', plan: 'team' })).status, 200);
   assert.match(await (await request('management', '/access', { email: 'absent@one.test' })).text(), /six-digit/u);
   route.mode = 'drain';
   assert.equal((await access()).status, 503);
-  assert.equal(store.db.all('SELECT 1 FROM letters').length, 1);
-  assert.equal(store.db.get('SELECT 1 FROM hc_outbox'), undefined);
+  assert.equal(store.db.all('SELECT 1 FROM letters').length, 0);
+  const job = store.db.get<Job>('SELECT * FROM hc_outbox')!;
+  assert.equal(store.db.all('SELECT 1 FROM hc_outbox').length, 1);
+  const body = JSON.parse(JSON.parse(store.open('hc-body/' + job.id, job.payload)).body);
+  assert.match(body.content.text, /\d{8}/u);
 });
 test('lost admission, racing workers and early feedback preserve one key, latest outcome and durable suppression', async (t) => {
   const { store, step, api, access, response, events, current, requests, run } = example(t);
@@ -183,12 +199,11 @@ test('lost admission, racing workers and early feedback preserve one key, latest
   api.submit = submit;
   const results = await Promise.all([step(2000), run()]);
   assert.deepEqual(results, ['admitted', 'idle']);
-  assert.equal(requests.length, 2);
-  assert.deepEqual(requests[0], requests[1]);
+  assert.equal(requests.length, 1);
   assert.equal(current().state, 'complained');
   assert.equal(current().revision, 5);
   assert.equal(store.db.get('SELECT 1 FROM hc_event WHERE pending IS NOT NULL'), undefined);
-  consume(store, feed(store, scope), early);
+  consume(store, feed(store, scope), { ...early, nextCursor: 'c'.repeat(16) });
   assert.equal(store.db.all('SELECT 1 FROM hc_stop').length, 1);
   assert.equal(store.db.get('SELECT 1 FROM usage_entry'), undefined);
 });
@@ -203,10 +218,9 @@ test('server retry delay persists, replacement cancels a known message without a
   await step();
   assert.ok(current().due >= store.now + 90000);
   assert.equal(current().uncertain, 0);
-  assert.equal(await step(89999), 'idle');
+  assert.equal(await step(89999), 'empty');
   api.submit = submit;
-  assert.equal(await step(1000), 'empty');
-  assert.equal(await step(), 'admitted');
+  assert.equal(await step(1000), 'admitted');
   const cancelled = response('cancelled', 2);
   api.cancel = async () => cancelled;
   advance(minute);
@@ -215,7 +229,7 @@ test('server retry delay persists, replacement cancels a known message without a
   assert.equal(await step(), 'cancelled');
   assert.equal(requests.length, 1);
 });
-test('withdrawn permission with uncertain admission waits for expiry and makes at most one exact lookup', async (t) => {
+test('permission loss immediately creates a pre-admission barrier for the original key', async (t) => {
   const { store, step, api, access, current, requests } = example(t);
   await access();
   await step();
@@ -226,16 +240,20 @@ test('withdrawn permission with uncertain admission waits for expiry and makes a
   };
   await step();
   store.db.run('DELETE FROM challenges');
-  assert.equal(await step(2000), 'waiting');
+  api.cancelSubmission = async (key) => {
+    assert.equal(key, requests[0]!.key);
+    return { cancelled: true };
+  };
+  assert.equal(await step(2000), 'stopped');
   assert.equal(requests.length, 1);
   await step(10 * minute);
-  assert.equal(await step(), 'review');
-  assert.equal(current().lookup, 1);
+  assert.equal(await step(), 'idle');
+  assert.equal(current().reason, 'barrier');
   assert.equal(current().payload, null);
-  assert.deepEqual(requests[0], requests[1]);
+
   await step(10 * minute);
   await step();
-  assert.equal(requests.length, 2);
+  assert.equal(requests.length, 1);
 });
 test('expired cursors reconcile status and overlap, restore establishes a lower baseline and holds new work', async (t) => {
   const { store, step, api, response, events, access, current, requests } = example(t);
@@ -320,7 +338,209 @@ test('checkout reminders use the actual end of service and stop after a change o
   assert.ok(job);
   assert.ok(eligible(store, job));
   const body = JSON.parse(JSON.parse(store.open('hc-body/' + job.id, job.payload)).body);
-  assert.equal(body.template.variables.renewalDate, utc(deadline).slice(0, 10));
+  assert.ok(body.content.text.includes(utc(deadline).slice(0, 10)));
   store.db.run("UPDATE account_state SET status='suspended' WHERE principal=?", [app.user.principal]);
   assert.equal(eligible(store, job), false);
+});
+
+test('resend cooldown keeps the original cookie and code valid, admission pacing excludes polls', async (t) => {
+  const { access, request, staff, current, step, route, store } = example(t);
+  route.perMinute = 1;
+  const cookie = (await access()).headers.get('set-cookie')!.split(';')[0]!;
+  const first = current();
+  const second = await request('admin', '/access?lang=tr', { email: staff[1]!.email }, cookie);
+  assert.match(await second.text(), /60 saniye/u);
+  assert.equal(second.headers.get('set-cookie'), null);
+  assert.equal(current().id, first.id);
+  assert.ok(eligible(store, current()));
+  assert.equal(await step(), 'empty');
+  assert.equal(await step(), 'admitted');
+  assert.equal(await step(11000), 'empty');
+});
+test('write identity denial blocks further attempts until restart with working credentials and retains the cursor', async (t) => {
+  const { access, step, api, store, current, advance } = example(t);
+  const original = api.discovery;
+  api.discovery = async (part) => {
+    if (part === 'write') throw new MailError(403, 'forbidden');
+    return original();
+  };
+  await access();
+  await step();
+  assert.equal(await step(), 'unconfirmed');
+  assert.equal(await step(11000), 'empty');
+  assert.equal(current().attempts, 0);
+  assert.equal(mailHealth(store).hodeconnect_attention, 1);
+  api.discovery = original;
+  advance(1000);
+  assert.equal(await worker(store, 'accounts', () => api)(), 'admitted');
+  assert.equal(feed(store, scope).cursor, 'a'.repeat(16));
+});
+test('lookup miss permits a bounded byte-identical attempt only while authorized', async (t) => {
+  const { access, step, api, requests } = example(t);
+  const send = api.submit;
+  api.submit = async (...args) => {
+    await send(...args);
+    throw new MailError();
+  };
+  api.lookup = async () => {
+    throw new MailError(404, 'missing');
+  };
+  await access();
+  await step();
+  await step();
+  assert.equal(await step(2000), 'reconciling');
+  api.submit = send;
+  assert.equal(await step(2000), 'admitted');
+  assert.equal(requests.length, 2);
+  assert.deepEqual(requests[0], requests[1]);
+});
+test('lost cancellation is followed by status, a late cancellation still tracks retry_wait and cancels by ID', async (t) => {
+  const { access, step, api, store, response, current } = example(t);
+  await access();
+  await step();
+  await step();
+  store.db.run('DELETE FROM challenges');
+  const calls: string[] = [];
+  api.cancel = async () => {
+    calls.push('cancel');
+    if (calls.length === 1) throw new MailError();
+    if (calls.length === 3) throw new MailError(409, 'too_late');
+    return response('cancelled', 4);
+  };
+  api.status = async () => {
+    calls.push('status');
+    return response('retry_wait', 2);
+  };
+  assert.equal(await step(), 'failed');
+  assert.equal(await step(2000), 'retry_wait');
+  assert.equal(await step(), 'too_late');
+  assert.equal(await step(), 'retry_wait');
+  assert.equal(await step(), 'cancelled');
+  assert.deepEqual(calls, ['cancel', 'status', 'cancel', 'status', 'cancel']);
+  assert.equal(current().state, 'cancelled');
+});
+test('a lost acceptance can be cancelled after expiry and matched by submission and recipient with no second send', async (t) => {
+  const { access, step, api, requests, response, current } = example(t);
+  const send = api.submit;
+  api.submit = async (...args) => {
+    await send(...args);
+    throw new MailError(503, 'unavailable', 2000);
+  };
+  api.cancelSubmission = async () => ({
+    id: 'sub_' + 's'.repeat(24),
+    recipientCount: 1,
+    results: [response('cancelled', 3)],
+  });
+  await access();
+  await step();
+  await step();
+  assert.equal(await step(11 * minute), 'empty');
+  assert.equal(await step(), 'reconciling');
+  assert.equal(await step(), 'admitted');
+  assert.equal(current().state, 'cancelled');
+  assert.equal(current().revision, 3);
+  assert.equal(requests.length, 1);
+});
+test('the remaining feed is consumed before admission and a known unknown holds a replacement', async (t) => {
+  const { access, step, api, store, response, events, requests, advance } = example(t);
+  await access();
+  let n = 0;
+  api.events = async () =>
+    ++n === 1
+      ? events(
+          ...Array.from({ length: 50 }, (_, i) => ({
+            ...response(),
+            id: 'msg_' + 'z'.repeat(16),
+            revision: i + 1,
+          }))
+        )
+      : { items: [], nextCursor: 'x'.repeat(16) };
+  assert.equal(await step(), 'events');
+  assert.equal(await step(), 'empty');
+  assert.equal(await step(), 'admitted');
+  consume(store, feed(store, scope), events(response('unknown', 2)));
+  advance(minute);
+  await access();
+  await step();
+  await step();
+  await step();
+  assert.equal(requests.length, 1);
+  assert.equal(mailHealth(store).hodeconnect_attention, 1);
+});
+test('missing authenticated status is quarantined and recovery still reaches replay', async (t) => {
+  const { store, access, step, api, current } = example(t);
+  await access();
+  await step();
+  await step();
+  recoverFeed(store, feed(store, scope));
+  api.status = async () => {
+    throw new MailError(404, 'missing');
+  };
+  assert.equal(await step(), 'reconcile');
+  assert.equal(current().reason, 'reconcile_missing');
+  await step();
+  await step();
+  assert.equal(feed(store, scope).phase, 'held');
+});
+test('restored lower queued revision has no sending authority and old responses cannot recommit', async (t) => {
+  const { store, access, step, api, current, events, response } = example(t);
+  await access();
+  await step();
+  await step();
+  consume(store, feed(store, scope), events(response('delivered', 8)));
+  recoverFeed(store, feed(store, scope), true);
+  api.status = async () => response();
+  await step();
+  assert.equal(current().revision, 1);
+  assert.equal(eligible(store, current()), false);
+});
+test('delayed mail remains traceable for late complaints, failures raise a signal', async (t) => {
+  const { store, access, step, advance, response, events, current } = example(t);
+  await access();
+  await step();
+  await step();
+  consume(store, feed(store, scope), events(response('delayed', 4)));
+  advance(34 * day);
+  consume(store, feed(store, scope), events());
+  cleanMail(store);
+  assert.equal(current().state, 'delayed');
+  const late = { ...response('complained', 5), updatedAt: utc(store.now) };
+  consume(store, feed(store, scope), { ...events(late), nextCursor: 'x'.repeat(16) });
+  assert.equal(mailHealth(store).hc_accounts_recent_failures, 1);
+  assert.ok(store.db.get('SELECT 1 FROM hc_stop'));
+});
+test('operations contact is a single non-forwarding notification per duty holder', async (t) => {
+  const { store, request } = release(t, true);
+  store.config.hodeConnect = { operations: config('operations') };
+  const fields = {
+    subject: 'general',
+    plan: 'team',
+    email: 'owner@one.test',
+    website: '',
+    message: 'Anonymous inquiry text only',
+  };
+  for (let i = 0; i < 2; i++) assert.equal((await request('site', '/contact', fields)).status, 201);
+  assert.equal(store.db.get('SELECT 1 FROM letters'), undefined);
+  const jobs = store.db.all<Job>('SELECT * FROM hc_outbox');
+  assert.equal(jobs.length, 1);
+  const job = jobs[0]!;
+  assert.ok(eligible(store, job));
+  assert.ok(!store.open('hc-body/' + job.id, job.payload).includes(fields.message));
+  store.db.run('UPDATE contacts SET closed=?', [store.now]);
+  assert.equal(eligible(store, job), false);
+});
+test('admission receipts and workspace availability follow the current version, not customer input', async (t) => {
+  const env = release(t, true);
+  const { store } = env;
+  const app = await fixture(env);
+  store.config.hodeConnect = { operations: config('operations') };
+  await app.apply();
+  const first = store.db.get<Job>('SELECT * FROM hc_outbox')!;
+  assert.ok(eligible(store, first));
+  const { second, verify } = await reviewers(env, app);
+  assert.equal((await second.post('/applications', await verify())).status, 303);
+  assert.equal(eligible(store, first), false);
+  const last = store.db.get<Job>('SELECT * FROM hc_outbox ORDER BY rowid DESC LIMIT 1')!;
+  assert.notEqual(first.id, last.id);
+  assert.ok(eligible(store, last));
 });

@@ -50,6 +50,7 @@ interface Challenge {
 const binding = '__Host-uf-verification';
 declare module 'hono' {
   interface ContextVariableMap {
+    connectedMail?: boolean;
     qualifyingAccounts?: boolean;
     issuerAccess?: boolean;
     enterpriseAccess?: boolean;
@@ -256,9 +257,11 @@ function verifyScreen(c: Context, portal: Portal, row: Challenge, key?: string, 
     'If the address is eligible, a code will arrive shortly. It expires in 10 minutes.',
     'Adres uygunsa kodunuz kısa süre içinde ulaşır. Kod 10 dakika geçerlidir.'
   );
-  if (row.digits === 6 && !row.enrollment) {
-    help = tr('If eligible, you will receive a six-digit code. It expires in 10 minutes. Only the latest code works.',
-      'Adres uygunsa altı haneli bir kod alacaksınız. Kod 10 dakika geçerlidir. Yalnızca son kodu kullanın.');
+  if ((row.digits === 6 || c.get('connectedMail')) && !row.enrollment) {
+    help = (row.digits===6 ? tr('If eligible, you will receive a six-digit code.', 'Adres uygunsa altı haneli bir kod alacaksınız.') :
+      tr('If eligible, you will receive an eight-digit code.', 'Adres uygunsa sekiz haneli bir kod alacaksınız.')) +
+      tr(' Use the latest code within 10 minutes. You have five attempts. Wait 60 seconds before requesting another code.',
+        ' Son kodu 10 dakika içinde kullanın. Beş deneme hakkınız var. Yeni kod istemeden önce 60 saniye bekleyin.');
   } else if (c.get('qualifyingAccounts') && !row.enrollment) {
     const [user, domain] = row.email.split('@');
     const destination = escapeHtml(user!.slice(0, 1) + '…@' + domain);
@@ -314,7 +317,7 @@ function verifyScreen(c: Context, portal: Portal, row: Challenge, key?: string, 
   const content =
     `<p class="eyebrow">${row.enrollment ? tr('Step 2 of 2 · Authenticator', 'Adım 2 / 2 · Authenticator') : tr('Step 1 of 2 · Email', 'Adım 1 / 2 · E-posta')}</p>${alert}<div>${help}</div>` +
     form(c, verificationPath(row), fields) +
-    (c.get('qualifyingAccounts') && !row.enrollment
+    ((c.get('qualifyingAccounts') || c.get('connectedMail')) && !row.enrollment
       ? form(c, '/access', button(tr('Request another code', 'Yeni kod iste'), 'resend', true))
       : '') +
     link(c, restartPath(row), tr('Start again', 'Tekrar başla')) +
@@ -368,6 +371,7 @@ export function access(app: Hono, store: Store, portal: Portal) {
   const { db } = store;
   const staff = portal === 'admin';
   app.use('*', async (c, next) => {
+    c.set('connectedMail',!!store.config.hodeConnect?.accounts);
     c.set('qualifyingAccounts', store.config.operations === true);
     c.set('enterpriseAccess', portal === 'management' && store.config.operations === true && !!store.config.enterprise);
     c.set('issuerAccess', store.config.operations === true && !!store.config.accounts?.[portal]);
@@ -399,7 +403,7 @@ export function access(app: Hono, store: Store, portal: Portal) {
     });
   app.post('/access', async (c) => {
     let f = await body(c, 1024);
-    if (store.config.operations && field(f, 'action') === 'resend') {
+    if ((store.config.operations || store.config.hodeConnect?.accounts) && field(f, 'action') === 'resend') {
       const previous = db.get<Challenge>(
         'SELECT * FROM challenges WHERE digest=? AND portal=? AND enrollment IS NULL AND expires>?',
         [sha256Hex(getCookie(c, binding) ?? ''), portal, store.now]
@@ -434,17 +438,24 @@ export function access(app: Hono, store: Store, portal: Portal) {
         fields: f,
       });
     }
-    const accountRoute = !offer && !recover ? store.config.hodeConnect?.accounts : undefined;
+    const accountRoute = store.config.hodeConnect?.accounts;
     if (accountRoute?.mode === 'drain') {
       c.header('Retry-After','60');
       return c.text(t(c)('Sign-in is paused. Try again later.', 'Giriş duraklatıldı. Lütfen daha sonra tekrar deneyin.'),503);
     }
     const connected = accountRoute?.mode === 'send';
+    const login = connected && !offer && !recover;
+    if(connected){
+      const previous=db.get<Challenge>(
+        'SELECT * FROM challenges WHERE digest=? AND portal=? AND email=? AND enrollment IS NULL AND expires>?',
+        [sha256Hex(getCookie(c,binding)??''),portal,to,store.now+9*minute]);
+      if(previous) return verifyScreen(c,portal,previous);
+    }
     const nonce = randomToken(),
       digest = sha256Hex(nonce),
-      code = connected ? String(randomInt(1000000)).padStart(6, '0') : String(randomInt(10000000, 100000000));
+      code = login ? String(randomInt(1000000)).padStart(6, '0') : String(randomInt(10000000, 100000000));
     const row: Challenge = {
-      digits: connected ? 6 : 8,
+      digits: login ? 6 : 8,
       portal,
       email: to,
       plan: offer || intent ? plan(offer || intent) : null,
@@ -467,7 +478,7 @@ export function access(app: Hono, store: Store, portal: Portal) {
         ? !!person && device(c, person)
         : customer && !store.config.staff.some((s) => mailbox(s.email) === mailbox(to)));
     db.transaction(() => {
-      if (!store.config.operations)
+      if (!store.config.operations && !connected)
         db.run('DELETE FROM challenges WHERE digest=?', [sha256Hex(getCookie(c, binding) ?? '')]);
       db.run(
         'INSERT INTO challenges(digest,portal,email,plan,register,ticket,proof,expires,digits) VALUES (?,?,?,?,?,?,?,?,?)',
@@ -488,7 +499,7 @@ export function access(app: Hono, store: Store, portal: Portal) {
         if (store.config.operations || connected || store.config.hodeConnect?.accounts)
           db.run('DELETE FROM challenges WHERE portal=? AND email=? AND digest<>?', [portal, to, digest]);
         if (connected) {
-          if (!signIn(store, digest, portal, to, code, lang(c), row.expires))
+          if (!signIn(store, digest, portal, to, code, lang(c), row.expires, recover?'recover-access':offer?'verify-account':'sign-in-code'))
             db.run("UPDATE challenges SET proof='' WHERE digest=?", [digest]);
           return;
         }
@@ -516,7 +527,7 @@ export function access(app: Hono, store: Store, portal: Portal) {
       'SELECT * FROM challenges WHERE digest=? AND portal=? AND attempts<7 AND expires>?',
       [digest, portal, store.now]
     );
-    check(row && (!store.config.operations || row.attempts < 5), 401);
+    check(row && (!(store.config.operations || row.digits===6 && !row.enrollment) || row.attempts < 5), 401);
     return verifyScreen(
       c,
       portal,

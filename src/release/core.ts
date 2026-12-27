@@ -47,7 +47,7 @@ import { escapeHtml as esc } from '../web/html.ts';
 import { portalHead } from '../web/portal.ts';
 import { mountPortalAssets } from '../web/portal-assets.ts';
 
-import { mailSchema } from './hodeconnect/schema.ts';
+import { mailSchema, restMailSchema } from './hodeconnect/schema.ts';
 import { validateRoutes, type Routes } from './hodeconnect/catalog.ts';
 
 export const origins = {
@@ -172,7 +172,7 @@ export function productionSettings(settings: Settings & { mailKey?: string }) {
     );
   }
   check(
-    (shared || (typeof mailKey === 'string' && /^re_[A-Za-z0-9_-]{20,200}$/u.test(mailKey))) &&
+    (shared || (!mailKey && settings.hodeConnect?.accounts && settings.hodeConnect.operations) || (typeof mailKey === 'string' && /^re_[A-Za-z0-9_-]{20,200}$/u.test(mailKey))) &&
       from.endsWith('@uptimefinch.com')
   );
   check(
@@ -307,6 +307,7 @@ export const migrationsForRelease = [
   { version: 19, name: 'monitoring-requests', sql: monitoringRequestSchema },
   { version: 20, name: 'application-checkout', sql: paymentSchema },
   { version: 21, name: 'hodeconnect-outbox', sql: mailSchema },
+  { version: 22, name: 'hodeconnect-rest-v2', sql: restMailSchema },
 ];
 export const schemaFingerprint = sha256Hex(JSON.stringify(migrationsForRelease));
 function validateInvitations(invitations: readonly Invitation[], staff: readonly Staff[]) {

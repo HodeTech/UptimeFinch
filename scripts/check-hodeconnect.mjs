@@ -1,246 +1,460 @@
-// Paired offline exercise. Uses only a built checkout and a fresh loopback database.
+// Paired offline exercise. Nothing is installed or written in the HodeConnect checkout.
+import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomBytes, X509Certificate } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
-import assert from 'node:assert/strict';
+import { pathToFileURL } from 'node:url';
 import pg from 'pg';
-import { connect, rights, utc } from '../src/release/hodeconnect/client.ts';
-import { contracts, profiles, validateRoutes } from '../src/release/hodeconnect/catalog.ts';
-import { Store, origins } from '../src/release/core.ts';
+import { generateTotpSecret, totpCode } from '../src/lib/crypto.ts';
 import { portals } from '../src/release/app.ts';
-import { worker } from '../src/release/hodeconnect/worker.ts';
+import { Store, origins } from '../src/release/core.ts';
+import { profiles, validateRoutes } from '../src/release/hodeconnect/catalog.ts';
+import { connect, loadIdentities, rights, utc } from '../src/release/hodeconnect/client.ts';
+import { render } from '../src/release/hodeconnect/content.ts';
 import { feed, readFeed } from '../src/release/hodeconnect/feed.ts';
+import { worker } from '../src/release/hodeconnect/worker.ts';
 import templates from '../src/release/hodeconnect/templates.json' with { type: 'json' };
 
-assert.equal(process.argv.length, 3, 'Supply the built HodeConnect checkout');
+assert.equal(process.argv.length, 3, 'Supply the pinned HodeConnect checkout');
 const root = resolve(process.argv[2]);
-const git = (...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8' }).trim();
-assert.equal(git('rev-parse', 'HEAD'), 'cd65a7c12da12970957f9f1398d9579675fc0d19');
-assert.equal(git('status', '--porcelain', '--', 'src', 'db', 'contracts'), '');
-const source = (name) => import(pathToFileURL(join(root, 'dist', name + '.js')).href);
-const { server } = await source('src/api/http');
-const { certificates } = await source('scripts/explorer/certificates');
-const { registry, digest } = await source('src/access/registry');
-const { Vault } = await source('src/access/vault');
-const { Store: Service } = await source('src/storage/store');
-const { dispatch } = await source('src/delivery/worker');
-const { Sink } = await source('src/delivery/sink');
-const { compose } = await source('src/messages/engine');
-const { submission, variableSchema } = await source('src/api/openapi');
-const token = () => randomBytes(32).toString('base64url');
-const dbPassword = token();
-const docker = (...args) =>
-  execFileSync('docker', args, {
-    encoding: 'utf8',
-    env: { ...process.env, POSTGRES_PASSWORD: dbPassword },
-  }).trim();
-const container = docker(
-  'run',
-  '--pull=never',
-  '--rm',
-  '-d',
-  '-p',
-  '127.0.0.1::5432',
-  '-e',
-  'POSTGRES_PASSWORD',
-  'postgres:18'
-);
-const brand = {
-  name: 'UptimeFinch',
-  domain: 'uptimefinch.example.org',
-  revision: 'uf-brand-1',
-  accent: '#007660',
-  logo: 'pulse-1',
-};
-const samples = {
-  accounts: { code: '012345', validMinutes: 10 },
-  alerts: { monitor: 'API', state: 'degraded', incidentId: 'case_01' },
-  billing: { plan: 'Team', renewalDate: utc(Date.now() + 86400000).slice(0, 10), accountPage: 'billing' },
-};
-async function exercise(service, profile) {
-  const dir = mkdtempSync(join(tmpdir(), 'uf-pair-'));
-  let api, store;
-  try {
-    certificates(dir);
-    const file = (name) => readFileSync(join(dir, name));
-    const cert = file('client.pem');
-    const ids = Object.fromEntries(
-      rights.map((r) => [
-        r,
-        {
-          token: token(),
-          ca: file('ca.pem'),
-          cert,
-          key: file('client-key.pem'),
-          bindingEnd: Date.now() + 3600000,
-        },
-      ])
-    );
-    const scope = 'hodetech/uptimefinch/' + profile + '/development';
-    const { key, version } = contracts[profile];
-    const revision = 'uf-' + profile + '-1';
-    const copy = templates[profile];
-    const product = { owner: scope, revision, sender: profile, key, version, copy };
-    const [app] = registry([
-      {
-        organization: 'hodetech',
-        project: 'uptimefinch',
-        app: profile,
-        environment: 'development',
-        enabled: true,
-        from: { [profile]: profile + '@' + brand.domain },
-        route: { type: 'sink' },
-        limitPerMinute: 600,
-        recipientLimitPerHour: 50,
-        ...(profile === 'billing' ? { accountOrigin: 'https://management.example.org' } : {}),
-        workload: new X509Certificate(cert).fingerprint256.replaceAll(':', '').toLowerCase(),
-        credentials: rights.map((r) => ({
-          sha256: digest(ids[r].token),
-          scopes: [r],
-          expiresAt: utc(Date.now() + 3600000),
-        })),
-        catalog: {
-          scope,
-          generation: 1,
-          brands: [brand],
-          products: [product],
-          grants: [{ brand: brand.revision, template: revision, locales: ['tr-TR', 'en-US'], state: 'active' }],
-        },
+const revision = '7937775cd39571388b7abdc15ee44fdae268b1ed';
+assert.equal(execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), revision);
+
+async function build(dir) {
+  // Neither an ignored dist/ nor uncommitted changes can alter this exercise.
+  const run = (command, ...args) =>
+    execFileSync(command, args, {
+      cwd: dir,
+      env: {
+        PATH: process.env.PATH,
+        HOME: process.env.HOME,
+        CI: '1',
+        COREPACK_ENABLE_NETWORK: '0',
+        PNPM_CONFIG_MANAGE_PACKAGE_MANAGER_VERSIONS: 'false',
       },
-    ]);
-    await service.ready(app);
-    api = server([app], service, undefined, dir);
+    });
+  const inputs = [
+    'src',
+    'test',
+    'scripts',
+    'contracts',
+    'db',
+    'package.json',
+    'tsconfig.json',
+    'pnpm-lock.yaml',
+    'pnpm-workspace.yaml',
+  ];
+  run('git', '-C', root, 'archive', '-o', join(dir, 'source.tar'), revision, '--', ...inputs);
+  run('tar', '-xf', 'source.tar');
+  run('pnpm', 'install', '--offline', '--frozen-lockfile', '--ignore-scripts');
+  run(join(dir, 'node_modules/.bin/tsc'));
+  const source = (name) => import(pathToFileURL(join(dir, 'dist', name + '.js')).href);
+  const { server } = await source('src/api/http');
+  const { certificates } = await source('scripts/explorer/certificates');
+  const { registry, digest } = await source('src/access/registry');
+  const { Vault } = await source('src/access/vault');
+  const { Store: Service } = await source('src/storage/store');
+  const { dispatch } = await source('src/delivery/worker');
+  const { Sink } = await source('src/delivery/sink');
+  return { server, certificates, registry, digest, Vault, Service, dispatch, Sink };
+}
+
+const token = () => randomBytes(32).toString('base64url');
+const recipient = 'operator@example.org';
+const samples = {
+  accounts: [
+    { kind: 'sign-in-code', code: '012345' },
+    { kind: 'verify-account', code: '01234567' },
+    { kind: 'recover-access', code: '01234567' },
+  ],
+  alerts: ['degraded', 'down', 'recovered'].map((state) => ({
+    kind: 'monitor-change',
+    monitor: 'Service 1234567890',
+    state,
+    incidentId: '42-1',
+  })),
+  billing: [{ kind: 'renewal-reminder', plan: 'Team', renewalDate: '2027-01-01' }],
+  operations: [
+    { kind: 'application-decision' },
+    { kind: 'application-received' },
+    { kind: 'workspace-ready' },
+    { kind: 'owner-invite' },
+    { kind: 'team-invite' },
+    { kind: 'support-reply' },
+    { kind: 'term-correction' },
+    { kind: 'staff-inquiry' },
+  ],
+};
+assert.deepEqual(new Set(profiles.flatMap((p) => samples[p].map((v) => v.kind))), new Set(Object.keys(templates)));
+const classes = {
+  accounts: 'identity',
+  alerts: 'notification',
+  billing: 'transactional',
+  operations: 'transactional',
+};
+
+function fixture(hc, profile, dir) {
+  hc.certificates(dir);
+  const expiresAt = utc(Date.now() + 3600000);
+  for (const right of rights) {
+    const put = (name, contents) =>
+      writeFileSync(join(dir, 'hc-' + profile + '-' + right + '-' + name), contents, { mode: 0o400, flag: 'wx' });
+    put('token', token());
+    put('expires', expiresAt);
+    for (const name of ['client-key.pem', 'client.pem', 'ca.pem']) put(name, readFileSync(join(dir, name)));
+  }
+  const ids = loadIdentities(profile, dir);
+  const certificate = new X509Certificate(ids['messages.write'].cert);
+  const address = profile + '@uptimefinch.example.org';
+  // HodeConnect's sink has three internal transport slots. The product sender is the v2 profile.
+  const transport = profile === 'operations' ? 'billing' : profile;
+  const [app] = hc.registry([
+    {
+      organization: 'hodetech',
+      project: 'uptimefinch',
+      app: profile,
+      environment: 'development',
+      enabled: true,
+      from: { [transport]: address },
+      route: { type: 'sink' },
+      messaging: {
+        revision: 1,
+        copies: false,
+        managed: false,
+        schedule: false,
+        senders: [{ profile, address, transport, class: classes[profile] }],
+      },
+      workload: certificate.fingerprint256.replaceAll(':', '').toLowerCase(),
+      credentials: rights.map((right) => ({
+        apiVersion: 2,
+        sha256: hc.digest(ids[right].token),
+        scopes: [right],
+        expiresAt,
+      })),
+    },
+  ]);
+  return { ids, app, address };
+}
+
+async function login(route, client, deliver) {
+  const factor = generateTotpSecret();
+  const store = new Store(':memory:', {
+    secret: token(),
+    from: 'app@example.org',
+    hodeConnect: { accounts: route },
+    staff: [
+      { name: 'Operator', email: recipient, roles: ['operations', 'sales', 'support', 'integrations'], factor },
+    ],
+  });
+  try {
+    const { admin } = portals(store);
+    const post = (path, fields, cookie = '') =>
+      admin.request(origins.admin + path, {
+        method: 'POST',
+        headers: { origin: origins.admin, 'x-real-ip': '192.0.2.1', cookie },
+        body: new URLSearchParams(fields),
+      });
+    const response = await post('/access?lang=tr', { email: recipient });
+    assert.equal(response.status, 200);
+    const cookie = response.headers.get('set-cookie').split(';')[0];
+    assert.equal(store.db.get('SELECT 1 FROM letters'), undefined);
+    const tick = worker(store, 'accounts', () => client);
+    assert.equal(await tick(), 'empty');
+    assert.equal(await tick(), 'admitted');
+    const mail = await deliver();
+    assert.ok(mail.to.address === recipient && mail.from.address === route.address);
+    const code = mail.text.match(/\b\d{6}\b/u)?.[0];
+    assert.ok(code && mail.html.includes(code));
+    const expected = render('tr-TR', { kind: 'sign-in-code', code });
+    assert.ok(mail.subject === expected.subject && mail.text === expected.text);
+    assert.equal(await readFeed(store, client, feed(store, route.scope)), 'events');
+    const row = store.db.get('SELECT * FROM hc_outbox');
+    assert.equal(row.state, 'delivered');
+    assert.equal(row.payload, null);
+    assert.equal(row.intentKey, null);
+    assert.equal(row.api, 2);
+    assert.equal(row.recipientRole, 'to');
+    assert.equal(row.recipientIndex, 0);
+    assert.equal(row.initial, 'queued');
+    assert.deepEqual(JSON.parse(row.selection), {
+      mode: 'direct',
+      resolvedLocale: 'tr-TR',
+      senderProfile: 'accounts',
+      policyRevision: route.policyRevision,
+    });
+    assert.match(row.message, /^msg_/u);
+    assert.match(row.submission, /^sub_/u);
+    assert.equal((await post('/verify', { code }, cookie)).status, 200);
+    assert.equal(store.db.get('SELECT 1 FROM sessions'), undefined);
+    assert.equal((await post('/verify', { code: totpCode(factor, store.now) }, cookie)).status, 303);
+    assert.equal(store.db.all('SELECT 1 FROM sessions').length, 1);
+    console.log('accounts · Turkish workforce login through outbox, sink, event feed and authenticator passed');
+  } finally {
+    store.db.close();
+  }
+}
+
+async function denials(profile, route, ids) {
+  const refused = { status: 200, code: 'unconfirmed' };
+  const discovery = (overrides, identities = ids) =>
+    connect(profile, { ...route, ...overrides }, identities).discovery();
+  await assert.rejects(discovery({ scope: 'hodetech/uptimefinch/other/development' }), {
+    status: 403,
+    code: 'forbidden',
+  });
+  await assert.rejects(discovery({ policyRevision: 2 }), refused);
+  await assert.rejects(discovery({ address: route.address.toUpperCase() }), refused);
+  const writer = ids['messages.write'];
+  await assert.rejects(
+    discovery({}, { ...ids, 'messages.write': ids['messages.read'], 'messages.read': writer }),
+    refused
+  );
+  await assert.rejects(discovery({}, { ...ids, 'messages.write': { ...writer, ca: writer.cert } }), {
+    status: 0,
+    code: 'trust',
+  });
+  const reader = connect(profile, route, { ...ids, 'messages.write': undefined });
+  await reader.discovery('read');
+  assert.equal((await reader.events()).items.length, 0);
+  await assert.rejects(reader.discovery('write'));
+}
+
+async function cancellations(client, body) {
+  const cursor = (await client.events()).nextCursor;
+  const invalid = JSON.stringify({ ...body, sender: { ...body.sender, address: recipient } });
+  await assert.rejects(client.validate(invalid), { status: 422, code: 'sender_unavailable' });
+  const copies = JSON.stringify({ ...body, to: [...body.to, { address: 'copy@example.org' }] });
+  await assert.rejects(client.validate(copies), { status: 403, code: 'forbidden' });
+  await assert.rejects(client.validate(JSON.stringify({ ...body, expiresAt: undefined })), {
+    status: 422,
+    code: 'invalid_message',
+  });
+
+  const raw = JSON.stringify(body);
+  const blocked = token();
+  await assert.rejects(client.lookup(blocked, raw), { status: 404, code: 'missing' });
+  assert.deepEqual(await client.cancelSubmission(blocked), { cancelled: true });
+  assert.deepEqual(await client.lookup(blocked, raw), { cancelled: true });
+  await assert.rejects(client.submit(blocked, raw), { status: 409, code: 'cancelled' });
+  assert.equal((await client.events(cursor)).items.length, 0);
+
+  // Exercise both cancellation APIs while queued, then verify the original receipt is immutable.
+  for (const byId of [true, false]) {
+    const key = token();
+    const payload = JSON.stringify({ ...body, reference: token() });
+    const receipt = await client.submit(key, payload);
+    const id = receipt.recipients[0].messageId;
+    if (byId) assert.equal((await client.cancel(id)).state, 'cancelled');
+    const cancelled = await client.cancelSubmission(key);
+    const status = await client.status(id);
+    assert.equal(status.state, 'cancelled');
+    assert.deepEqual(cancelled, { id: receipt.id, recipientCount: 1, results: [status] });
+    assert.deepEqual(await client.lookup(key, payload), receipt);
+    assert.deepEqual(await client.submit(key, payload), receipt);
+  }
+  const page = await client.events(cursor);
+  assert.equal(page.items.filter((e) => e.kind === 'cancellation').length, 2);
+  return page.nextCursor;
+}
+
+async function messages(profile, route, client, deliver) {
+  const sender = { profile, address: route.address };
+  let cursor;
+  let lastId;
+  for (const locale of ['tr-TR', 'en-US']) {
+    for (const sample of samples[profile]) {
+      const content = render(locale, sample);
+      assert.equal(content.locale, locale);
+      if (sample.code) assert.ok(content.text.includes(sample.code) && content.html.includes(sample.code));
+      const body = {
+        sender,
+        to: [{ address: recipient }],
+        content,
+        reference: token(),
+        expiresAt: utc(Date.now() + 180000),
+      };
+      const raw = JSON.stringify(body);
+      const selection = { mode: 'direct', resolvedLocale: locale, senderProfile: profile, policyRevision: 1 };
+      assert.deepEqual(await client.validate(raw), { valid: true, recipientCount: 1, selection });
+      cursor ??= await cancellations(client, body);
+
+      const key = token();
+      const [accepted, replay] = await Promise.all([client.submit(key, raw), client.submit(key, raw)]);
+      assert.deepEqual(replay, accepted);
+      assert.deepEqual(accepted.selection, selection);
+      assert.equal(accepted.expiresAt, body.expiresAt);
+      const id = accepted.recipients[0].messageId;
+      assert.match(accepted.id, /^sub_/u);
+      assert.match(id, /^msg_/u);
+      assert.deepEqual(accepted.recipients, [
+        { role: 'to', index: 0, messageId: id, state: 'queued', revision: 1 },
+      ]);
+      await assert.rejects(client.submit(key, JSON.stringify({ ...body, reference: token() })), {
+        status: 409,
+        code: 'conflict',
+      });
+      assert.equal((await client.status(id)).state, 'queued');
+      const mail = await deliver();
+      assert.ok(mail.from.address === route.address && mail.to.address === recipient);
+      assert.equal(mail.tracking, 'disabled');
+      assert.ok(!mail.replyTo && !mail.visible && !mail.version2.files.length && !mail.version2.extraTo.length);
+      assert.ok(mail.text === content.text && mail.subject === content.subject && mail.html === content.html);
+      await assert.rejects(client.cancel(id), { status: 409, code: 'too_late' });
+      const cancellation = await client.cancelSubmission(key);
+      const status = await client.status(id);
+      assert.equal(status.state, 'delivered');
+      assert.equal(status.reference, body.reference);
+      assert.deepEqual(cancellation, { id: accepted.id, recipientCount: 1, results: [status] });
+      assert.deepEqual(await client.lookup(key, raw), accepted);
+      assert.deepEqual(await client.submit(key, raw), accepted);
+      const page = await client.events(cursor);
+      assert.equal(page.items.filter((e) => e.kind === 'admission').length, 1);
+      assert.ok(page.items.every((e) => e.message.id === id));
+      assert.deepEqual(page.items.at(-1).message, status);
+      const empty = await client.events(page.nextCursor);
+      assert.equal(empty.items.length, 0);
+      cursor = empty.nextCursor;
+      lastId = id;
+    }
+  }
+  return lastId;
+}
+
+async function exercise(hc, service, profile, priorId, scratch) {
+  const dir = mkdtempSync(join(scratch, 'tls-'));
+  const { app, ids, address } = fixture(hc, profile, dir);
+  await service.ready(app);
+  const api = hc.server([app], service, undefined, dir);
+  try {
     api.listen(0, '127.0.0.1');
     await once(api, 'listening');
     const route = {
       origin: 'https://127.0.0.1:' + api.address().port,
-      scope,
+      scope: 'hodetech/uptimefinch/' + profile + '/development',
       mode: 'send',
-      content: { id: revision, version: 1 },
+      address,
+      policyRevision: 1,
+      perMinute: 600,
+      perHour: 50,
     };
     validateRoutes({ [profile]: route }, true);
     const client = connect(profile, route, ids);
-    await client.discovery();
-    assert.deepEqual(
-      variableSchema(key, version),
-      JSON.parse(readFileSync('src/release/hodeconnect/variables.json', 'utf8'))[profile]
-    );
-    const address = 'operator@example.org';
-    store = new Store(':memory:', {
-      secret: token(),
-      from: 'app@example.org',
-      hodeConnect: { [profile]: route },
-      staff: [
-        {
-          name: 'Operator',
-          email: address,
-          roles: ['operations', 'sales', 'support', 'integrations'],
-          factor: 'A'.repeat(32),
-        },
-      ],
-    });
-    if (profile === 'accounts') {
-      const response = await portals(store).admin.request(origins.admin + '/access?lang=tr', {
-        method: 'POST',
-        headers: {
-          origin: origins.admin,
-          'x-real-ip': '192.0.2.1',
-        },
-        body: new URLSearchParams({ email: address }),
-      });
-      assert.equal(response.status, 200);
-      const task = worker(store, profile, () => client);
-      assert.equal(await task(), 'empty');
-      await delay(150);
-      assert.equal(await task(), 'admitted');
-      assert.equal(await dispatch(service, app, new Sink()), true);
-      await readFeed(store, client, feed(store, scope));
-      assert.equal(store.db.get('select state from hc_outbox').state, 'delivered');
+    const limits = await client.discovery();
+    assert.deepEqual(limits.quota, { revision: 0, mode: 'off' });
+    assert.equal(limits.retentionDays, 32);
+    assert.equal(limits.perMinute, route.perMinute);
+    assert.equal(limits.perHour, route.perHour);
+    if (priorId) await assert.rejects(client.status(priorId), { status: 404, code: 'missing' });
+    await denials(profile, route, ids);
+    // Retain only this in-memory synthetic envelope for end-to-end content checks.
+    class Mailbox extends hc.Sink {
+      async sendOnce(mail) {
+        this.mail = mail;
+        return super.sendOnce(mail);
+      }
     }
-    for (const locale of ['tr-TR', 'en-US']) {
-      const template = { key, version, locale, content: route.content, variables: samples[profile] };
-      const preview = compose(template, app.accountOrigin, { brand, copy: copy[locale] });
-      assert.ok(
-        preview.text.includes('UptimeFinch') &&
-          preview.html.includes('lang="' + locale + '"') &&
-          !preview.text.includes('{{')
-      );
-      const body = {
-        channel: 'email',
-        sender: {
-          organization: app.organization,
-          project: app.project,
-          application: app.app,
-          environment: app.environment,
-          profile,
-        },
-        template,
-        to: { address },
-        reference: token(),
-        expiresAt: utc(Date.now() + 180000),
-      };
-      submission(body);
-      const raw = JSON.stringify(body);
-      const intent = token();
-      const result = await client.submit(intent, raw);
-      assert.equal((await client.submit(intent, raw)).id, result.id);
-      if (locale === 'tr-TR') assert.equal((await client.cancel(result.id)).state, 'cancelled');
-      else assert.equal(await dispatch(service, app, new Sink()), true);
-      const answer = await client.status(result.id);
-      assert.equal(answer.state, locale === 'tr-TR' ? 'cancelled' : 'delivered');
-      assert.ok(
-        (await client.events()).items.some((e) => e.message.id === result.id && e.message.state === answer.state)
-      );
+    async function deliver() {
+      const sink = new Mailbox();
+      assert.equal(await hc.dispatch(service, app, sink), true);
+      return sink.mail;
     }
-    console.log(profile, 'TR/EN · mTLS discovery, preview, replay, cancellation, sink delivery and events passed');
+    if (profile === 'accounts') await login(route, client, deliver);
+    const id = await messages(profile, route, client, deliver);
+    assert.equal(await hc.dispatch(service, app, new hc.Sink()), false);
+    console.log(profile, '·', samples[profile].length * 2, 'EN/TR sink deliveries and REST v2 checks passed');
+    return id;
   } finally {
-    store?.db.close();
-    api?.close();
-    api?.closeAllConnections();
+    api.close();
+    api.closeAllConnections();
     rmSync(dir, { recursive: true, force: true });
   }
 }
-try {
-  const port = Number(docker('port', container, '5432/tcp').split(':').at(-1));
-  assert.ok(port);
-  const db = { host: '127.0.0.1', port, database: 'postgres', user: 'postgres', password: dbPassword, ssl: false };
-  const admin = new pg.Pool(db);
-  const password = token();
+
+async function database(scratch, port, password) {
+  const db = { host: '127.0.0.1', port, database: 'postgres', ssl: false, connectionTimeoutMillis: 2000 };
+  const admin = new pg.Pool({ ...db, user: 'postgres', password });
+  const runtime = token();
   try {
     for (let i = 0; i < 60; i++) {
       try {
         await admin.query('SELECT 1');
         break;
       } catch {
+        if (i === 59) throw new Error('PostgreSQL startup failed');
         await delay(250);
       }
     }
     await admin.query(
       'create role hm_migrator nosuperuser nobypassrls noinherit; grant create on database postgres to hm_migrator; grant create on schema public to hm_migrator;'
     );
-    for (let n = 1; n <= 11; n++) {
-      const sql = readFileSync(join(root, 'db', String(n).padStart(3, '0') + '.sql'), 'utf8');
+    for (let n = 1; n <= 12; n++) {
+      const sql = readFileSync(join(scratch, 'db', String(n).padStart(3, '0') + '.sql'), 'utf8');
       await admin.query('SET ROLE hm_migrator;\n' + sql + '\nRESET ROLE;');
     }
-    await admin.query(`create role hodeconnect login password '${password}' nosuperuser nobypassrls noinherit;
-    grant usage on schema public to hodeconnect;
-    grant select,insert,update,delete on all tables in schema public to hodeconnect;
-    grant execute on all functions in schema public to hodeconnect;`);
+    // A disposable non-owner role for the combined API and synthetic worker, with row isolation enabled.
+    await admin.query(`create role hodeconnect login password '${runtime}' nosuperuser nobypassrls noinherit;
+      grant select,insert,update(sequence,floor,catalog_generation,catalog_digest,payload_version,
+        messaging_revision,messaging_pin) on hm_stream to hodeconnect;
+      grant select,insert,update on hm_message to hodeconnect;
+      grant select,insert on hm_submission,hm_event,hm_evidence,hm_suppression,hm_key,hm_catalog_revision,
+        hm_template_version,hm_template_change,hm_review,hm_attempt_receipt to hodeconnect;
+      grant select on hm_design,hm_rules,hm_binding,hm_control,hm_ledger,hm_gate,hm_intake,hm_asset to hodeconnect;
+      grant execute on function hm_check,hm_trust,hm_budget,hm_publish,hm_policies,hm_window,
+        hm_safety,hm_lock_limits,hm_reserve,hm_resolve to hodeconnect;`);
   } finally {
     await admin.end();
   }
-  const pool = new pg.Pool({ ...db, user: 'hodeconnect', password });
+  return new pg.Pool({ ...db, user: 'hodeconnect', password: runtime });
+}
+
+const scratch = mkdtempSync(join(tmpdir(), 'uf-hodeconnect-'));
+let stage = 'offline build';
+try {
+  const hc = await build(scratch);
+  stage = 'local Docker';
+  const env = { HOME: process.env.HOME, PATH: process.env.PATH, POSTGRES_PASSWORD: token() };
+  const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', env }).trim();
+  const host = docker('context', 'inspect', '--format', '{{.Endpoints.docker.Host}}');
+  assert.ok(host.startsWith('unix:///'), 'Use a local Docker socket');
+  const local = (...args) => docker('--host', host, ...args);
+  const container = local(
+    'run',
+    '--pull=never',
+    '--rm',
+    '-d',
+    '-p',
+    '127.0.0.1::5432',
+    '-e',
+    'POSTGRES_PASSWORD',
+    'postgres:18'
+  );
   try {
-    const service = new Service(pool, new Vault(randomBytes(32)));
-    for (const p of profiles) await exercise(service, p);
+    stage = 'PostgreSQL 18';
+    const endpoint = local('port', container, '5432/tcp');
+    assert.match(endpoint, /^127\.0\.0\.1:\d+$/u);
+    const pool = await database(scratch, Number(endpoint.split(':')[1]), env.POSTGRES_PASSWORD);
+    try {
+      const service = new hc.Service(pool, new hc.Vault(randomBytes(32)));
+      let previous;
+      for (const profile of profiles) {
+        stage = profile;
+        previous = await exercise(hc, service, profile, previous, scratch);
+      }
+    } finally {
+      await pool.end();
+    }
   } finally {
-    await pool.end();
+    local('rm', '-f', container);
   }
+} catch (error) {
+  // Never print envelopes, credentials or database diagnostics on a failed assertion.
+  const location = error.stack?.match(/check-hodeconnect\.mjs:\d+:\d+/u)?.[0];
+  console.error('Paired HodeConnect check failed at', stage, location ?? '');
+  process.exitCode = 1;
 } finally {
-  docker('rm', '-f', container);
+  rmSync(scratch, { recursive: true, force: true });
 }

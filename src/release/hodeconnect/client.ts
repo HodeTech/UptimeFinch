@@ -4,7 +4,7 @@ import { X509Certificate, createPrivateKey } from 'node:crypto';
 import { readFileSync, lstatSync } from 'node:fs';
 import { parseStrictJson } from '../../lib/strict-json.ts';
 import { check } from '../core.ts';
-import { discover, sender, type Profile, type Route } from './catalog.ts';
+import { discover, type Capabilities, type Profile, type Route } from './catalog.ts';
 
 export const rights = ['messages.write', 'events.read', 'messages.read', 'messages.cancel'] as const;
 export type Right = (typeof rights)[number];
@@ -15,7 +15,7 @@ export interface Identity {
   key: Buffer;
   bindingEnd: number;
 }
-export type Identities = Record<Right, Identity>;
+export type Identities = Partial<Record<Right, Identity>>;
 export interface Message {
   id: string;
   state: string;
@@ -39,10 +39,30 @@ export interface Limits {
   end: number;
   perMinute: number;
   perHour: number;
+  retentionDays: number;
+  quota: { revision: number; mode: string };
 }
+export interface Selection {
+  mode: 'direct';
+  senderProfile: string;
+  resolvedLocale: string;
+  policyRevision: number;
+}
+export interface Receipt {
+  id: string;
+  acceptedAt: string;
+  expiresAt: string;
+  selection: Selection;
+  recipients: [{ role: 'to'; index: 0; messageId: string; state: 'queued' | 'suppressed'; revision: 1 }];
+}
+export type Blocked = { cancelled: true };
+export type Cancellation = Blocked | { id: string; recipientCount: 1; results: [Message] };
 export interface Client {
-  discovery: () => Promise<Limits>;
-  submit: (key: string, body: string) => Promise<Message>;
+  discovery: (part?: 'read' | 'write' | 'all') => Promise<Limits>;
+  validate: (body: string) => Promise<{ valid: true; selection: Selection; recipientCount: 1 }>;
+  lookup: (key: string, body: string) => Promise<Receipt | Blocked>;
+  cancelSubmission: (key: string) => Promise<Cancellation>;
+  submit: (key: string, body: string) => Promise<Receipt>;
   status: (id: string) => Promise<Message>;
   cancel: (id: string) => Promise<Message>;
   events: (after?: string) => Promise<Page>;
@@ -79,7 +99,7 @@ function time(x: unknown) {
     valid(x, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/u) && Number.isFinite(Date.parse(x)) && utc(Date.parse(x)) === x
   );
 }
-function message(m: Message, admission = false) {
+function message(m: Message) {
   check(
     valid(m.id, idPattern) &&
       positive(m.revision) &&
@@ -92,19 +112,52 @@ function message(m: Message, admission = false) {
       m.expiresAt > m.acceptedAt &&
       (m.reference === undefined || valid(m.reference, /^[\w-]{1,96}$/u))
   );
-  const { copies, ...plain } = m as Message & { copies?: { cc: unknown[]; bcc: unknown[] } };
   check(
-    Object.keys(plain).every((k) =>
+    Object.keys(m).every((k) =>
       ['id', 'revision', 'state', 'acceptedAt', 'updatedAt', 'expiresAt', 'reference'].includes(k)
     )
   );
-  if (copies !== undefined)
-    check(
-      admission &&
-        Object.keys(copies).length === 2 &&
-        [copies.cc, copies.bcc].every((list) => Array.isArray(list) && !list.length)
-    );
-  return plain;
+  return m;
+}
+function checkSelection(selection: Selection, body: string) {
+  const original = JSON.parse(body);
+  check(
+    selection.mode === 'direct' &&
+      selection.senderProfile === original.sender.profile &&
+      selection.resolvedLocale === original.content.locale &&
+      positive(selection.policyRevision) &&
+      Object.keys(selection).length === 4
+  );
+}
+const submission = /^sub_[\w-]{24}$/u;
+export function receipt(r: Receipt, body: string) {
+  const original = JSON.parse(body);
+  check(
+    valid(r.id, submission) &&
+      time(r.acceptedAt) &&
+      time(r.expiresAt) &&
+      r.expiresAt === original.expiresAt &&
+      r.acceptedAt < r.expiresAt &&
+      Array.isArray(r.recipients) &&
+      r.recipients.length === 1 &&
+      Object.keys(r).length === 5
+  );
+  checkSelection(r.selection, body);
+  const item = r.recipients[0];
+  check(
+    item.role === 'to' &&
+      item.index === 0 &&
+      valid(item.messageId, idPattern) &&
+      ['queued', 'suppressed'].includes(item.state) &&
+      item.revision === 1 &&
+      Object.keys(item).length === 5
+  );
+  return r;
+}
+function barrier(x: Blocked | Receipt | Cancellation): x is Blocked {
+  if (!('cancelled' in x)) return false;
+  check(x.cancelled === true && Object.keys(x).length === 1);
+  return true;
 }
 function page(data: Page) {
   check(Array.isArray(data.items) && data.items.length <= 50 && valid(data.nextCursor, cursor));
@@ -114,6 +167,7 @@ function page(data: Page) {
         time(event.recordedAt) &&
         valid(event.kind, /^(admission|dispatch|feedback|cancellation|expiry|policy|reconciliation)$/u)
     );
+    check(Object.keys(event).length === 4);
     message(event.message);
   }
   return data;
@@ -124,10 +178,10 @@ function identityFiles(prefix: string): Identity {
     const stat = lstatSync(path);
     check(
       stat.isFile() &&
-        stat.uid === process.getuid?.() &&
+        (stat.uid === process.getuid?.() || stat.uid === 0) &&
         !(stat.mode & 0o077) &&
         stat.size > 0 &&
-        stat.size <= 65536
+        stat.size <= (suffix === 'token' ? 256 : 65536)
     );
     return readFileSync(path);
   };
@@ -140,10 +194,18 @@ function identityFiles(prefix: string): Identity {
   };
 }
 export function loadIdentities(profile: Profile, dir = process.env.CREDENTIALS_DIRECTORY) {
-  check(dir?.startsWith('/'));
-  return Object.fromEntries(
-    rights.map((right) => [right, identityFiles(dir + '/hc-' + profile + '-' + right)])
-  ) as Identities;
+  check(dir && dir.startsWith('/'));
+  const parent = lstatSync(dir);
+  check(parent.isDirectory() && (parent.uid === process.getuid?.() || parent.uid === 0) && !(parent.mode & 0o022));
+  const ids: Identities = {};
+  for (const r of rights) {
+    try {
+      ids[r] = identityFiles(dir + '/hc-' + profile + '-' + r);
+    } catch {
+      /* Each missing identity closes its own discovery path. */
+    }
+  }
+  return ids;
 }
 function identityExpiry(identity: Identity) {
   const cert = new X509Certificate(identity.cert);
@@ -164,11 +226,23 @@ const limit = 1024 * 1024;
 function retryAfter(raw?: string) {
   return raw && /^[1-9]\d{0,9}$/u.test(raw) ? Number(raw) * 1000 : 0;
 }
-function problem(status: number, body: unknown, wait: number) {
+function problem(status: number, body: unknown, wait: number, id?: string) {
   const { code, requestId } = body as { code: string; requestId: string };
   if (
     valid(requestId, /^req_[\w-]{1,92}$/u) &&
-    (status === 409 ? ['conflict', 'too_late'].includes(code) : safeCodes[status] === code && !!code)
+    id === requestId &&
+    ((safeCodes[status] === code && !!code) ||
+      (status === 409 && ['conflict', 'too_late', 'cancelled', 'contract_changed'].includes(code)) ||
+      (status === 429 && code === 'quota_exceeded') ||
+      (status === 422 &&
+        [
+          'quota_request_too_large',
+          'sender_unavailable',
+          'template_unavailable',
+          'locale_unavailable',
+          'invalid_asset',
+          'asset_unavailable',
+        ].includes(code)))
   )
     return new MailError(status, code, wait);
   return new MailError(status, 'unconfirmed', wait);
@@ -180,12 +254,11 @@ export function connect(profile: Profile, route: Route, ids: Identities, trace?:
       url.origin === route.origin &&
       (route.ip || (url.hostname === '127.0.0.1' && route.scope.endsWith('/development')))
   );
-  check(new Set(rights.map((r) => ids[r].token)).size === rights.length);
-  let end = Math.min(...rights.map((r) => identityExpiry(ids[r])));
+  const expiry = new Map<Right, number>();
   async function call<T>(
     right: Right,
     path: string,
-    validate: (value: T, location?: string) => T,
+    validate: (value: T) => T,
     body?: string,
     key?: string
   ): Promise<T> {
@@ -193,14 +266,14 @@ export function connect(profile: Profile, route: Route, ids: Identities, trace?:
     let status = 0,
       requestId: string | undefined,
       wait = 0;
-    const operation = path.startsWith('messages/') ? right : path.split('?')[0]!;
+    const operation = path.startsWith('messages/msg_') ? right : path.split('?')[0]!.replace('/', '_');
     try {
-      check(Date.now() + 5000 < end);
       const identity = ids[right];
+      check(identity && Date.now() + 5000 < (expiry.get(right) ?? 0));
       return await new Promise<T>((resolve, reject) => {
         const fail = () => reject(new MailError(status, 'unconfirmed', wait));
         const req = request(
-          new URL('/v1/' + path, url),
+          new URL('/v2/' + path, url),
           {
             method: body || path.endsWith('/cancel') ? 'POST' : 'GET',
             agent: false,
@@ -215,9 +288,9 @@ export function connect(profile: Profile, route: Route, ids: Identities, trace?:
             headers: {
               Authorization: 'Bearer ' + identity.token,
               'X-HodeConnect-Expected-Scope': route.scope,
-              ...(body && key
+              ...(key ? { 'Idempotency-Key': key } : {}),
+              ...(body
                 ? {
-                    'Idempotency-Key': key,
                     'Content-Type': 'application/json',
                     'Content-Length': Buffer.byteLength(body),
                   }
@@ -247,8 +320,10 @@ export function connect(profile: Profile, route: Route, ids: Identities, trace?:
                   limit,
                   20
                 );
-                if (status !== (body ? 202 : 200)) return reject(problem(status, data, wait));
-                resolve(validate(data as T, res.headers.location));
+                if (status !== (path === 'messages' ? 202 : 200))
+                  return reject(problem(status, data, wait, requestId));
+                check(requestId);
+                resolve(validate(data as T));
               } catch {
                 fail();
               }
@@ -280,62 +355,82 @@ export function connect(profile: Profile, route: Route, ids: Identities, trace?:
     );
   }
   return {
-    async discovery() {
+    async discovery(part: 'read' | 'write' | 'all' = 'all') {
       if (route.ip) {
-        const results = await lookup(url.hostname, { all: true });
+        const results = await Promise.race([
+          lookup(url.hostname, { all: true }),
+          new Promise<never>((_, reject) => {
+            setTimeout(() => reject(new MailError()), 5000).unref();
+          }),
+        ]);
         check(results.length && results.every((r) => r.address === route.ip));
       }
-      let perMinute = Infinity,
-        perHour = Infinity;
-      const expected = sender(route, profile);
+      let end = Infinity,
+        retentionDays = Infinity,
+        quota: Capabilities['quota'] | undefined;
       for (const right of rights) {
-        const cap = await call<
-          typeof expected & {
-            scopes: string[];
-            credentialExpiresAt: string;
-            limitPerMinute: number;
-            recipientLimitPerHour: number;
-            templates: unknown[];
-          }
-        >(right, 'capabilities', (x) => {
-          check(
-            x.organization === expected.organization &&
-              x.project === expected.project &&
-              x.application === expected.application &&
-              x.environment === expected.environment &&
-              Array.isArray(x.scopes) &&
-              x.scopes.length === 1 &&
-              x.scopes[0] === right &&
-              time(x.credentialExpiresAt) &&
-              Date.parse(x.credentialExpiresAt) > Date.now() + 5000 &&
-              positive(x.limitPerMinute) &&
-              positive(x.recipientLimitPerHour) &&
-              Array.isArray(x.templates)
-          );
-          return x;
+        if (part !== 'all' && (part === 'write') !== (right === 'messages.write')) continue;
+        const identity = ids[right];
+        check(identity && rights.every((r) => r === right || ids[r]?.token !== identity.token));
+        const until = identityExpiry(identity);
+        expiry.set(right, until);
+        const cap = await call<Capabilities>(right, 'capabilities', (cap) => {
+          discover(route, profile, right, cap);
+          check(time(cap.credentialExpiresAt) && Date.parse(cap.credentialExpiresAt) > Date.now() + 5000);
+          return cap;
+        }).catch((error) => {
+          expiry.delete(right);
+          throw error;
         });
-        end = Math.min(end, Date.parse(cap.credentialExpiresAt));
-        perMinute = Math.min(perMinute, cap.limitPerMinute);
-        perHour = Math.min(perHour, cap.recipientLimitPerHour);
+        expiry.set(right, Math.min(until, Date.parse(cap.credentialExpiresAt)));
+        end = Math.min(end, expiry.get(right)!);
+        retentionDays = Math.min(retentionDays, cap.retentionDays);
+        quota = cap.quota;
       }
-      if (route.mode === 'send')
-        await call('messages.write', 'templates', (data) => {
-          discover(route, profile, data);
-          return data;
-        });
-      return { end, perMinute, perHour };
+      check(quota);
+      return { end, perMinute: route.perMinute, perHour: route.perHour, retentionDays, quota };
+    },
+    validate(body: string) {
+      check(body && Buffer.byteLength(body) <= 32768);
+      return call<{ valid: true; recipientCount: 1; selection: Selection }>(
+        'messages.write',
+        'messages/validate',
+        (x) => {
+          check(x.valid === true && x.recipientCount === 1);
+          checkSelection(x.selection, body);
+          check(x.selection.policyRevision === route.policyRevision);
+          return x;
+        },
+        body
+      );
     },
     submit(key: string, body: string) {
       check(valid(key, /^[\w-]{16,96}$/u) && body && Buffer.byteLength(body) <= 32768);
-      return call<Message>(
-        'messages.write',
-        'messages',
-        (m, location) => {
-          check(location === '/v1/messages/' + m.id);
-          return message(m, true);
+      return call<Receipt>('messages.write', 'messages', (m) => receipt(m, body), body, key);
+    },
+    lookup(key: string, body: string) {
+      check(valid(key, /^[\w-]{16,96}$/u));
+      return call<Receipt | Blocked>(
+        'messages.read',
+        'submissions/lookup',
+        (x) => (barrier(x) ? x : receipt(x, body)),
+        JSON.stringify({ key })
+      );
+    },
+    cancelSubmission(key: string) {
+      check(valid(key, /^[\w-]{16,96}$/u));
+      return call<Cancellation>(
+        'messages.cancel',
+        'submissions/cancel',
+        (x) => {
+          if (barrier(x)) return x;
+          check(
+            valid(x.id, submission) && x.recipientCount === 1 && Array.isArray(x.results) && x.results.length === 1
+          );
+          message(x.results[0]);
+          return x;
         },
-        body,
-        key
+        JSON.stringify({ key })
       );
     },
     status: (id: string) => byId(id, false),

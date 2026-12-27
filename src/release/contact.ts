@@ -1,3 +1,4 @@
+import { inquiry } from './hodeconnect/operations.ts';
 import { views } from './management-ui.ts';
 import { randomToken } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
@@ -64,6 +65,10 @@ export function notifyStaff(store: Store, id: string) {
       ])
     )
       continue;
+    if(store.config.hodeConnect?.operations){
+      inquiry(store,id,staff.email);
+      continue;
+    }
     store.enqueue(
       'contact',
       staff.email,
@@ -235,8 +240,16 @@ export function inbox(app: Hono, store: Store) {
       const r = ticket(id, user.roles);
       const { message, to } = JSON.parse(store.open('contact/' + r.id, r.body));
       const recipients = db.all<{ state: string; n: number }>(
-        'SELECT state,count(*) n FROM letters WHERE reference=? GROUP BY state',
-        [id]
+        `SELECT state,count(*) n FROM (
+          SELECT state FROM letters WHERE reference=?
+          UNION ALL SELECT CASE
+            WHEN state IN ('submitted','delayed') THEN 'accepted'
+            WHEN state='delivered' THEN 'delivered'
+            WHEN state IN ('cancelled','stopped') THEN 'canceled'
+            WHEN state IN ('pending','queued','retry_wait','dispatching') THEN 'queued'
+            ELSE 'held' END FROM hc_outbox WHERE related=?
+        ) GROUP BY state`,
+        [id,store.hash('hc-inquiry',id)]
       );
       const log = db.all<{ name: string; action: string; at: number }>(
         'SELECT p.email name,e.action,e.at FROM events e LEFT JOIN principals p ON e.actor=p.id WHERE entity=? ORDER BY seq DESC LIMIT 40',
@@ -247,6 +260,7 @@ export function inbox(app: Hono, store: Store) {
         queued: tr('Queued', 'Kuyrukta'),
         held: tr('On hold', 'Bekletildi'),
         expired: tr('Expired', 'Süresi doldu'),
+        delivered: tr('Delivered to mail server', 'Posta sunucusuna iletildi'),
         accepted: tr('Accepted by provider', 'Sağlayıcı kabul etti'),
         canceled: tr('Cancelled', 'İptal'),
         claim: tr('Claimed', 'Üstlendi'),

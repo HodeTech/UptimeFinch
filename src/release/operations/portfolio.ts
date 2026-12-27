@@ -278,7 +278,7 @@ function detail(c: Context, store: Store, user: Actor, row: Term, zone: string, 
           .map(
             (r) =>
               '<p>' +
-              esc(r.reference.slice(5)) +
+              esc(r.reference.split('/').at(-1)!) +
               ' ' +
               tr('days before expiry', 'gün kala') +
               ' · ' +

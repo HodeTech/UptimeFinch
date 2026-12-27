@@ -1,3 +1,4 @@
+import { termChange } from '../hodeconnect/operations.ts';
 import { renewal } from '../hodeconnect/intent.ts';
 import { randomToken } from '../../lib/crypto.ts';
 import { currentSession, freshActor } from '../accounts/sessions.ts';
@@ -134,6 +135,7 @@ export function confirmTerm(store: Store, actor: Actor, domain: string, id: stri
       domain,
     ]);
     db.run('INSERT INTO term_notice VALUES(?,?,?,?,?)', [domain, id, row.owner, version, store.now]);
+    termChange(store,domain,id,row.owner,version);
     reminders(store, domain);
     store.event(actor.id, 'term_corrected', id);
   });
@@ -149,6 +151,9 @@ function reminderDeadline(store: Store, row: Term) {
   return 0;
 }
 
+function milestoneKey(row:Term,end:number,days:number){
+  return end===row.effectiveEnd?'days/'+days:'days/'+end+'/'+days;
+}
 // Only an opted-in billing route receives eligible milestones. A later revision
 // supersedes a pending milestone but never repeats one already recorded.
 export function reminders(store: Store, domain: string) {
@@ -169,7 +174,7 @@ export function reminders(store: Store, domain: string) {
     db.run(
       `INSERT INTO term_reminder SELECT ?,?,?,? WHERE NOT EXISTS(
      SELECT 1 FROM term_notice WHERE domain=? AND reference=?)`,
-      [domain, row.version, days, due, domain, 'days/' + days]
+      [domain, row.version, days, due, domain, milestoneKey(row,end,days)]
     );
   }
 }
@@ -201,7 +206,7 @@ export function reminderWork(store: Store) {
       job.due !== end - job.milestone * day
     )
       return 'obsolete';
-    const reference = 'days/' + job.milestone;
+    const reference = milestoneKey(row,end,job.milestone);
     if (
       !db.run('INSERT OR IGNORE INTO term_notice VALUES(?,?,?,?,?)', [
         job.domain,

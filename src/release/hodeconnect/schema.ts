@@ -27,3 +27,39 @@ CREATE TABLE hc_stop(
  scope TEXT NOT NULL REFERENCES hc_feed, recipient TEXT NOT NULL, reason TEXT NOT NULL,
  at INTEGER NOT NULL, PRIMARY KEY(scope,recipient));
 `;
+
+// The retired adapter has no compatible receipt, event cursor or idempotency namespace.
+// Keep its business tombstones and suppressions. Never replay a pre-upgrade request.
+export const restMailSchema = `
+ALTER TABLE hc_feed ADD COLUMN backlog INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE hc_feed ADD COLUMN writeRetry INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE hc_feed ADD COLUMN writeFault TEXT;
+ALTER TABLE hc_feed ADD COLUMN writeFailures INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE hc_feed ADD COLUMN quotaRevision INTEGER;
+ALTER TABLE hc_feed ADD COLUMN quotaMode TEXT;
+ALTER TABLE hc_outbox ADD COLUMN api INTEGER NOT NULL DEFAULT 1 CHECK(api IN(1,2));
+ALTER TABLE hc_outbox ADD COLUMN keyHash TEXT;
+ALTER TABLE hc_outbox ADD COLUMN intentKey TEXT;
+ALTER TABLE hc_outbox ADD COLUMN related TEXT;
+ALTER TABLE hc_outbox ADD COLUMN edition TEXT;
+CREATE INDEX hc_related ON hc_outbox(related) WHERE related IS NOT NULL;
+ALTER TABLE hc_outbox ADD COLUMN locale TEXT;
+ALTER TABLE hc_outbox ADD COLUMN policyRevision INTEGER;
+ALTER TABLE hc_outbox ADD COLUMN submission TEXT;
+ALTER TABLE hc_outbox ADD COLUMN selection TEXT;
+ALTER TABLE hc_outbox ADD COLUMN recipientRole TEXT;
+ALTER TABLE hc_outbox ADD COLUMN recipientIndex INTEGER;
+ALTER TABLE hc_outbox ADD COLUMN initial TEXT;
+ALTER TABLE hc_outbox ADD COLUMN updated INTEGER;
+ALTER TABLE hc_outbox ADD COLUMN cancelCheck INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE hc_outbox ADD COLUMN checks INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE hc_outbox ADD COLUMN result TEXT;
+UPDATE hc_feed SET phase='held',generation=generation+1,version=version+1,cursor=NULL,through='',polled=NULL,
+ retry=0,failures=0,fault=NULL,identityEnd=NULL;
+UPDATE hc_outbox SET epoch=epoch+1,cancel=1,lease=0,authority=NULL,payload=NULL,reason='prior_api',
+ state=CASE WHEN attempts>0 OR message IS NOT NULL THEN 'review' ELSE 'stopped' END;
+CREATE UNIQUE INDEX hc_key ON hc_outbox(scope,keyHash);
+CREATE UNIQUE INDEX hc_receipt ON hc_outbox(scope,submission);
+CREATE INDEX hc_limits ON hc_outbox(scope,recipient,firstTry);
+CREATE INDEX hc_unmatched ON hc_event(scope,seen) WHERE pending IS NOT NULL;
+`;

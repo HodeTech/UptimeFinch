@@ -16,8 +16,8 @@ export function cleanMail(store: Store) {
   );
   db.run(
     `DELETE FROM hc_outbox WHERE id IN (SELECT id FROM hc_outbox WHERE expires<? AND state NOT IN ${inFlight}
-  AND state NOT IN ('review','pending') AND scope IN (SELECT scope FROM hc_feed WHERE phase='live' AND polled>?) LIMIT 200)`,
-    [now - 31 * day, now - minute]
+  AND coalesce(updated,expires)<? AND state NOT IN ('review','pending','submitted','delayed') AND scope IN (SELECT scope FROM hc_feed WHERE phase='live' AND polled>?) LIMIT 200)`,
+    [now - 33 * day, now - 33 * day, now - minute]
   );
 }
 export function mailHealth(store: Store) {
@@ -30,16 +30,19 @@ export function mailHealth(store: Store) {
       `SELECT
    count(*) FILTER(WHERE state='pending') pending,
    coalesce(max((?-created)/1000) FILTER(WHERE state='pending'),0) oldest_seconds,
-   count(*) FILTER(WHERE state='review' OR state='unknown' OR uncertain OR (cancel AND state IN ${inFlight})) unresolved,
+   count(*) FILTER(WHERE state='review' OR reason LIKE 'reconcile_%' OR state='unknown' OR uncertain OR (cancel AND state IN ${inFlight})) unresolved,
    count(*) FILTER(WHERE state IN ('complained','suppressed','bounced')) suppressed,
    count(*) FILTER(WHERE admitted IS NOT NULL) admitted,
+   count(*) FILTER(WHERE state IN ('failed','bounced','complained','suppressed') AND updated>?) recent_failures,
+   coalesce(max(max(0,(admitted-created)/1000)),0) max_admission_seconds,
+   count(*) FILTER(WHERE submission IS NOT NULL) submissions,
    count(*) FILTER(WHERE state='delivered') delivered,
    count(*) FILTER(WHERE state IN ('failed','expired','stopped')) stopped
    FROM hc_outbox WHERE scope=?`,
-      [now, scope]
+      [now, now - 60 * minute, scope]
     )!;
     const health = db.get<Record<string, number>>(
-      `SELECT (phase<>'live' OR fault IS NOT NULL) held,
+      `SELECT (phase<>'live' OR fault IS NOT NULL OR writeFault IS NOT NULL) held,
    coalesce((?-polled)/1000, -1) feed_seconds,lag/1000 lag_seconds,coalesce((identityEnd-?)/1000,0) identity_seconds,
    (SELECT count(*) FROM hc_event e WHERE e.scope=f.scope AND e.pending IS NOT NULL AND e.seen<?) unmatched
    FROM hc_feed f WHERE scope=?`,
@@ -51,6 +54,7 @@ export function mailHealth(store: Store) {
       health.held ||
       health.unmatched ||
       counts.unresolved ||
+      counts.recent_failures ||
       counts.oldest_seconds! >= (profile === 'accounts' ? 30 : 300) ||
       health.feed_seconds! < 0 ||
       health.feed_seconds! > 30 ||

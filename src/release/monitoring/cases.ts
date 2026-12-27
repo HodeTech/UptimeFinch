@@ -81,7 +81,7 @@ function attach(store: Store, r: Registration, slot: number, symptom: Symptom, r
       [evidence, impact, slot, last.id]
     );
     if (symptom==='impact' && (result.raw.state==='down'||result.raw.state==='degraded') &&
-        JSON.parse(last.impact).state!==result.raw.state)
+        (last.lastSlot!==slot-minute || JSON.parse(last.impact).state!==result.raw.state))
       notifyImpact(store,last.id,last.generation,result.raw.state,slot);
     return;
   }

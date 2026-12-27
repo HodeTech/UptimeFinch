@@ -1,20 +1,25 @@
 import { randomToken } from '../../lib/crypto.ts';
 import { PLANS } from '../../domain/plans.ts';
 import { check, day, email, minute, type Store } from '../core.ts';
-import { localAllowed } from '../accounts/sessions.ts';
+import { activeStaff, operationAllowed, type OperationAuthority } from './operations.ts';
+import { render, type Variables, type CodeKind } from './content.ts';
+import { canRecover } from '../accounts/recovery.ts';
+import { accepting } from '../admissions/entry.ts';
+import { liveDisplay, dependencyDeadlines } from '../monitoring/history.ts';
+import { registrations } from '../monitoring/sources-policy.ts';
 import {
-  contracts,
-  locale,
-  sender,
-  validateVariables,
-  type Locale,
-  type Profile,
-  type Variables,
-} from './catalog.ts';
+  EVIDENCE_TTL_MS,
+  WATERMARK_TTL_MS,
+  hasFreshRecovery,
+  freshnessEvidenceAt,
+} from '../../domain/m1/expiry.ts';
+import { localAllowed } from '../accounts/sessions.ts';
+import { contracts, locale, type Locale, type Profile } from './catalog.ts';
 import type { Term } from '../operations/deadlines.ts';
 
 type Authority =
-  | { kind: 'accounts'; digest: string; portal: string; credential?: string }
+  | OperationAuthority
+  | { kind: 'accounts'; digest: string; portal: string; credential?: string; codeKind: CodeKind }
   | { kind: 'alerts'; credential: string; id: number; generation: number; state: string; slot: number }
   | { kind: 'billing'; domain: string; version: number; owner: string; end: number; plan: string };
 
@@ -28,7 +33,16 @@ export interface Job {
   created: number;
   expires: number;
   due: number;
-  authority: string;
+  authority: string | null;
+  keyHash: string;
+  policyRevision: number;
+  locale: Locale;
+  checks: number;
+  cancelCheck: number;
+  result: string | null;
+  submission: string | null;
+  admitted: number | null;
+  api: number;
   payload: string;
   state: string;
   attempts: number;
@@ -62,7 +76,7 @@ export function enqueue(
   const route = store.config.hodeConnect?.[profile];
   if (!route || route.mode !== 'send' || store.onHold()) return;
   const now = store.now;
-  const { key, version, minutes } = contracts[profile];
+  const { minutes } = contracts[profile];
   const expires = Math.floor(Math.min(deadline, now + minutes * minute) / 1000) * 1000;
   if (expires <= now + 5000) return;
   check(store.db.raw.isTransaction && email(to) === to);
@@ -73,29 +87,44 @@ export function enqueue(
     return;
   const recipient = store.hash('hc-recipient', to);
   registerFeed(store, route.scope);
-  if (
-    blocked(store, route.scope, recipient) ||
-    !store.db.get("SELECT 1 FROM hc_feed WHERE scope=? AND phase='live'", [route.scope])
-  )
-    return;
-  validateVariables(profile, variables);
+  if (blocked(store, route.scope, recipient)) return;
+  const key = randomToken(24);
   const id = randomToken(24);
   const series = store.hash('hc-series', JSON.stringify([profile, recipient, subject]));
   const stamp = store.hash('hc-business', JSON.stringify([series, business]));
   const body = JSON.stringify({
-    channel: 'email',
-    sender: { ...sender(route, profile), ...(route.address ? { address: route.address } : {}) },
-    to: { address: to },
-    template: { key, version, locale: language, content: route.content, variables },
+    sender: { profile, address: route.address },
+    to: [{ address: to }],
+    content: render(language, variables),
     reference: id,
     expiresAt: new Date(expires).toISOString().replace('.000Z', 'Z'),
   });
-  const sealed = store.seal('hc-body/' + id, JSON.stringify({ key: randomToken(24), body }));
+  const sealed = store.seal('hc-body/' + id, JSON.stringify({ key, body }));
   const auth = store.seal('hc-auth/' + id, JSON.stringify(authority));
   const inserted = store.db.run(
-    `INSERT INTO hc_outbox(id,scope,purpose,business,recipient,series,created,expires,due,authority,payload)
- VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(business) DO NOTHING`,
-    [id, route.scope, profile, stamp, recipient, series, now, expires, now, auth, sealed]
+    `INSERT INTO hc_outbox(id,scope,purpose,business,recipient,series,created,expires,due,authority,payload,api,keyHash,intentKey,edition,locale,policyRevision,related)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,2,?,?,?,?,?,?) ON CONFLICT(business) DO NOTHING`,
+    [
+      id,
+      route.scope,
+      profile,
+      stamp,
+      recipient,
+      series,
+      now,
+      expires,
+      now,
+      auth,
+      sealed,
+      store.hash('hc-key', key),
+      store.seal('hc-key/' + id, key),
+      variables.kind + '/1',
+      language,
+      route.policyRevision,
+      authority.kind === 'operations' && authority.event === 'staff-inquiry'
+        ? store.hash('hc-inquiry', authority.ref)
+        : null,
+    ]
   );
   if (!inserted.changes) return;
   // A new incident state or sign-in challenge supersedes the older handoff even during I/O.
@@ -113,7 +142,8 @@ export function signIn(
   to: string,
   code: string,
   lang: 'en' | 'tr',
-  expires: number
+  expires: number,
+  codeKind: CodeKind
 ) {
   const staff = store.person(to);
   return enqueue(
@@ -122,8 +152,8 @@ export function signIn(
     locale(lang),
     portal,
     digest,
-    { kind: 'accounts', digest, portal, credential: staff && store.credential(staff) },
-    { code, validMinutes: 10 },
+    { kind: 'accounts', digest, portal, codeKind, credential: staff && store.credential(staff) },
+    { kind: codeKind, code },
     expires
   );
 }
@@ -140,7 +170,7 @@ export function renewal(store: Store, row: Term, milestone: number) {
     user.email,
     locale(user.locale),
     row.domain,
-    'days/' + milestone,
+    'days/' + row.until + '/' + milestone,
     {
       kind: 'billing',
       domain: row.domain,
@@ -152,7 +182,7 @@ export function renewal(store: Store, row: Term, milestone: number) {
     {
       plan: PLANS[row.plan].name,
       renewalDate: new Date(row.until).toISOString().slice(0, 10),
-      accountPage: 'billing',
+      kind: 'renewal-reminder',
     },
     row.until - (milestone === 7 ? 3 : milestone === 3 ? 1 : 0) * day
   );
@@ -175,6 +205,7 @@ export function impact(
   for (const person of store.config.staff) {
     if (
       !person.alertLocale ||
+      !activeStaff(store, person.email) ||
       !person.roles.includes('operations') ||
       !person.monitorDomains?.includes(item.domain)
     )
@@ -190,26 +221,55 @@ export function impact(
       subject,
       incidentId + '-' + slot + '-' + state,
       { kind: 'alerts', id, generation, state, credential, slot },
-      { monitor, state, incidentId },
+      { kind: 'monitor-change', monitor, state, incidentId },
       state === 'recovered' ? store.now + 15 * minute : slot + 15 * minute
     );
   }
 }
 export function eligible(store: Store, job: Job) {
+  if (job.cancel || job.api !== 2 || !job.authority || blocked(store, job.scope, job.recipient)) return false;
   const a = JSON.parse(store.open('hc-auth/' + job.id, job.authority)) as Authority;
   const { db, now } = store;
-  if (job.cancel || a.kind !== job.purpose || blocked(store, job.scope, job.recipient)) return false;
+  if (a.kind !== job.purpose) return false;
   const matches = (to: string) => store.hash('hc-recipient', to) === job.recipient;
+  if (a.kind === 'operations') {
+    const invited =
+      a.event === 'owner-invite' && job.payload
+        ? JSON.parse(JSON.parse(store.open('hc-body/' + job.id, job.payload)).body).to[0].address
+        : undefined;
+    return operationAllowed(store, a, matches, invited);
+  }
   if (a.kind === 'accounts') {
-    const c = db.get<{ email: string; principal: string | null }>(
-      `SELECT c.email,p.id principal FROM challenges c
+    const c = db.get<{
+      email: string;
+      principal: string | null;
+      register: number;
+      ticket: string;
+      plan: Term['plan'];
+    }>(
+      `SELECT c.email,c.register,c.ticket,c.plan,p.id principal FROM challenges c
    LEFT JOIN principals p ON p.email=c.email AND p.portal=c.portal
-   WHERE c.digest=? AND c.portal=? AND c.expires>? AND c.digits=6 AND c.attempts<5 AND c.proof<>''
-   AND c.enrollment IS NULL AND c.register=0 AND c.ticket<>'recovery'`,
-      [a.digest, a.portal, now]
+   WHERE c.digest=? AND c.portal=? AND c.expires>? AND c.digits=? AND c.attempts<5 AND c.proof<>''
+   AND c.enrollment IS NULL`,
+      [a.digest, a.portal, now, a.codeKind === 'sign-in-code' ? 6 : 8]
     );
-    if (!c || !matches(c.email) || (c.principal && !localAllowed(store, c.principal))) return false;
+    if (!c || !matches(c.email)) return false;
     const staff = store.person(c.email);
+    if (a.portal === 'admin' && (!staff || store.credential(staff) !== a.credential)) return false;
+    if (a.codeKind === 'recover-access')
+      return (
+        !!store.config.operations && c.ticket === 'recovery' && !!c.principal && canRecover(store, c.principal)
+      );
+    if (c.ticket === 'recovery' || (c.principal && !localAllowed(store, c.principal))) return false;
+    if (a.codeKind === 'verify-account')
+      return (
+        !!c.register &&
+        !staff &&
+        (store.config.operations
+          ? accepting(store, c.plan)
+          : !!store.config.customers?.some((u) => u.email === c.email))
+      );
+    if (c.register) return false;
     return a.portal === 'admin' ? !!staff && store.credential(staff) === a.credential : !!c.principal && !staff;
   }
   if (a.kind === 'billing') {
@@ -224,8 +284,16 @@ export function eligible(store: Store, job: Job) {
     );
     return !!user && matches(user.email);
   }
-  const item = db.get<{ domain: string }>(
-    `SELECT p.domain FROM investigation i
+  const item = db.get<{
+    domain: string;
+    page: string;
+    binding: number;
+    slot: number;
+    key: string;
+    series: string;
+    evidence: number | null;
+  }>(
+    `SELECT p.domain,i.page,i.binding,i.key,i.series,s.slot,s.evidence FROM investigation i
  JOIN page_identity b USING(page,binding) JOIN pages p ON p.id=i.page JOIN platforms t ON t.domain=p.domain AND t.owner=p.owner
  JOIN source_registration r ON r.page=i.page AND r.binding=i.binding AND r.key=i.key AND r.series=i.series
  JOIN service v ON v.page=i.page AND v.publicKey=i.key
@@ -237,15 +305,47 @@ export function eligible(store: Store, job: Job) {
  OR (i.closed IS NULL AND json_extract(i.impact,'$.state')=? AND i.lastSlot=s.slot AND s.slot>=?))`,
     [a.id, a.generation, now, now, now, a.state, a.state, a.slot]
   );
-  return (
-    !!item &&
-    store.config.staff.some(
-      (s) =>
-        s.alertLocale &&
-        matches(s.email) &&
-        store.credential(s) === a.credential &&
-        s.roles.includes('operations') &&
-        s.monitorDomains?.includes(item.domain)
-    )
+  if (!item) return false;
+  const live = liveDisplay(store, item.page, item.binding);
+  const current = live.items.find((i) => i.key === item.key);
+  if (
+    !current ||
+    current.state === 'unknown' ||
+    live.watermark !== item.slot + minute ||
+    live.watermark > now ||
+    live.watermark + WATERMARK_TTL_MS <= now
+  )
+    return false;
+  const evidence = freshnessEvidenceAt(current);
+  if (evidence === null || evidence > now || evidence + EVIDENCE_TTL_MS <= now) return false;
+  const sources = registrations(store, item.page, item.binding, item.slot);
+  if (
+    !sources.some((r) => r.key === item.key && r.source.series === item.series) ||
+    now >= (dependencyDeadlines(sources, live.items).get(item.key) ?? Infinity)
+  )
+    return false;
+  if (
+    a.state === 'recovered'
+      ? !hasFreshRecovery(
+          {
+            state: current.state,
+            watermark: live.watermark,
+            last_at: current.evidenceAt,
+            clean_streak: current.cleanStreak,
+          },
+          now
+        )
+      : current.state === 'operational'
+  )
+    return false;
+  return store.config.staff.some(
+    (s) =>
+      s.alertLocale &&
+      matches(s.email) &&
+      activeStaff(store, s.email) &&
+      locale(s.alertLocale) === job.locale &&
+      store.credential(s) === a.credential &&
+      s.roles.includes('operations') &&
+      s.monitorDomains?.includes(item.domain)
   );
 }

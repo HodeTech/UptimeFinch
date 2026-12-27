@@ -81,8 +81,10 @@ def quarantine(db):
     if db.execute("SELECT 1 FROM schema_migrations WHERE version=21").fetchone():
         db.execute("UPDATE hc_feed SET phase='status',generation=generation+1,version=version+1,"
                    "cursor=NULL,through='',polled=NULL")
-        db.execute("UPDATE hc_outbox SET epoch=epoch+1,lease=0,revision=0,cancel=1,payload=NULL,"
+        db.execute("UPDATE hc_outbox SET epoch=epoch+1,lease=0,revision=0,cancel=1,payload=NULL,authority=NULL,"
                    "state=CASE WHEN message IS NULL THEN 'review' ELSE state END,reason='restore'")
+    if db.execute("SELECT 1 FROM schema_migrations WHERE version=22").fetchone():
+        db.execute("UPDATE hc_outbox SET state='review',reason='prior_api' WHERE api=1")
     db.execute("DELETE FROM sessions")
     db.execute("DELETE FROM challenges")
     db.execute("DELETE FROM approvals WHERE page IN (SELECT id FROM pages WHERE state!='active')")
