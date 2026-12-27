@@ -16,7 +16,6 @@ export function mailRoute(p: Profile = 'accounts'): Route {
 
 export function operationsMail(store: Store) {
   store.config.hodeConnect = { operations: mailRoute('operations') };
-  return () => store.db.all<Job & { edition: string }>(
-    "SELECT * FROM hc_outbox WHERE purpose='operations' ORDER BY rowid"
-  );
+  return () =>
+    store.db.all<Job & { edition: string }>("SELECT * FROM hc_outbox WHERE purpose='operations' ORDER BY rowid");
 }
