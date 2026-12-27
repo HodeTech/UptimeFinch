@@ -1,7 +1,8 @@
 import { check, day, type Store } from '../core.ts';
 import { AppError } from '../../lib/errors.ts';
 import { MailError, type Client, type Message, type Page, type Receipt } from './client.ts';
-import type { Job } from './intent.ts';
+import { registerProfile, type Job } from './intent.ts';
+import { countDelivery, seekProof } from './proof.ts';
 
 export interface Feed {
   scope: string;
@@ -49,14 +50,12 @@ function apply(store: Store, scope: string, m: Message, historical = false) {
       [store.now, scope, Number(m.state !== 'bounced'), job.recipient]
     );
   }
+  if (m.state === 'delivered') countDelivery(store, job);
   // Prior generations may establish suppression, never a new revision floor.
   if (historical) return true;
   if (job.reason === 'review_closed') return true;
   if (m.revision === job.revision) check(m.state === job.state, 409);
-  if (m.state === 'delivered' && !job.everDelivered) {
-    db.run('UPDATE hc_outbox SET everDelivered=1 WHERE id=?', [job.id]);
-    db.run('UPDATE hc_feed SET deliveredTotal=deliveredTotal+1 WHERE scope=?', [scope]);
-  }
+  if (m.revision >= job.revision) seekProof(store, job, m.state);
   if (m.revision > job.revision)
     db.run(
       `UPDATE hc_outbox SET revision=?,state=?,updated=?,payload=NULL,uncertain=0,
@@ -107,6 +106,8 @@ export function admit(store: Store, job: Job, r: Receipt) {
   );
   if (mismatch && feed(store, job.scope).phase === 'live')
     db.run("UPDATE hc_feed SET phase='held',version=version+1 WHERE scope=?", [job.scope]);
+  registerProfile(store, job.scope, job.purpose);
+  db.run('UPDATE hc_profile SET acceptedTotal=acceptedTotal+1 WHERE scope=? AND purpose=?', [job.scope, job.purpose]);
   db.run('UPDATE hc_feed SET acceptedTotal=acceptedTotal+1 WHERE scope=?', [job.scope]);
   apply(store, job.scope, m);
   if (job.result) {
@@ -137,18 +138,24 @@ export function consume(store: Store, prior: Feed, page: Page) {
     const { db, now } = store;
     const { scope, generation } = prior;
     check(!page.items.length || page.nextCursor !== prior.cursor, 409);
+    if (page.nextCursor !== prior.cursor) {
+      const digest = store.hash('hc-cursor', page.nextCursor);
+      const added = db.run('INSERT OR IGNORE INTO hc_cursor(scope,digest,seen) VALUES(?,?,?)', [scope, digest, now]);
+      check(added.changes || !page.items.length, 409);
+    }
     let lag = 0;
     for (const event of page.items) {
       const m = event.message;
       lag = Math.max(lag, now - Date.parse(event.recordedAt));
-      const added = db.run('INSERT OR IGNORE INTO hc_event VALUES(?,?,?,?,?,NULL)', [
-        scope,
-        generation,
-        event.eventId,
-        m.id,
-        now,
-      ]);
-      if (!added.changes && prior.phase !== 'replay') continue;
+      const fingerprint = store.hash('hc-event', JSON.stringify([event.kind, event.recordedAt, m.id, m.reference,
+        m.acceptedAt, m.updatedAt, m.expiresAt, m.revision, m.state]));
+      const key = [scope, generation, event.eventId];
+      const added = db.run('INSERT OR IGNORE INTO hc_event VALUES(?,?,?,?,?,NULL,?)', [...key, m.id, now, fingerprint]);
+      if (!added.changes) {
+        check(db.get(`SELECT 1 FROM hc_event WHERE scope=? AND generation=? AND event=? AND message=?
+          AND (fingerprint IS NULL OR fingerprint=?)`, [...key, m.id, fingerprint]), 409);
+        if (prior.phase !== 'replay') continue;
+      }
       if (!apply(store, scope, m)) {
         db.run('UPDATE hc_event SET pending=? WHERE scope=? AND generation=? AND event=?', [
           JSON.stringify(m),
@@ -177,7 +184,11 @@ export function recoverFeed(store: Store, prior: Feed, restore = false) {
       `UPDATE hc_feed SET generation=generation+?,version=version+1,cursor=NULL,phase='status',through='',polled=NULL WHERE scope=?`,
       [Number(restore), prior.scope]
     );
+    db.run('DELETE FROM hc_cursor WHERE scope=?', [prior.scope]);
     if (restore) {
+      db.run('DELETE FROM hc_proof WHERE scope=?', [prior.scope]);
+      db.run(`UPDATE hc_profile SET writeRetry=0,writeFailures=0,writeFault=NULL,identityEnd=NULL,
+        lookupRetry=0,lookupFailures=0,lookupFault=NULL WHERE scope=?`, [prior.scope]);
       db.run(
         `UPDATE hc_feed SET lag=0,retry=0,failures=0,fault=NULL,identityEnd=NULL,
        backlog=0,writeRetry=0,writeFailures=0,writeFault=NULL,quotaRevision=NULL,quotaMode=NULL,

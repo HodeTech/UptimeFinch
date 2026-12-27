@@ -3,7 +3,8 @@ import { check, day, minute, type Store } from '../core.ts';
 import { type Profile, type Route } from './catalog.ts';
 import { MailError, type Client, type Limits, type Receipt } from './client.ts';
 import { feed, admit, readFeed, recoverFeed, inFlight, updateStatus, quarantine, type Feed } from './feed.ts';
-import { eligible, registerFeed, type Job } from './intent.ts';
+import { readProof, seekProof } from './proof.ts';
+import { eligible, registerProfile, type Job } from './intent.ts';
 
 const timeout = 5000;
 const lease = 15000;
@@ -27,11 +28,24 @@ function errorOf(err: unknown) {
 function suspended(error: MailError) {
   return error.status === 401 || error.status === 403 || error.code === 'trust';
 }
-type Part = 'write' | 'events' | 'status' | 'cancel';
-function failure(store: Store, prior: Feed, error: MailError, part: Part) {
+type Part = 'write' | 'events' | 'status' | 'cancel' | 'lookup';
+interface Budget {
+  writeRetry: number;
+  writeFault: string | null;
+  writeFailures: number;
+  lookupRetry: number;
+  lookupFailures: number;
+  lookupFault: string | null;
+}
+function pacing(store: Store, scope: string, profile: Profile) {
+  return store.db.get<Budget>('SELECT * FROM hc_profile WHERE scope=? AND purpose=?', [scope, profile])!;
+}
+function failure(store: Store, prior: Feed, error: MailError, part: Part, profile: Profile) {
+  const budget = pacing(store, prior.scope, profile);
   const [count, fields] = (
     {
-      write: [prior.writeFailures, 'writeRetry=max(writeRetry,?),writeFailures=writeFailures+1,writeFault=?'],
+      lookup: [budget.lookupFailures, 'lookupRetry=max(lookupRetry,?),lookupFailures=lookupFailures+1,lookupFault=?'],
+      write: [budget.writeFailures, 'writeRetry=max(writeRetry,?),writeFailures=writeFailures+1,writeFault=?'],
       status: [
         prior.controlFailures,
         'controlRetry=max(controlRetry,?),controlFailures=controlFailures+1,controlFault=?',
@@ -44,6 +58,11 @@ function failure(store: Store, prior: Feed, error: MailError, part: Part) {
     } as const satisfies Record<Part, readonly [number, string]>
   )[part];
   const due = store.now + wait(count, error);
+  if (part === 'write' || part === 'lookup') {
+    store.db.run('UPDATE hc_profile SET ' + fields + ' WHERE scope=? AND purpose=? AND EXISTS (SELECT 1 FROM hc_feed WHERE scope=? AND generation=?)',
+      [due, error.detail ? 'trust_' + error.detail : error.code, prior.scope, profile, prior.scope, prior.generation]);
+    return due;
+  }
   store.db.run('UPDATE hc_feed SET ' + fields + ' WHERE scope=? AND generation=?', [
     due,
     error.detail ? 'trust_' + error.detail : error.code,
@@ -52,17 +71,18 @@ function failure(store: Store, prior: Feed, error: MailError, part: Part) {
   ]);
   return due;
 }
-function choose(store: Store, scope: string, writing: boolean) {
+function choose(store: Store, scope: string, profile: Profile, writing: boolean, writesOnly: boolean) {
   return store.db.get<Job>(
-    `SELECT * FROM hc_outbox j INDEXED BY hc_active WHERE scope=? AND api=2
+    `SELECT * FROM hc_outbox j INDEXED BY hc_active WHERE scope=? AND purpose=? AND api=2
  AND state IN ('pending','scheduled','queued','retry_wait','dispatching','unknown') AND lease<=? AND due<=?
  AND (reason IS NULL OR reason NOT LIKE 'reconcile_%')
+ AND (NOT ? OR (state='pending' AND (NOT uncertain OR (lookup=2 AND NOT cancel))))
  AND ((state='pending' AND (? OR uncertain AND lookup<>2 OR cancel OR expires<=?)) OR state IN ${inFlight})
  AND (state<>'pending' OR cancel OR uncertain OR expires<=? OR NOT EXISTS(SELECT 1 FROM hc_outbox p INDEXED BY hc_predecessor WHERE p.series=j.series
  AND p.rowid<j.rowid AND (p.uncertain OR p.state IN ${inFlight} OR p.state='review')))
  ORDER BY (cancel AND state IN ('pending','scheduled','queued','retry_wait')) DESC,
    (state='pending') DESC,uncertain DESC,due,rowid LIMIT 1`,
-    [scope, store.now, store.now, Number(writing), store.now + timeout, store.now + timeout]
+    [scope, profile, store.now, store.now, Number(writesOnly), Number(writing), store.now + timeout, store.now + timeout]
   );
 }
 function deferControl(store: Store, job: Job) {
@@ -85,7 +105,9 @@ function frozen(store: Store, job: Job) {
       body.to.length === 1 &&
       store.hash('hc-recipient', body.to[0].address) === job.recipient
   );
-  return { ...data, address: body.sender.address };
+  const classification = body.classification as { key: string; version: string } | undefined;
+  if (classification) check(classification.key + '/' + classification.version === job.edition);
+  return { ...data, address: body.sender.address, classification };
 }
 function allowed(store: Store, route: Route, job: Job) {
   return (
@@ -103,7 +125,7 @@ function active(store: Store, snapshot: Feed) {
     latest.phase === 'live' &&
     latest.generation === snapshot.generation &&
     latest.version === snapshot.version &&
-    latest.retry <= store.now &&
+    !latest.fault && latest.retry <= store.now &&
     !latest.backlog &&
     latest.polled !== null &&
     latest.polled + 10000 > store.now
@@ -205,7 +227,7 @@ function reserveSubmission(store: Store, item: Job, limits: Limits, prior: Feed,
       !row ||
       row.lease > store.now ||
       !active(store, prior) ||
-      feed(store, prior.scope).writeRetry > store.now ||
+      pacing(store, prior.scope, row.purpose).writeRetry > store.now ||
       !allowed(store, route, row) ||
       limits.end <= store.now + timeout ||
       store.config.hodeConnect?.[item.purpose] !== route
@@ -213,16 +235,17 @@ function reserveSubmission(store: Store, item: Job, limits: Limits, prior: Feed,
       return;
     if (
       store.db.get(
-        'SELECT 1 FROM hc_outbox WHERE scope=? AND recipient=? AND firstTry>? AND id<>? LIMIT 1 OFFSET ?',
-        [item.scope, item.recipient, store.now - 60 * minute, item.id, limits.perHour - 1]
+        'SELECT 1 FROM hc_outbox WHERE scope=? AND purpose=? AND recipient=? AND firstTry>? AND id<>? LIMIT 1 OFFSET ?',
+        [item.scope, item.purpose, item.recipient, store.now - 60 * minute, item.id, limits.perHour - 1]
       )
     ) {
       store.db.run('UPDATE hc_outbox SET due=min(expires,?) WHERE id=?', [store.now + minute, item.id]);
       return;
     }
-    store.db.run('UPDATE hc_feed SET writeRetry=? WHERE scope=?', [
+    store.db.run('UPDATE hc_profile SET writeRetry=? WHERE scope=? AND purpose=?', [
       store.now + Math.ceil(minute / limits.perMinute),
       item.scope,
+      item.purpose,
     ]);
     return claim(store, row, true, false);
   });
@@ -253,19 +276,22 @@ async function submit(
   item: Job,
   limits: Limits,
   prior: Feed,
-  route: Route,
-  validate: boolean
+  route: Route
 ) {
   const request = frozen(store, item);
   if (!active(store, prior)) return 'idle';
   const row = current(store, item);
   if (!row || !allowed(store, route, row)) return 'idle';
-  if (validate) {
-    try {
-      await client.validate(request.body);
-    } catch (error) {
-      return validationFailure(store, item, error);
-    }
+  const tag = request.classification;
+  if (tag && !limits.classifications?.some((c) => c.key === tag.key && c.version === tag.version)) {
+    store.db.run("UPDATE hc_outbox SET reason='classification',due=min(expires,?) WHERE id=? AND epoch=?",
+      [store.now + minute, item.id, item.epoch]);
+    return 'held';
+  }
+  try {
+    await client.validate(request.body);
+  } catch (error) {
+    return validationFailure(store, item, error);
   }
   const job = reserveSubmission(store, item, limits, prior, route);
   if (!job) return 'idle';
@@ -289,6 +315,7 @@ async function follow(store: Store, client: Client, item: Job, route: Route, pre
       const row = current(store, job);
       if (!row) return 'stale';
       updateStatus(store, row, result);
+      if (cancel && result.state === 'dispatching') seekProof(store, row, result.state, true);
       store.db.run(
         `UPDATE hc_outbox SET lease=0,checked=?,cancelCheck=CASE WHEN cancelCheck=2 THEN 2 ELSE 0 END,
      due=CASE WHEN cancel AND (NOT ? OR ?) THEN ? ELSE ? END WHERE id=?`,
@@ -319,51 +346,71 @@ async function follow(store: Store, client: Client, item: Job, route: Route, pre
       return 'review';
     }
     if (prevent && e instanceof MailError && e.status === 409 && e.code === 'too_late') {
-      // A definitive late cancellation is status-only, even across restarts.
+      // A dispatch race is not proof of a recorded cancellation. Confirm via /delivery.
+      seekProof(store, job, job.state, true);
       store.db.run('UPDATE hc_outbox SET lease=0,cancelCheck=2,due=? WHERE id=?', [store.now + 15000, job.id]);
       return 'too_late';
     }
+    if (prevent) seekProof(store, job, job.state, true);
     store.db.run('UPDATE hc_outbox SET lease=0,due=? WHERE id=?', [store.now, job.id]);
     throw e;
   }
 }
 
-type Connection = { client: Client; limits: Limits; next: number; validated: boolean };
+function cancellable(job: Job) {
+  return ['scheduled', 'queued', 'retry_wait', 'dispatching'].includes(job.state);
+}
+function withdraw(store: Store, route: Route, job: Job) {
+  return !allowed(store, route, job) || (!job.message && (job.attempts >= budget || frozen(store, job).address !== route.address));
+}
+
+type Lane = 'all' | 'events' | 'work' | 'status' | 'lookup' | 'cancel' | 'proof';
+type Connection = { client: Client; limits: Limits; next: number };
 export function worker(
   store: Store,
   profile: Profile,
-  create: () => Client,
+  create: (part: Part) => Client,
   recoveryRead: () => boolean = () => false
 ) {
   const route = store.config.hodeConnect![profile]!;
   const { scope } = route;
-  registerFeed(store, scope);
-  let busy = false;
+  const ownsEvents = (route.eventOwner ?? profile) === profile;
+  registerProfile(store, scope, profile);
+  const opening = new Map<Part, Promise<Connection>>();
   let draining = false;
   const sessions: Partial<Record<Part, Connection>> = {};
   const disabled = new Set<string>();
   async function open(part: Part) {
+    let pending = opening.get(part);
+    if (!pending) {
+      pending = discoverPart(part).finally(() => opening.delete(part));
+      opening.set(part, pending);
+    }
+    return pending;
+  }
+  async function discoverPart(part: Part) {
     const old = sessions[part];
     if (old && old.next > store.now) return old;
-    const client = create();
-    const limits = await client.discovery(part);
+    const client = create(part);
+    const limits = await client.discovery(part === 'lookup' ? 'status' : part);
     check(limits.end > store.now + timeout);
     const next = Math.min(store.now + 5 * minute, limits.end - timeout);
-    const session = { client, limits, next, validated: false };
+    const session = { client, limits, next };
     sessions[part] = session;
-    store.db.run('UPDATE hc_feed SET identityEnd=?,quotaMode=?,quotaRevision=?,retentionDays=? WHERE scope=?', [
+    store.db.run('UPDATE hc_profile SET identityEnd=? WHERE scope=? AND purpose=?', [
       Math.min(...Object.values(sessions).map((s) => s.limits.end)),
-      limits.quota.mode,
-      limits.quota.revision,
-      limits.retentionDays,
-      scope,
+      scope, profile,
+    ]);
+    store.db.run(`UPDATE hc_feed SET quotaMode=?,quotaRevision=?,retentionDays=?
+      WHERE scope=? AND coalesce(quotaRevision,0)<=?`, [
+      limits.quota.mode, limits.quota.revision, limits.retentionDays, scope, limits.quota.revision,
     ]);
     return session;
   }
   function failed(prior: Feed, part: Part, err: unknown) {
     const error = errorOf(err);
     if (part === 'events' && error.status === 410 && error.code === 'cursor_expired') recoverFeed(store, prior);
-    else failure(store, prior, error, part);
+    else failure(store, prior, error, part, profile);
     if (suspended(error)) disabled.add(part);
     delete sessions[part];
   }
@@ -392,9 +439,9 @@ export function worker(
     if (!store.onHold() && store.config.hodeConnect?.[profile] === route) {
       if (route.mode === 'drain' && !draining)
         store.db.run(
-          `UPDATE hc_outbox SET cancel=1,due=? WHERE api=2 AND scope=?
+          `UPDATE hc_outbox SET cancel=1,due=? WHERE api=2 AND scope=? AND purpose=?
         AND (state='pending' OR state IN ${inFlight}) AND cancel=0`,
-          [store.now, scope]
+          [store.now, scope, profile]
         );
       draining = route.mode === 'drain';
     }
@@ -421,29 +468,25 @@ export function worker(
       ]);
     return result;
   }
-  function nextJob(prior: Feed, writing: boolean) {
+  function nextJob(prior: Feed, writing: boolean, writesOnly: boolean) {
     // Replay and restore holds require manual review before any external effect.
-    if (prior.phase !== 'held') return choose(store, scope, writing);
+    if (prior.phase !== 'held') return choose(store, scope, profile, writing, writesOnly);
+    if (writesOnly) return;
     return store.db.get<Job>(
-      `SELECT * FROM hc_outbox WHERE api=2 AND scope=? AND cancel=1
+      `SELECT * FROM hc_outbox WHERE api=2 AND scope=? AND purpose=? AND cancel=1
         AND state IN ${inFlight} AND due<=? AND lease<=? AND reason='policy_drift' ORDER BY due,rowid LIMIT 1`,
-      [scope, store.now, store.now]
+      [scope, profile, store.now, store.now]
     );
   }
   async function write(cycle: Cycle, job: Job | undefined, writing: boolean) {
     const { prior } = cycle;
     cycle.part = 'write';
     const writer = await open('write');
-    if (!job || !writing) {
-      if (prior.writeFault)
-        store.db.run('UPDATE hc_feed SET writeFailures=0,writeFault=NULL WHERE scope=?', [scope]);
-      return 'idle';
-    }
-    const result = await submit(store, writer.client, job, writer.limits, prior, route, !writer.validated);
-    if (result === 'admitted') {
-      writer.validated = true;
-      store.db.run('UPDATE hc_feed SET writeFailures=0,writeFault=NULL WHERE scope=?', [scope]);
-    }
+    const result = job && writing
+      ? await submit(store, writer.client, job, writer.limits, prior, route)
+      : 'idle';
+    if (result === 'admitted' || pacing(store, scope, profile).writeFault)
+      store.db.run('UPDATE hc_profile SET writeFailures=0,writeFault=NULL WHERE scope=? AND purpose=?', [scope, profile]);
     return result;
   }
   type Control = Connection | null | undefined;
@@ -452,27 +495,74 @@ export function worker(
       !!canceller &&
       !allowed(store, route, job) &&
       !job.cancelCheck &&
-      ['scheduled', 'queued', 'retry_wait'].includes(job.state);
+      cancellable(job);
     cycle.part = prevent ? 'cancel' : 'status';
     const control = prevent ? canceller : reader;
     if (!control) return deferControl(store, job);
     return follow(store, control.client, job, route, prevent);
   }
-  function handleJob(cycle: Cycle, job: Job, reader: Control, canceller: Control) {
+  async function lookup(cycle: Cycle, job: Job) {
+    if (disabled.has('lookup') || pacing(store, scope, profile).lookupRetry > store.now) return 'idle';
+    cycle.part = 'lookup';
+    const { client, limits } = await open('lookup');
+    const row = current(store, job);
+    if (!cycle.permitted() || !row || row.lease > store.now || feed(store, scope).phase !== 'live') return 'idle';
+    const cancel = withdraw(store, route, row);
+    if (cancel && !row.cancelCheck && !row.result) return 'idle';
+    const result = await reconcile(store, client, row, limits, cancel);
+    store.db.run('UPDATE hc_profile SET lookupFailures=0,lookupFault=NULL WHERE scope=? AND purpose=? AND lookupFault IS NOT NULL', [scope, profile]);
+    return result;
+  }
+  function handleJob(cycle: Cycle, job: Job, reader: Control, canceller: Control, writesOnly: boolean) {
     if (job.message) return followMessage(cycle, job, reader, canceller);
-    const cancel =
-      !allowed(store, route, job) || job.attempts >= budget || frozen(store, job).address !== route.address;
+    const cancel = withdraw(store, route, job);
     if (job.uncertain && (cancel || job.lookup !== 2)) {
-      const prevent = cancel && !job.cancelCheck && !job.result;
-      const control = prevent ? canceller : reader;
-      if (!control) return deferControl(store, job);
-      cycle.part = prevent ? 'cancel' : 'status';
-      return reconcile(store, control.client, job, control.limits, cancel);
+      if (writesOnly) return 'idle';
+      if (!cancel || job.cancelCheck || job.result) return lookup(cycle, job);
+      if (!canceller) return deferControl(store, job);
+      cycle.part = 'cancel';
+      return reconcile(store, canceller.client, job, canceller.limits, true);
     }
     if (cancel) return stop(store, job, 'ineligible');
-    // A pending, eligible job proceeds to the write budget check.
   }
-  async function dispatch(cycle: Cycle, canPoll: boolean) {
+
+  // Independent lanes select again after discovery. Only a read can be superseded
+  // by an urgent message cancellation. Pending submissions always keep their lease.
+  function candidate(lane: 'status' | 'lookup' | 'cancel', prior: Feed) {
+    const filter = {
+      status: "message IS NOT NULL AND lease<=? AND (NOT cancel OR cancelCheck<>0 OR state='unknown' OR ?)",
+      lookup: "state='pending' AND uncertain AND lease<=? AND (cancelCheck<>0 OR result IS NOT NULL OR (NOT cancel AND lookup<>2))",
+      cancel: `cancel AND cancelCheck=0 AND result IS NULL AND state<>'unknown' AND (message IS NOT NULL OR (uncertain AND lease<=?))`,
+    }[lane];
+    const params = [scope, profile, store.now, store.now];
+    if (lane === 'status') params.push(Number(disabled.has('cancel') || prior.cancelRetry > store.now));
+    return store.db.get<Job>(
+      `SELECT * FROM hc_outbox INDEXED BY hc_active WHERE scope=? AND purpose=? AND api=2 AND due<=?
+       AND state IN ('pending','scheduled','queued','retry_wait','dispatching','unknown')
+       AND coalesce(reason,'') NOT LIKE 'reconcile_%' AND ${filter}
+       ${prior.phase === 'held' ? "AND reason='policy_drift' AND message IS NOT NULL" : ''}
+       ORDER BY due,rowid LIMIT 1`, params);
+  }
+  async function control(cycle: Cycle, lane: 'status' | 'lookup' | 'cancel') {
+    const { prior } = cycle;
+    const item = candidate(lane, prior);
+    if (!item) return 'idle';
+    if (!item.cancel && withdraw(store, route, item)) {
+      store.db.run('UPDATE hc_outbox SET cancel=1 WHERE id=? AND epoch=?', [item.id, item.epoch]);
+      if (lane === 'lookup' || (cancellable(item) && !item.cancelCheck)) return 'withdrawn';
+    }
+    if (lane === 'lookup') return lookup(cycle, item);
+    cycle.part = lane;
+    const connection = await controlConnection(prior, lane);
+    const latest = feed(store, scope);
+    if (!connection || !cycle.permitted() || latest.generation !== prior.generation || latest.phase !== prior.phase) return 'idle';
+    const job = candidate(lane, latest);
+    if (!job) return 'idle';
+    if (lane === 'status') return follow(store, connection.client, job, route, false);
+    if (job.message) return follow(store, connection.client, job, route, true);
+    return reconcile(store, connection.client, job, connection.limits, true);
+  }
+  async function dispatch(cycle: Cycle, canPoll: boolean, writesOnly: boolean) {
     const { prior, permitted } = cycle;
     const canceller = await controlConnection(prior, 'cancel');
     if (!permitted()) return 'idle';
@@ -480,7 +570,7 @@ export function worker(
     if (!permitted()) return 'idle';
     const latest = feed(store, scope);
     if (prior.version !== latest.version || prior.generation !== latest.generation) return 'idle';
-    const writeReady = !disabled.has('write') && latest.writeRetry <= store.now;
+    const writeReady = !disabled.has('write') && pacing(store, scope, profile).writeRetry <= store.now;
     const writing =
       canPoll &&
       !!reader &&
@@ -490,14 +580,14 @@ export function worker(
       route.mode === 'send' &&
       writeReady &&
       active(store, prior);
-    const job = nextJob(prior, writing);
-    const result = job && handleJob(cycle, job, reader, canceller);
+    const job = nextJob(prior, writing, writesOnly);
+    const result = job && handleJob(cycle, job, reader, canceller, writesOnly);
     if (result !== undefined) return result;
     if (reader === null || canceller === null) return 'failed';
     if (!writing && !(route.mode === 'drain' && writeReady)) return 'idle';
     return write(cycle, job, writing);
   }
-  async function tick() {
+  async function tick(lane: Lane) {
     updateDrain();
     const prior = feed(store, scope);
     const held = store.onHold();
@@ -516,21 +606,34 @@ export function worker(
         prior.phase === 'replay' || prior.backlog || prior.polled === null || store.now - prior.polled >= 10000;
       // An unavailable feed blocks admission, not independent revocation and status reads.
       const canPoll = !disabled.has('events') && prior.retry <= store.now;
-      if (scan || (poll && canPoll)) return await refresh(cycle, scan);
+      if ((lane === 'events' || lane === 'all') && ownsEvents && (scan || (poll && canPoll))) return await refresh(cycle, scan);
+      if (scan || lane === 'events') return 'idle';
       if (held || prior.phase === 'replay') return 'idle';
-      return await dispatch(cycle, canPoll);
+      if (lane === 'proof') {
+        if (!ownsEvents || disabled.has('status') || prior.controlRetry > store.now) return 'idle';
+        return await readProof(store, scope, async () => (await open('status')).client, permitted);
+      }
+      if (lane !== 'all' && lane !== 'work') return await control(cycle, lane);
+      return await dispatch(cycle, canPoll, lane === 'work');
     } catch (err) {
       failed(prior, cycle.part, err);
       return cycle.part === 'write' ? 'unconfirmed' : 'failed';
     }
   }
-  return async () => {
-    if (busy) return 'idle';
-    busy = true;
-    try {
-      return await tick();
-    } finally {
-      busy = false;
-    }
-  };
+  function independent(lane: Lane) {
+    let busy = false;
+    return async () => {
+      if (busy) return 'idle';
+      busy = true;
+      try {
+        return await tick(lane);
+      } finally {
+        busy = false;
+      }
+    };
+  }
+  return Object.assign(independent('all'), {
+    work: independent('work'), status: independent('status'), lookup: independent('lookup'),
+    cancel: independent('cancel'), events: independent('events'), proof: independent('proof'),
+  });
 }

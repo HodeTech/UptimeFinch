@@ -2,6 +2,8 @@
 
 **27 December 2026 UTC · Accepted for local engineering, hosted cutover pending.** Decision owner Cemil ILIK requested [REST v2 integration](../reviews/owner.md#hodeconnect-integration). This revises the 26 December design following retirement of the original API. [ADR-14](14-cx33-release.md), [subscriber authority](15-subscriber-delivery.md) and [shared maintenance](20-shared-cx33-preparation.md) remain in force. [F06-02 verification](../evidence/hodeconnect.md) records the paired rehearsal and rollout holds.
 
+**M4f amendment.** [ADR-24](24-hodeconnect-m4f.md) updates the scope topology, delivery evidence and one-click capabilities below for v25. The original decision describes the earlier producer revision.
+
 ## Decision
 
 HodeConnect owns the private mail service. UptimeFinch owns audience, consent, code validity, content, time limits, portal navigation and all business decisions. The writer is the only client. Use REST v2 as defined in `contracts/v2.openapi.json` at HodeConnect `7937775`. Keep opt-in scopes for accounts, staff alerts, billing and operations. Each has a fixed sender, separate credentials with one grant each, an admission budget, an independent cursor and a drain switch. The installation default preserves existing settings. A selected scope never falls through to a different sender.

@@ -14,7 +14,7 @@
 
 **Packaged pilot.** [Feature inventory in Turkish](reviews/product-capabilities-tr.md) · [Delivery and review history](evidence/master-release.md) · [CX33 deployment, recovery and Relavium walkthrough](runbooks/cx33-production.md) · [Capacity and budget](research/cx33-production.md)
 
-**Email delivery.** [Owner direction](reviews/owner.md#hodeconnect-integration) · [HodeConnect REST v2 delivery form](integrations/hodeconnect.md) · [Local evidence and remaining gates](evidence/hodeconnect.md)
+**Email delivery.** [Owner direction](reviews/owner.md#hodeconnect-integration) · [HodeConnect REST v2 delivery form](integrations/hodeconnect.md) · [M4f evidence and remaining gates](evidence/hodeconnect-m4f.md)
 
 **Commercial operations without collection.** [PR 7 merge and checks](evidence/phase05-commerce.md#merge-and-verification) · [Scope and reviews](evidence/phase05-commerce.md#scope-and-reviews) · [PR 7 corrections](evidence/pr-7-remediation.md) · [ADR-19](decisions/19-zero-charge-agreements.md) · [Internal contract](reference/contracts.md#commercial-operations-v1) · [Permissions](reference/access.md#commercial-access) · [Coupon and recovery rehearsal](runbooks/cx33-production.md#commercial-rehearsal)
 

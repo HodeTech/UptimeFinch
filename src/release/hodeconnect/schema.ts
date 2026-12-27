@@ -92,3 +92,34 @@ UPDATE hc_feed SET acceptedTotal=(SELECT count(*) FROM hc_outbox j WHERE j.scope
  deliveredTotal=(SELECT count(*) FROM hc_outbox j WHERE j.scope=hc_feed.scope AND everDelivered=1);
 CREATE INDEX hc_stop_recipient ON hc_stop(recipient,reason);
 `;
+
+export const mailEvidenceSchema = `
+ALTER TABLE hc_event ADD COLUMN fingerprint TEXT;
+CREATE TABLE hc_profile(
+ scope TEXT NOT NULL REFERENCES hc_feed, purpose TEXT NOT NULL,
+ acceptedTotal INTEGER NOT NULL DEFAULT 0, deliveredTotal INTEGER NOT NULL DEFAULT 0,
+ syntheticDrops INTEGER NOT NULL DEFAULT 0, writeRetry INTEGER NOT NULL DEFAULT 0,
+ writeFailures INTEGER NOT NULL DEFAULT 0, writeFault TEXT, identityEnd INTEGER,
+ lookupRetry INTEGER NOT NULL DEFAULT 0, lookupFailures INTEGER NOT NULL DEFAULT 0, lookupFault TEXT,
+ PRIMARY KEY(scope,purpose));
+-- Before v25 a scope could serve only one profile. Preserve even retired totals.
+INSERT INTO hc_profile(scope,purpose,acceptedTotal,deliveredTotal,syntheticDrops,writeRetry,writeFailures,writeFault)
+ SELECT f.scope,min(j.purpose),f.acceptedTotal,f.deliveredTotal,f.syntheticDrops,f.writeRetry,f.writeFailures,f.writeFault
+ FROM hc_feed f JOIN hc_outbox j USING(scope) GROUP BY f.scope HAVING count(distinct j.purpose)=1;
+CREATE INDEX hc_reconcile_due ON hc_outbox(scope,purpose,due) WHERE uncertain AND state='pending';
+CREATE INDEX hc_profile_jobs ON hc_outbox(scope,purpose,state,due);
+CREATE INDEX hc_profile_limits ON hc_outbox(scope,purpose,recipient,firstTry);
+CREATE TABLE hc_cursor(scope TEXT NOT NULL REFERENCES hc_feed, digest TEXT NOT NULL, seen INTEGER NOT NULL,
+ PRIMARY KEY(scope,digest));
+CREATE INDEX hc_cursor_age ON hc_cursor(seen);
+CREATE TABLE hc_proof(
+ job TEXT PRIMARY KEY NOT NULL REFERENCES hc_outbox(id) ON DELETE CASCADE, scope TEXT NOT NULL REFERENCES hc_feed,
+ generation INTEGER NOT NULL, due INTEGER, attempts INTEGER NOT NULL DEFAULT 0, state TEXT,
+ cancellationRequested INTEGER NOT NULL DEFAULT 0 CHECK(cancellationRequested IN(0,1)),
+ providerAcceptedAt INTEGER, deliveredAt INTEGER, fault TEXT);
+CREATE INDEX hc_proof_due ON hc_proof(scope,due) WHERE due IS NOT NULL;
+INSERT INTO hc_proof(job,scope,generation,due)
+ SELECT j.id,j.scope,f.generation,0 FROM hc_outbox j JOIN hc_feed f USING(scope)
+ WHERE j.api=2 AND j.message IS NOT NULL AND j.reason IS NOT 'review_closed' AND
+ (j.cancel=1 OR j.state IN ('unknown','submitted','delayed','delivered','complained','bounced'));
+`;

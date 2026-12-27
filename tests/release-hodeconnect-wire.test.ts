@@ -80,12 +80,19 @@ test('discovery pins the product sender, exact direct-only permissions and recei
     content: ['direct'], senders: [sender], copies: false, assets: false, schedule: false,
   };
   discover(route, 'accounts', 'messages.write', cap);
+  for (const mode of ['off', 'warn', 'enforce']) {
+    discover(route, 'accounts', 'messages.write', { ...cap, content: ['template', 'direct'],
+      quota: { mode, revision: 12 }, classifications: [{ key: 'sign-in-code', version: '1' }],
+      senders: [{ ...sender, profile: 'alerts', class: 'notification' }, sender],
+    });
+  }
   for (const invalid of [
-    { copies: true }, { assets: true }, { schedule: true }, { content: ['direct', 'template'] },
+    { copies: true }, { assets: true }, { schedule: true }, { content: ['template'] },
     { content: ['direct', 'direct'] }, { retentionDays: 33 }, { retentionDays: 31 },
     { senders: [{ ...sender, replyProfiles: ['reply'] }] },
     { senders: [{ ...sender, address: route.address.toLowerCase() }] },
-    { senders: [sender, { ...sender, address: 'other@example.org' }] },
+    { senders: [sender, sender] }, { senders: [{ ...sender, class: 'notification' }] },
+    { classifications: [{ key: 'bad tag', version: '1' }] }, { classifications: [{ key: 'test', version: '0' }] },
   ]) assert.throws(() => discover(route, 'accounts', 'messages.write', { ...cap, ...invalid }));
   const read = { ...cap, rights: ['events.read'], senders: [], content: [] };
   discover(route, 'accounts', 'events.read', read);
@@ -319,6 +326,20 @@ subjectAltName=IP:127.0.0.1
   assert.equal(calls.at(-1)?.method, 'POST');
   assert.deepEqual(await api.status(id), msg);
   assert.equal(calls.at(-1)?.method, 'GET');
+  const proof = { id, state: 'unknown', cancellationRequested: true };
+  for (answer of [proof, { ...proof, deliveredAt: acceptedAt },
+    { ...proof, providerAcceptedAt: new Date(acceptedAt).toISOString() }]) {
+    assert.deepEqual(await api.delivery(id), answer);
+    assert.equal(calls.at(-1)?.url, '/v2/messages/' + id + '/delivery');
+    assert.equal(calls.at(-1)?.method, 'GET');
+    assert.equal(calls.at(-1)?.key, undefined);
+    assert.equal(calls.at(-1)?.body, '');
+  }
+  await assert.rejects(api.status(id), { code: 'unconfirmed' });
+  for (answer of [msg, { ...proof, revision: 1 }, { ...proof, id: 'msg_' + 'x'.repeat(24) },
+    { ...proof, providerId: 'synthetic' }, { ...proof, deliveredAt: '2030-02-30T01:02:03Z' },
+    { ...proof, state: 'success' }, { ...proof, providerAcceptedAt: null }, { ...proof, cancellationRequested: 1 }])
+    await assert.rejects(api.delivery(id), { code: 'unconfirmed' });
   const page = {
     items: [{ eventId: 'evt_' + randomToken(18), kind: 'cancellation', recordedAt: acceptedAt, message: msg }],
     nextCursor: randomToken(),

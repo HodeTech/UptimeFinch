@@ -89,6 +89,7 @@ function example(t: TestContext) {
     },
     cancel: async () => response('cancelled', 3),
     status: async () => response('queued', 1),
+    delivery: async (id) => ({ id, state: current().state, cancellationRequested: !!current().cancel }),
   };
   const run = worker(store, 'accounts', () => api);
   const step = async (delay = 200) => {
@@ -473,7 +474,9 @@ test('the remaining feed is consumed before admission and a known unknown holds 
   assert.equal(await step(), 'events');
   assert.equal(await step(), 'empty');
   assert.equal(await step(), 'admitted');
-  consume(store, feed(store, scope), events(response('unknown', 2)));
+  const unknown = events(response('unknown', 2));
+  unknown.items[0]!.eventId = 'evt_' + 'u'.repeat(16);
+  consume(store, feed(store, scope), { ...unknown, nextCursor: 'y'.repeat(16) });
   advance(minute);
   await access();
   await step();
@@ -1240,4 +1243,213 @@ test('a policy mismatch may resume after terminal evidence but not while cancell
   assert.equal(await step(), 'cancelled');
   resume();
   assert.equal(feed(store, scope).phase, 'live');
+});
+
+test('classification is sealed before validation, held until advertised and never retrofitted', async (t) => {
+  const { store, route, access, run, api, requests, current, advance } = example(t);
+  route.classify = ['sign-in-code'];
+  assert.throws(() => validateRoutes({ accounts: { ...route, classify: ['staff-inquiry'] } }, true));
+  await access();
+  const initial = current();
+  assert.equal(initial.edition, 'sign-in-code/2');
+  const { body } = JSON.parse(store.open('hc-body/' + initial.id, initial.payload));
+  assert.deepEqual(JSON.parse(body).classification, { key: 'sign-in-code', version: '2' });
+  const discover = api.discovery;
+  const validate = t.mock.method(api, 'validate');
+  api.discovery = async (part) => ({ ...await discover(part), classifications: [{ key: 'sign-in-code', version: '1' }] });
+  assert.equal(await run.events(), 'empty');
+  assert.equal(await run.work(), 'held');
+  assert.equal(mailHealth(store).hc_accounts_classification_held, 1);
+  assert.equal(validate.mock.calls.length, 0);
+  assert.equal(requests.length, 0);
+  route.classify = [];
+  advance(minute);
+  api.discovery = async (part) => ({ ...await discover(part), classifications: [{ key: 'sign-in-code', version: '2' }] });
+  const resume = worker(store, 'accounts', () => api);
+  await resume.events();
+  assert.equal(await resume.work(), 'admitted');
+  assert.equal(requests[0]!.body, body);
+  assert.equal(mailHealth(store).hc_accounts_classification_held, 0);
+});
+
+test('existing unclassified intent stays byte-identical after catalog opt-in', async (t) => {
+  const { store, route, access, run, current, requests } = example(t);
+  await access();
+  const job = current();
+  const { body } = JSON.parse(store.open('hc-body/' + job.id, job.payload));
+  route.classify = ['sign-in-code'];
+  assert.equal(await run.events(), 'empty');
+  assert.equal(await run.work(), 'admitted');
+  assert.equal(requests[0]!.body, body);
+  assert.equal(JSON.parse(body).classification, undefined);
+});
+
+test('one owner and cursor serve two real intents with independent pacing, drain and counters', async (t) => {
+  const { store, api, request, access, route, signIn, run, current, requests } = example(t);
+  delete store.config.hodeConnect;
+  await signIn('admin', 'bo@two.test');
+  route.eventOwner = 'accounts';
+  const second = { ...route };
+  store.config.hodeConnect = { accounts: route, operations: second };
+  validateRoutes(store.config.hodeConnect, true);
+  for (const change of [{ eventOwner: undefined }, { eventOwner: 'operations' as const }, { policyRevision: 2 }])
+    assert.throws(() => validateRoutes({ accounts: route, operations: { ...second, ...change } }, true));
+  const polls = t.mock.method(api, 'events');
+  const member = worker(store, 'operations', () => api);
+  await access();
+  assert.equal(await member.events(), 'idle');
+  assert.equal(await member.work(), 'idle');
+  assert.equal(await run.events(), 'empty');
+  assert.equal(await run.work(), 'admitted');
+  const original = current();
+  assert.equal((await request('site', '/contact', {
+    subject: 'general', plan: 'team', email: 'owner@one.test', website: '', message: 'Synthetic request for help',
+  })).status, 201);
+  const op = current();
+  assert.equal(op.purpose, 'operations');
+  assert.equal(op.recipient, original.recipient);
+  const submit = api.submit;
+  api.submit = async (key, body) => {
+    const r = await submit(key, body);
+    r.selection = { ...r.selection, senderProfile: op.purpose, resolvedLocale: op.locale };
+    r.id = 'sub_' + 'o'.repeat(24);
+    r.recipients[0].messageId = 'msg_' + 'o'.repeat(24);
+    return r;
+  };
+  assert.equal(await member.work(), 'admitted');
+  route.mode = 'drain';
+  api.cancel = async (id) => ({
+    id, state: 'cancelled', revision: 2, acceptedAt: utc(original.admitted!), expiresAt: utc(original.expires),
+    reference: original.id, updatedAt: utc(store.now),
+  });
+  assert.equal(await run.cancel(), 'cancelled');
+  assert.equal(current().cancel, 0);
+  assert.equal(current().state, 'queued');
+  assert.equal(polls.mock.calls.length, 1);
+  assert.equal(store.db.all('SELECT 1 FROM hc_feed').length, 1);
+  const health = mailHealth(store);
+  assert.equal(health.hc_accounts_accepted_total, 1);
+  assert.equal(health.hc_operations_accepted_total, 1);
+  assert.equal(health.hc_accounts_cancelled, 1);
+  assert.equal(health.hc_operations_cancelled, 0);
+  assert.equal(requests.length, 2);
+  consume(store, feed(store, scope), {
+    items: [{ kind: 'feedback', recordedAt: utc(store.now), eventId: 'evt_' + 'o'.repeat(16),
+      message: { ...await api.cancel(current().message!), acceptedAt: utc(current().admitted!), reference: op.id,
+        expiresAt: utc(op.expires), revision: 3, state: 'bounced' } }],
+    nextCursor: 'm'.repeat(16),
+  });
+  assert.equal(current().state, 'bounced');
+  assert.ok(blocked(store, original.scope, original.recipient));
+  assert.equal(mailHealth(store).hc_operations_suppressed, 1);
+  assert.equal(mailHealth(store).hc_accounts_suppressed, 0);
+});
+
+test('late independent evidence does not change unknown status or charge twice across replay', async (t) => {
+  const { store, access, step, api, run, response, current, events, advance, requests } = example(t);
+  await access();
+  await step();
+  await step();
+  assert.equal(await run.proof(), 'idle');
+  consume(store, feed(store, scope), events(response('unknown', 2)));
+  const at = new Date(store.now).toISOString();
+  api.delivery = async (id) => ({ id, state: 'unknown', deliveredAt: at, cancellationRequested: false });
+  assert.equal(await run.proof(), 'evidence');
+  assert.equal(mailHealth(store).hc_accounts_provider_evidence, 0);
+  assert.equal(mailHealth(store).hc_accounts_delivered_total, 1);
+  assert.equal(await run.proof(), 'idle');
+  advance(minute);
+  api.delivery = async (id) => ({ id, state: 'unknown', providerAcceptedAt: at, cancellationRequested: false });
+  assert.equal(await run.proof(), 'evidence');
+  assert.equal(current().revision, 2);
+  assert.equal(current().state, 'unknown');
+  const health = mailHealth(store);
+  assert.equal(health.hc_accounts_provider_evidence, 1);
+  assert.equal(health.hc_accounts_delivery_evidence, 1);
+  consume(store, feed(store, scope), { ...events(response('delivered', 3)), nextCursor: 'c'.repeat(16) });
+  assert.equal(mailHealth(store).hc_accounts_delivered_total, 1);
+  assert.equal(store.db.get('SELECT 1 FROM usage_entry'), undefined);
+  assert.equal(requests.length, 1);
+});
+
+test('a frozen event request and slow status cannot hold a revoked message cancellation', async (t) => {
+  const { store, access, step, api, run, response, route, current, advance } = example(t);
+  await access();
+  await step();
+  await step();
+  advance(minute);
+  let releaseEvents!: () => void;
+  let releaseStatus!: () => void;
+  const eventWait = new Promise<void>((resolve) => { releaseEvents = resolve; });
+  const statusWait = new Promise<void>((resolve) => { releaseStatus = resolve; });
+  api.events = async () => { await eventWait; return { items: [], nextCursor: 'c'.repeat(16) }; };
+  api.status = async () => { await statusWait; return response(); };
+  const reading = run.events();
+  const status = run.status();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.ok(current().lease > store.now);
+  route.mode = 'drain';
+  assert.equal(await run.cancel(), 'cancelled');
+  releaseEvents();
+  releaseStatus();
+  assert.deepEqual(await Promise.all([reading, status]), ['empty', 'stale']);
+  assert.equal(current().state, 'cancelled');
+});
+
+test('receipt lookup can proceed with separate status, cancellation and writer failures', async (t) => {
+  const { access, step, api, store, current, advance, requests } = example(t);
+  const send = api.submit;
+  api.submit = async (...args) => { await send(...args); throw new MailError(503, 'unavailable', 60000); };
+  await access();
+  await step();
+  await step();
+  advance(61000);
+  const separate = worker(store, 'accounts', (part) => {
+    if (part !== 'lookup') throw new MailError(403, 'denied');
+    return api;
+  });
+  await separate.events();
+  await separate.work();
+  assert.equal(await separate.lookup(), 'admitted');
+  assert.equal(current().uncertain, 0);
+  assert.equal(requests.length, 1);
+});
+
+for (const recorded of [false, true]) {
+  test('dispatch race keeps withdrawal pending and verifies cancellationRequested=' + recorded, async (t) => {
+    const { access, api, step, store, run, route, events, response, current, requests, advance } = example(t);
+    await access();
+    await step();
+    await step();
+    consume(store, feed(store, scope), events(response('dispatching', 2)));
+    route.mode = 'drain';
+    api.cancel = async () => { throw new MailError(409, 'too_late'); };
+    assert.equal(await run.cancel(), 'too_late');
+    assert.equal(current().cancel, 1);
+    api.delivery = async (id) => ({ id, state: recorded ? 'dispatching' : 'retry_wait', cancellationRequested: recorded });
+    assert.equal(await run.proof(), 'evidence');
+    assert.equal(current().cancelCheck, recorded ? 2 : 0);
+    assert.equal(current().state, 'dispatching');
+    assert.equal(await run.cancel(), 'idle');
+    advance(15000);
+    api.cancel = async () => response('cancelled', 3);
+    assert.equal(await run.cancel(), recorded ? 'idle' : 'cancelled');
+    assert.equal(requests.length, 1);
+  });
+}
+
+test('cursor cycles and conflicting duplicate event ids roll the entire page back', async (t) => {
+  const { store, access, step, response, events, current } = example(t);
+  await access();
+  await step();
+  await step();
+  const first = events(response('submitted', 2));
+  consume(store, feed(store, scope), first);
+  const prior = feed(store, scope);
+  assert.throws(() => consume(store, prior, { ...first, nextCursor: 'a'.repeat(16) }));
+  assert.throws(() => consume(store, prior, { ...events(response('bounced', 2)), nextCursor: 'c'.repeat(16) }));
+  assert.deepEqual(feed(store, scope), prior);
+  assert.equal(current().state, 'submitted');
+  assert.equal(store.db.get('SELECT 1 FROM hc_stop'), undefined);
+  assert.equal(consume(store, prior, { ...first, nextCursor: 'c'.repeat(16) }), 'events');
 });

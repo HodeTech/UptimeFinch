@@ -18,10 +18,12 @@ groups:
         expr: uptimefinch_writer_hodeconnect_attention > 0
         for: 30s
         labels: {severity: critical}
+        annotations: {summary: "Check mail authorization, queue, event progress and unresolved cancellations"}
       - alert: UptimeFinchMailIntegration
         expr: (uptimefinch_writer_hodeconnect_warning > 0) unless on(instance,job) (uptimefinch_writer_hodeconnect_attention > 0)
         for: 1m
         labels: {severity: warning}
+        annotations: {summary: "Review mail drain, credential lifetime, unmatched events and delivery evidence"}
       - alert: UptimeFinchBackupLate
         expr: |
           absent(uptimefinch:target) or

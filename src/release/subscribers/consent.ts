@@ -10,6 +10,12 @@ import { publicLabels } from '../branding/locale-data.ts';
 import { releaseHold, replacement } from './languages.ts';
 
 export const origin = 'https://subscribe.uptimefinch.com';
+// The generation binds both recipient and list. Locale and alias are display hints only.
+export function oneClickUrl(store: Store, generation: string, locale: Language, alias: string) {
+  const query = new URLSearchParams({ proof: proof(store, 'one-click', generation), lang: locale, page: alias });
+  return origin + '/unsubscribe?' + query.toString();
+}
+
 export interface Choices {
   all: boolean;
   keys: string[];

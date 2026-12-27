@@ -203,6 +203,7 @@ try {
   mkdirSync(dir + '/copy', { mode: 0o700 });
   copyFileSync(dir + '/state/platform.sqlite', dir + '/copy/platform.sqlite');
   const db = new DatabaseSync(dir + '/state/platform.sqlite', { readOnly: true });
+  assert.equal(db.prepare("SELECT name FROM schema_migrations WHERE version=25").get().name, 'mail-delivery-evidence');
   assertEmpty(db);
   db.close();
   for (const file of ['ledger/continuity.sqlite', 'state/restricted.sqlite'])

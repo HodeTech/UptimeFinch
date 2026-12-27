@@ -1,4 +1,5 @@
 import { isIPv4 } from 'node:net';
+import { templateProfiles } from './content.ts';
 import { check, email } from '../core.ts';
 
 export const profiles = ['accounts', 'alerts', 'billing', 'operations'] as const;
@@ -20,6 +21,9 @@ export interface Route {
   policyRevision: number;
   perMinute: number;
   perHour: number;
+  // Sharing requires explicit opt-in by every profile, including the event owner.
+  eventOwner?: Profile;
+  classify?: string[];
 }
 export type Routes = Partial<Record<Profile, Route>>;
 export const retentionDays = 32;
@@ -52,15 +56,19 @@ export function validateRoutes(routes: Routes, disposable: boolean) {
     check(profiles.includes(p as Profile) && route && ['send', 'drain'].includes(route.mode));
     check(
       Object.keys(route).every((k) =>
-        ['scope', 'origin', 'mode', 'ip', 'address', 'policyRevision', 'perMinute', 'perHour'].includes(k)
+        ['scope', 'origin', 'mode', 'ip', 'address', 'policyRevision', 'perMinute', 'perHour', 'eventOwner', 'classify'].includes(k)
       )
     );
     check(
       typeof route.scope === 'string' &&
         /^hodetech\/uptimefinch\/[a-z][a-z0-9-]{0,47}\/(development|staging|production)$/u.test(route.scope)
     );
-    check(!scopes.has(route.scope));
-    if (disposable) check(route.scope.split('/')[2] === p);
+    if (route.classify !== undefined) {
+      check(Array.isArray(route.classify) && new Set(route.classify).size === route.classify.length);
+      check(route.classify.every((kind) => Object.hasOwn(templateProfiles, kind) && templateProfiles[kind as keyof typeof templateProfiles] === p));
+    }
+    if (route.eventOwner !== undefined) check(profiles.includes(route.eventOwner));
+    if (disposable && !route.eventOwner) check(route.scope.split('/')[2] === p);
     scopes.add(route.scope);
     check([route.policyRevision, route.perMinute, route.perHour].every((n) => Number.isSafeInteger(n) && n > 0));
     check(route.perMinute <= 600 && route.perHour <= 1000);
@@ -69,9 +77,25 @@ export function validateRoutes(routes: Routes, disposable: boolean) {
     email(route.address);
     endpoint(route, disposable);
   }
+  for (const scope of scopes) validateOwnership(routes, scope);
   check(new Set([...scopes].map((s) => s.split('/').at(-1))).size === 1);
 }
+function validateOwnership(routes: Routes, scope: string) {
+  const members = profiles.filter((p) => routes[p]?.scope === scope);
+  const first = routes[members[0]!]!;
+  if (members.length === 1 && first.eventOwner === undefined) return;
+  check(first.eventOwner && members.includes(first.eventOwner));
+  for (const p of members) {
+    const r = routes[p]!;
+    check(r.eventOwner === first.eventOwner && r.origin === first.origin && r.ip === first.ip &&
+      r.policyRevision === first.policyRevision);
+  }
+}
+
+export interface Classification { key: string; version: string }
 export interface Capabilities {
+  classifications?: Classification[];
+  oneClickOrigins?: string[];
   apiVersion: number;
   scope: string;
   policyRevision: number;
@@ -102,15 +126,33 @@ export function discover(route: Route, profile: Profile, right: string, cap: Cap
       Array.isArray(cap.senders)
   );
   if (right === 'messages.write') {
-    check(cap.content.length === 1 && cap.content[0] === 'direct');
-    const [sender] = cap.senders;
-    check(
-      cap.senders.length === 1 &&
-        sender?.profile === profile &&
-        sender.address === route.address &&
-        sender.class === contracts[profile].class &&
-        Array.isArray(sender.replyProfiles) &&
-        !sender.replyProfiles.length
-    );
-  } else check(!cap.content.length && !cap.senders.length);
+    check(cap.content.includes('direct') && cap.content.every((v) => v === 'direct' || v === 'template'));
+    check(new Set(cap.content).size === cap.content.length);
+    const matches = cap.senders.filter((s) => s.profile === profile && s.address === route.address);
+    const [sender] = matches;
+    check(matches.length === 1 && sender?.class === contracts[profile].class &&
+      Array.isArray(sender.replyProfiles) && !sender.replyProfiles.length);
+    checkCatalog(cap);
+  } else check(!cap.content.length && !cap.senders.length && !cap.classifications && !cap.oneClickOrigins);
+}
+
+function checkCatalog({ classifications, oneClickOrigins }: Capabilities) {
+  if (classifications !== undefined) {
+    check(Array.isArray(classifications) && classifications.length > 0 && classifications.length <= 256);
+    const pairs = new Set<string>();
+    for (const c of classifications) {
+      check(typeof c.key === 'string' && /^[a-z][a-z0-9_-]{0,63}$/u.test(c.key) &&
+        typeof c.version === 'string' && /^[1-9]\d{0,8}$/u.test(c.version) && Object.keys(c).length === 2);
+      pairs.add(c.key + '/' + c.version);
+    }
+    check(pairs.size === classifications.length);
+  }
+  if (oneClickOrigins !== undefined) {
+    check(Array.isArray(oneClickOrigins) && oneClickOrigins.length > 0 && oneClickOrigins.length <= 16);
+    for (const origin of oneClickOrigins) {
+      const url = new URL(origin);
+      check(url.origin === origin && url.protocol === 'https:' && !url.port && origin.length <= 260 &&
+        url.hostname.includes('.') && url.hostname.split('.').every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u.test(label)));
+    }
+  }
 }

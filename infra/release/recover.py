@@ -93,6 +93,13 @@ def quarantine(db):
         db.execute("UPDATE hc_feed SET controlRetry=0,controlFault=NULL,controlFailures=0")
     if db.execute("SELECT 1 FROM schema_migrations WHERE version=24").fetchone():
         db.execute("UPDATE hc_feed SET cancelRetry=0,cancelFault=NULL,cancelFailures=0")
+    if db.execute("SELECT 1 FROM schema_migrations WHERE version=25").fetchone():
+        # A new stream generation must observe its own cursors and delivery evidence.
+        # Preserve cumulative counters, business effects and recipient stops.
+        db.execute("DELETE FROM hc_cursor")
+        db.execute("DELETE FROM hc_proof")
+        db.execute("UPDATE hc_profile SET writeRetry=0,writeFailures=0,writeFault=NULL,identityEnd=NULL,"
+                   "lookupRetry=0,lookupFailures=0,lookupFault=NULL")
     db.execute("DELETE FROM sessions")
     db.execute("DELETE FROM challenges")
     db.execute("DELETE FROM approvals WHERE page IN (SELECT id FROM pages WHERE state!='active')")
@@ -147,6 +154,9 @@ def approve(db, digest):
              "OR quotaMode IS NOT NULL OR quotaRevision IS NOT NULL", "hc_outbox WHERE cancelCheck<>0"),
         23: ("hc_feed WHERE controlRetry<>0 OR controlFault IS NOT NULL OR controlFailures<>0",),
         24: ("hc_feed WHERE cancelRetry<>0 OR cancelFault IS NOT NULL OR cancelFailures<>0",),
+        25: ("hc_cursor", "hc_proof",
+             "hc_profile WHERE writeRetry<>0 OR writeFailures<>0 OR writeFault IS NOT NULL OR identityEnd IS NOT NULL "
+             "OR lookupRetry<>0 OR lookupFailures<>0 OR lookupFault IS NOT NULL"),
     }
     version = db.execute("SELECT max(version) FROM schema_migrations").fetchone()[0]
     for since, tables in checks.items():

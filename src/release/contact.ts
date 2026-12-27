@@ -268,14 +268,20 @@ export function inbox(app: Hono, store: Store) {
         `SELECT state,count(*) n FROM (
           SELECT state FROM letters WHERE reference=?
           UNION ALL SELECT CASE
-            WHEN state IN ('submitted','delayed') THEN 'accepted'
+            WHEN state IN ('unknown','review','failed','bounced','suppressed','complained') THEN state
+            WHEN state='cancelled' THEN 'canceled'
+            WHEN deliveredAt IS NOT NULL OR state='delivered' THEN 'delivered'
+            WHEN cancel AND (uncertain OR state IN ('pending','queued','scheduled','dispatching','retry_wait')) THEN 'cancelling'
+            WHEN providerAcceptedAt IS NOT NULL OR state IN ('submitted','delayed') THEN 'accepted'
+            WHEN admitted IS NOT NULL AND state IN ('queued','dispatching','retry_wait') THEN 'admitted'
             WHEN state='expired' OR (state='stopped' AND reason='expired') THEN 'expired'
-            WHEN state IN ('delivered','failed','bounced','complained','suppressed','unknown','scheduled','review') THEN state
+            WHEN state='scheduled' THEN state
             WHEN state='stopped' AND reason IN ('prior_api','restore') THEN 'stopped'
             WHEN state='stopped' AND reason NOT IN ('ineligible','barrier') THEN 'failed'
             WHEN state IN ('cancelled','stopped') THEN 'canceled'
             WHEN state IN ('pending','queued','retry_wait','dispatching') THEN 'queued'
-            ELSE 'held' END FROM hc_outbox WHERE related=?
+            ELSE 'held' END FROM hc_outbox j LEFT JOIN
+              (SELECT job,providerAcceptedAt,deliveredAt FROM hc_proof) p ON p.job=j.id WHERE related=?
         ) GROUP BY state`,
         [id,store.hash('hc-inquiry',id)]
       );
@@ -297,6 +303,8 @@ export function inbox(app: Hono, store: Store) {
         suppressed: tr('Blocked for this recipient', 'Alıcı için engellendi'),
         unknown: tr('Outcome unknown', 'Sonuç belirsiz'),
         delivered: tr('Delivered to mail server', 'Posta sunucusuna iletildi'),
+        admitted: tr('Accepted by HodeConnect', 'HodeConnect kabul etti'),
+        cancelling: tr('Cancellation requested', 'İptal istendi'),
         accepted: tr('Accepted by provider', 'Sağlayıcı kabul etti'),
         canceled: tr('Cancelled', 'İptal'),
         claim: tr('Claimed', 'Üstlendi'),

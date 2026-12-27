@@ -52,6 +52,7 @@ function resolveJob(db, scope, { job, epoch, outcome }) {
     `UPDATE hc_outbox SET state='stopped',reason='review_closed',uncertain=0,cancel=1,lease=0,
     authority=NULL,payload=NULL,intentKey=NULL,result=NULL,epoch=epoch+1,updated=? WHERE id=?`
   ).run(Date.now(), job);
+  db.prepare('UPDATE hc_proof SET due=NULL WHERE scope=? AND job=?').run(scope, job);
 }
 
 function resolveEvent(db, scope, decision) {
@@ -110,7 +111,7 @@ function closeRetired(db, scope, generation, priorJob) {
   }
 }
 
-export function review(db, scope, generation, version, evidence, priorJob, decision = undefined) {
+export function review(db, scope, generation, version, evidence, priorJob, decision) {
   const action = decision?.action ?? (priorJob ? 'retire' : 'resume');
   requireReview(['retire', 'resolve', 'event', 'resume'].includes(action));
   requireReview(digestPattern.test(evidence) && Number.isSafeInteger(generation) && Number.isSafeInteger(version));
@@ -215,11 +216,13 @@ function hashFile(file) {
   }
 }
 function verifyDatabase(db) {
+  const latest = db.prepare('SELECT version,name FROM schema_migrations ORDER BY version DESC LIMIT 1').get();
   requireReview(
     db.prepare('PRAGMA journal_mode').get().journal_mode === 'delete' &&
       db.prepare('PRAGMA integrity_check(1)').get().integrity_check === 'ok' &&
       !db.prepare('PRAGMA foreign_key_check').get() &&
-      db.prepare('SELECT max(version) v FROM schema_migrations').get().v === 24,
+      latest?.version === 25 &&
+      latest.name === 'mail-delivery-evidence',
     'invalid_database'
   );
 }

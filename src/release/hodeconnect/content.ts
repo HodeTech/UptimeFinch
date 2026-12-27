@@ -14,8 +14,9 @@ export type Variables =
   | { kind: Exclude<Operation, 'owner-invite'> };
 
 export const templateVersion = 2;
+export const classification = (kind: Variables['kind']) => ({ key: kind, version: String(templateVersion) });
 export const edition = (kind: Variables['kind']) => kind + '/' + templateVersion;
-const templateProfiles: Record<Variables['kind'], Profile> = {
+export const templateProfiles: Record<Variables['kind'], Profile> = {
   'sign-in-code': 'accounts',
   'verify-account': 'accounts',
   'recover-access': 'accounts',

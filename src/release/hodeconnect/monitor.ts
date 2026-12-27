@@ -10,6 +10,7 @@ export function cleanMail(store: Store) {
   (SELECT id FROM hc_outbox WHERE state='pending' AND coalesce(reason,'') NOT LIKE 'reconcile_%' AND lease<=? AND expires<=? AND (uncertain=0 OR expires<=?) LIMIT 200)`,
     [now, now, now - day]
   );
+  db.run('DELETE FROM hc_cursor WHERE rowid IN (SELECT rowid FROM hc_cursor WHERE seen<? LIMIT 500)', [now - 8 * day]);
   db.run(
     'DELETE FROM hc_event WHERE rowid IN (SELECT rowid FROM hc_event WHERE seen<? AND pending IS NULL LIMIT 500)',
     [now - 8 * day]
@@ -64,23 +65,35 @@ export function mailHealth(store: Store) {
    coalesce(max(max(0,(admitted-created)/1000)),0) max_admission_seconds,
    count(*) FILTER(WHERE submission IS NOT NULL) submissions,
    count(*) FILTER(WHERE state='delivered') delivered,
-   count(*) FILTER(WHERE state IN ('failed','expired','stopped')) stopped
-   FROM hc_outbox WHERE scope=?`,
-      [now - day, now, now - 60 * minute, scope]
+   count(*) FILTER(WHERE state IN ('failed','expired','stopped')) stopped,
+   count(*) FILTER(WHERE cancel AND (state IN ${inFlight} OR uncertain)) cancelling,
+   count(*) FILTER(WHERE state='cancelled' OR reason='barrier') cancelled,
+   count(*) FILTER(WHERE state='unknown') unknown,
+   count(*) FILTER(WHERE reason='classification' AND state='pending') classification_held,
+   count(providerAcceptedAt) provider_evidence, count(deliveredAt) delivery_evidence,
+   count(*) FILTER(WHERE proof_fault IS NOT NULL) evidence_errors
+   FROM hc_outbox j LEFT JOIN
+     (SELECT job,providerAcceptedAt,deliveredAt,fault proof_fault FROM hc_proof) p ON j.id=p.job
+   WHERE j.scope=? AND j.purpose=?`,
+      [now - day, now, now - 60 * minute, scope, profile]
     )!;
     const health = db.get<Record<string, number>>(
-      `SELECT (phase<>'live' OR fault IS NOT NULL OR writeFault IS NOT NULL OR controlFault IS NOT NULL OR cancelFault IS NOT NULL) held,
-   acceptedTotal accepted_total, deliveredTotal delivered_total, syntheticDrops synthetic_drops_total,
-   coalesce((?-polled)/1000, -1) feed_seconds,lag/1000 lag_seconds,coalesce((identityEnd-?)/1000,0) identity_seconds,
+      `SELECT (phase<>'live' OR fault IS NOT NULL OR p.writeFault IS NOT NULL OR p.lookupFault IS NOT NULL
+         OR controlFault IS NOT NULL OR cancelFault IS NOT NULL) held,
+   p.acceptedTotal accepted_total,p.deliveredTotal delivered_total,p.syntheticDrops synthetic_drops_total,
+   coalesce((?-polled)/1000, -1) feed_seconds,lag/1000 lag_seconds,coalesce((p.identityEnd-?)/1000,0) identity_seconds,
+   coalesce(quotaRevision,0) quota_revision, coalesce(quotaMode='enforce',0) quota_enforced,
+   coalesce(quotaMode='warn',0) quota_warning,
+   coalesce(p.writeFault IN ('throttled','quota_exceeded'),0) rate_limited,
    (SELECT count(*) FROM hc_event e WHERE e.scope=f.scope AND e.pending IS NOT NULL AND e.seen<?) unmatched
-   FROM hc_feed f WHERE scope=?`,
-      [now, now, now - minute, scope]
+   FROM hc_feed f JOIN hc_profile p USING(scope) WHERE f.scope=? AND p.purpose=?`,
+      [now, now, now - minute, scope, profile]
     );
     for (const [k, v] of Object.entries({ ...counts, ...health })) values['hc_' + profile + '_' + k] = v;
     if (
       store.config.hodeConnect?.[profile]?.mode === 'drain' ||
       health?.unmatched ||
-      counts.overdue ||
+      counts.overdue || counts.evidence_errors ||
       (health && health.identity_seconds! < 3600)
     )
       values.hodeconnect_warning = 1;
@@ -88,7 +101,7 @@ export function mailHealth(store: Store) {
       !health ||
       health.held ||
       health.identity_seconds! <= 0 ||
-      counts.unresolved ||
+      counts.unresolved || counts.classification_held ||
       counts.recent_failures ||
       counts.oldest_seconds! >= (profile === 'accounts' ? 30 : 300) ||
       health.feed_seconds! < 0 ||
@@ -97,11 +110,11 @@ export function mailHealth(store: Store) {
     )
       values.hodeconnect_attention = 1;
   }
-  const missing = db.all<{ scope: string }>(
-    `SELECT DISTINCT scope FROM hc_outbox WHERE state IN ${inFlight} OR state IN ('pending','review','submitted','delayed')
-   OR reason LIKE 'reconcile_%' UNION SELECT scope FROM hc_event WHERE pending IS NOT NULL`
+  const missing = db.all<{ scope: string; purpose: string | null }>(
+    `SELECT DISTINCT scope,purpose FROM hc_outbox WHERE state IN ${inFlight} OR state IN ('pending','review','submitted','delayed')
+   OR reason LIKE 'reconcile_%' UNION SELECT scope,NULL FROM hc_event WHERE pending IS NOT NULL`
   );
-  if (missing.some((row) => !profiles.some((p) => store.config.hodeConnect?.[p]?.scope === row.scope)))
+  if (missing.some((row) => !profiles.some((p) => (!row.purpose || p === row.purpose) && store.config.hodeConnect?.[p]?.scope === row.scope)))
     values.hodeconnect_attention = 1;
   if (Object.keys(values).length) {
     values.hodeconnect_attention ??= 0;

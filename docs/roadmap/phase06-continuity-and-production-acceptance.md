@@ -28,7 +28,7 @@ Use the [shared conventions](current.md#technical-conventions) and [release proc
 
 - [ ] The runtime decision cites comparable hosted evidence, residual risk, budget and custody.
 
-**Integration inputs** [Private pilot](../evidence/master-release.md#current-review) · [Platform v18 baseline, v20 on Master, v24 candidate and journal v4](../runbooks/cx33-production.md#fingerprints-for-isolated-comparison) · [Sponsored cost assumptions](../evidence/phase05-commerce.md#planning-amounts) · **Regression starting point** [staging-capacity](../../tests/staging-capacity.test.ts) · [placement](../../tests/placement.test.ts)
+**Integration inputs** [Private pilot](../evidence/master-release.md#current-review) · [Platform v18 baseline, v20 on Master, v25 candidate and journal v4](../runbooks/cx33-production.md#fingerprints-for-isolated-comparison) · [Sponsored cost assumptions](../evidence/phase05-commerce.md#planning-amounts) · **Regression starting point** [staging-capacity](../../tests/staging-capacity.test.ts) · [placement](../../tests/placement.test.ts)
 
 Use [the comparison protocol](../runbooks/production-comparison.md) and [workload assumptions](../architecture/operations.md#comparison-method). Record fixture hashes, traffic shape, write and read operation counts, attempted and successful samples, p50/p95/p99, queue age, missing slots, locks, RSS, I/O, region, recovery and per-tenant monthly outlay. Use matching regions and repetition counts, and disclose unavoidable differences. Compare cold and warm paths separately.
 

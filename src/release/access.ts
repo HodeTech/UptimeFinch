@@ -508,7 +508,7 @@ export function access(app: Hono, store: Store, portal: Portal) {
         503
       );
     }
-    if (accountRoute && !allowedAddress(store, accountRoute.scope, to)) {
+    if (accountRoute && !allowedAddress(store, accountRoute.scope, to, 'accounts')) {
       const retry: EmailRetry = { status: 422, fields: f, testOnly: true };
       if (recover) return recoveryScreen(c, portal, retry);
       return start(c, portal, offer ? plan(offer) : undefined, intent ? plan(intent) : undefined, retry);

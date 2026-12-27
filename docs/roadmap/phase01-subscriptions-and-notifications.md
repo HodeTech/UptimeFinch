@@ -6,7 +6,7 @@
 
 **Complete · 5/5 · 22 December 2026 UTC.** All five engineering checks passed with intercepted transport. [PR 3 merged into Master at `d42c9f1`](../evidence/pr-3-remediation.md#merge-and-verification). [Initial verification](../evidence/phase01-subscriptions.md) · [ADR-15](../decisions/15-subscriber-delivery.md) · [Packaged interface](../reference/delivery.md#release-package).
 
-**27 December · External delivery remains paused.** [HodeConnect REST v2](../integrations/hodeconnect.md) covers transactional messages in isolation. Subscriber delivery still requires one-click headers and provider acceptance evidence. P4-INCIDENT and P6-PRIVACY remain blocked. Track P1-UAT in the [acceptance register](current.md#acceptance-register).
+**27 December · External delivery remains paused.** [HodeConnect REST v2](../integrations/hodeconnect.md) covers transactional messages in isolation. M4f supports approved one-click headers and optional evidence times. Real delivery still requires an independent provider ID, DKIM and feedback qualification. P4-INCIDENT and P6-PRIVACY remain blocked. Track P1-UAT in the [acceptance register](current.md#acceptance-register).
 
 **Starting point at `6b5ea4a`.** The packaged [reader](../../src/release/public.ts) displays manual updates. [Account mail](../../src/release/mail.ts) handles access and operations. The separate [consent](../../src/services/consent.ts), [delivery](../../src/services/delivery.ts) and [suppression](../../src/services/suppression.ts) implementations supply reusable behavior and tests. Integrate production paths through [the release build](../../scripts/package-release.mjs). Keep local identities, sinks and fixtures outside it.
 

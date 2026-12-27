@@ -41,7 +41,16 @@ export interface Page {
   items: MailEvent[];
   nextCursor: string;
 }
+export interface Delivery {
+  id: string;
+  state: string;
+  cancellationRequested: boolean;
+  providerAcceptedAt?: string;
+  deliveredAt?: string;
+}
 export interface Limits {
+  classifications?: Capabilities['classifications'];
+  oneClickOrigins?: string[];
   end: number;
   perMinute: number;
   perHour: number;
@@ -71,6 +80,7 @@ export interface Client {
   cancelSubmission: (key: string) => Promise<Cancellation>;
   submit: (key: string, body: string) => Promise<Receipt>;
   status: (id: string) => Promise<Message>;
+  delivery: (id: string) => Promise<Delivery>;
   cancel: (id: string) => Promise<Message>;
   events: (after?: string) => Promise<Page>;
 }
@@ -110,14 +120,25 @@ function time(x: unknown) {
     valid(x, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/u) && Number.isFinite(Date.parse(x)) && utc(Date.parse(x)) === x
   );
 }
+const messageState = /^(scheduled|queued|dispatching|retry_wait|unknown|submitted|delayed|delivered|bounced|complained|suppressed|failed|expired|cancelled)$/u;
+function evidenceTime(value: string) {
+  if (time(value)) return true;
+  return valid(value, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/u) &&
+    Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
+}
+function deliveryProof(id: string, value: Delivery) {
+  check(value.id === id && valid(value.state, messageState) && typeof value.cancellationRequested === 'boolean');
+  check(Object.keys(value).every((k) =>
+    ['id', 'state', 'cancellationRequested', 'providerAcceptedAt', 'deliveredAt'].includes(k)));
+  if (value.providerAcceptedAt !== undefined) check(evidenceTime(value.providerAcceptedAt));
+  if (value.deliveredAt !== undefined) check(evidenceTime(value.deliveredAt));
+  return value;
+}
 function message(m: Message) {
   check(
     valid(m.id, idPattern) &&
       positive(m.revision) &&
-      valid(
-        m.state,
-        /^(scheduled|queued|dispatching|retry_wait|unknown|submitted|delayed|delivered|bounced|complained|suppressed|failed|expired|cancelled)$/u
-      ) &&
+      valid(m.state, messageState) &&
       [m.acceptedAt, m.updatedAt, m.expiresAt].every(time) &&
       m.updatedAt >= m.acceptedAt &&
       m.expiresAt > m.acceptedAt &&
@@ -310,6 +331,10 @@ function problem(status: number, body: unknown, wait: number, id?: string) {
     return new MailError(status, code, wait);
   return new MailError(status, 'unconfirmed', wait);
 }
+function operationName(path: string, right: Right) {
+  if (path.endsWith('/delivery')) return 'delivery';
+  return path.startsWith('messages/msg_') ? right : path.split('?')[0]!.replace('/', '_');
+}
 export function connect(profile: Profile, route: Route, ids: Identities, trace?: Span) {
   const url = endpoint(route, route.scope.endsWith('/development'));
   const ip = route.ip;
@@ -325,7 +350,7 @@ export function connect(profile: Profile, route: Route, ids: Identities, trace?:
     let status = 0,
       requestId: string | undefined,
       wait = 0;
-    const operation = path.startsWith('messages/msg_') ? right : path.split('?')[0]!.replace('/', '_');
+    const operation = path.endsWith('/delivery') ? 'delivery' : operationName(path, right);
     try {
       const identity = ids[right];
       if (!identity) throw trust(ids.faults?.[right] ?? 'missing');
@@ -441,6 +466,7 @@ export function connect(profile: Profile, route: Route, ids: Identities, trace?:
   return {
     async discovery(part: 'read' | 'write' | 'all' | 'status' | 'events' | 'cancel' = 'all') {
       if (ip) await checkPrivateAddress();
+      let writer: Capabilities | undefined;
       let end = Infinity,
         retentionDays = Infinity,
         quota: Capabilities['quota'] | undefined;
@@ -476,10 +502,15 @@ export function connect(profile: Profile, route: Route, ids: Identities, trace?:
         expiry.set(right, Math.min(until, Date.parse(cap.credentialExpiresAt)));
         end = Math.min(end, expiry.get(right)!);
         retentionDays = Math.min(retentionDays, cap.retentionDays);
-        quota = cap.quota;
+        if (right === 'messages.write') writer = cap;
+        if (!quota || cap.quota.revision >= quota.revision) quota = cap.quota;
       }
       check(quota);
-      return { end, perMinute: route.perMinute, perHour: route.perHour, retentionDays, quota };
+      return {
+        end, perMinute: route.perMinute, perHour: route.perHour, retentionDays, quota,
+        ...(writer?.classifications && { classifications: writer.classifications }),
+        ...(writer?.oneClickOrigins && { oneClickOrigins: writer.oneClickOrigins }),
+      };
     },
     validate(body: string) {
       check(body && Buffer.byteLength(body) <= 32768);
@@ -524,6 +555,10 @@ export function connect(profile: Profile, route: Route, ids: Identities, trace?:
       );
     },
     status: (id: string) => byId(id, false),
+    delivery(id: string) {
+      check(valid(id, idPattern));
+      return call<Delivery>('messages.read', 'messages/' + id + '/delivery', (data) => deliveryProof(id, data));
+    },
     cancel: (id: string) => byId(id, true),
     events(after?: string) {
       check(after === undefined || valid(after, cursor));

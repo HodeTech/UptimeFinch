@@ -1,7 +1,7 @@
 // The previews use the same renderer as the private writer. No network or credentials.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
-import { render, templateVersion } from '../src/release/hodeconnect/content.ts';
+import { render, templateVersion, templateProfiles, classification } from '../src/release/hodeconnect/content.ts';
 import templates from '../src/release/hodeconnect/templates.json' with { type: 'json' };
 import { copy } from '../src/release/subscribers/views.ts';
 import { escapeHtml as esc } from '../src/web/html.ts';
@@ -53,6 +53,9 @@ function writeSamples(name, data) {
   writeFileSync(directory + '/' + name + '.json', JSON.stringify(data, null, 2) + '\n');
 }
 writeSamples('direct-v2', examples);
+writeSamples('classifications-v2', Object.keys(templates).map((key) => ({
+  profile: templateProfiles[key], ...classification(key),
+})));
 writeSamples('subscriber-copy', drafts);
 
 function card(entry) {

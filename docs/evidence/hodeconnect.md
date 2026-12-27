@@ -6,6 +6,8 @@
 
 **Hold hosted opening.** The local integration and synthetic exercise passed. The shared CX33 stays in maintenance. Preserve the installed pilot and subscriber delivery hold. See [PR 9 review and verification](pr-9-remediation.md) for the subsequent findings, including the failed SonarCloud gate at `d180c58` and passing reassessment at `6f03b2c`. Earlier Master results apply only to their own revision.
 
+The following observations belong to the earlier producer. See the [M4f qualification](hodeconnect-m4f.md) for the successor contract and its remaining gates.
+
 ## Revisions and independent review
 
 - Baseline UptimeFinch `596a2a4`. HodeConnect `7937775cd39571388b7abdc15ee44fdae268b1ed`, `docs/integrations/README.md`, 14 linked guides and `contracts/v2.openapi.json` 2.0.0. The paired check extracts this revision into a temporary directory and builds offline with local PostgreSQL 18 and a synthetic sink. No private routing, user data or external provider required.

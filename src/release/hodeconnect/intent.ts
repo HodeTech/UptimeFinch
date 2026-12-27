@@ -2,7 +2,7 @@ import { randomToken } from '../../lib/crypto.ts';
 import { PLANS } from '../../domain/plans.ts';
 import { check, day, email, mailbox, minute, type Store } from '../core.ts';
 import { activeStaff, operationAllowed, type OperationAuthority } from './operations.ts';
-import { render, edition, type Variables, type CodeKind } from './content.ts';
+import { render, edition, classification, type Variables, type CodeKind } from './content.ts';
 import { canRecover } from '../accounts/recovery.ts';
 import { accepting } from '../admissions/entry.ts';
 import { liveDisplay, dependencyDeadlines } from '../monitoring/history.ts';
@@ -38,6 +38,7 @@ export interface Job {
   intentKey: string | null;
   policyRevision: number;
   locale: Locale;
+  edition: string;
   checks: number;
   cancelCheck: number;
   result: string | null;
@@ -62,16 +63,22 @@ export interface Job {
 export function registerFeed(store: Store, scope: string) {
   store.db.run('INSERT OR IGNORE INTO hc_feed(scope) VALUES(?)', [scope]);
 }
+export function registerProfile(store: Store, scope: string, purpose: Profile) {
+  registerFeed(store, scope);
+  store.db.run(`INSERT OR IGNORE INTO hc_profile(scope,purpose,writeRetry)
+    SELECT scope,?,writeRetry FROM hc_feed WHERE scope=?`, [purpose, scope]);
+}
 export function blocked(store: Store, scope: string, recipient: string) {
   return !!store.db.get(
     "SELECT 1 FROM hc_stop WHERE recipient=? AND (scope=? OR reason IN ('complained','suppressed'))",
     [recipient, scope]
   );
 }
-export function allowedAddress(store: Store, scope: string, to: string) {
+export function allowedAddress(store: Store, scope: string, to: string, profile: Profile) {
   if (scope.endsWith('/production') || /@(?:[a-z0-9-]+\.)*(?:example\.(?:org|com|net)|test|invalid)$/u.test(to))
     return true;
-  registerFeed(store, scope);
+  registerProfile(store, scope, profile);
+  store.db.run('UPDATE hc_profile SET syntheticDrops=syntheticDrops+1 WHERE scope=? AND purpose=?', [scope, profile]);
   store.db.run('UPDATE hc_feed SET syntheticDrops=syntheticDrops+1 WHERE scope=?', [scope]);
   return false;
 }
@@ -95,9 +102,9 @@ export function enqueue(store: Store, intent: MailIntent) {
   const expires = Math.floor(Math.min(deadline, now + minutes * minute) / 1000) * 1000;
   if (expires <= now + 5000) return;
   check(store.db.raw.isTransaction && email(to) === to);
-  if (!allowedAddress(store, route.scope, to)) return;
+  if (!allowedAddress(store, route.scope, to, profile)) return;
   const recipient = store.hash('hc-recipient', to);
-  registerFeed(store, route.scope);
+  registerProfile(store, route.scope, profile);
   if (blocked(store, route.scope, recipient)) return;
   const key = randomToken(24);
   const id = randomToken(24);
@@ -107,6 +114,9 @@ export function enqueue(store: Store, intent: MailIntent) {
     sender: { profile, address: route.address },
     to: [{ address: to }],
     content: render(language, variables),
+    ...(route.classify?.includes(variables.kind) && {
+      classification: classification(variables.kind),
+    }),
     reference: id,
     expiresAt: new Date(expires).toISOString().replace('.000Z', 'Z'),
   });

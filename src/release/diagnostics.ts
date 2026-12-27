@@ -218,6 +218,17 @@ export function diagnostics(admin: Hono, store: Store, m: Telemetry) {
       feed_seconds: tr('Last poll (s ago)', 'Son sorgu (sn önce)'),
       lag_seconds: tr('Event delay (s)', 'Olay gecikmesi (sn)'),
       identity_seconds: tr('Credential lifetime (s)', 'Kimliğin kalan süresi (sn)'),
+      provider_evidence: tr('Provider acceptance times', 'Sağlayıcı kabul zamanı bulunan'),
+      delivery_evidence: tr('Delivery times', 'Teslim zamanı bulunan'),
+      evidence_errors: tr('Evidence unavailable', 'Kanıt alınamadı'),
+      cancelling: tr('Cancellation requested', 'İptal istendi'),
+      cancelled: tr('Cancelled', 'İptal edildi'),
+      unknown: tr('Outcome unknown', 'Sonucu belirsiz'),
+      classification_held: tr('Awaiting content permission', 'İçerik izni bekleyen'),
+      quota_revision: tr('Quota revision', 'Kota sürümü'),
+      quota_warning: tr('Quota in warning mode', 'Kota uyarı modunda'),
+      quota_enforced: tr('Quota enforced', 'Kota uygulanıyor'),
+      rate_limited: tr('Rate limited', 'Hız sınırı uygulandı'),
       unmatched: tr('Unmatched events', 'Eşleşmeyen olaylar'),
     };
     labels.hodeconnect_attention = tr('Email needs attention', 'E-posta kontrolü gerekli');
@@ -225,7 +236,8 @@ export function diagnostics(admin: Hono, store: Store, m: Telemetry) {
     switches.add('hodeconnect_warning');
     switches.add('hodeconnect_attention');
     for (const [profile, channel] of Object.entries(channels)) {
-      switches.add('hc_' + profile + '_held');
+      for (const flag of ['held', 'quota_warning', 'quota_enforced', 'rate_limited'])
+        switches.add('hc_' + profile + '_' + flag);
       for (const [key, label] of Object.entries(stats))
         labels['hc_' + profile + '_' + key] = channel + ' · ' + label;
     }

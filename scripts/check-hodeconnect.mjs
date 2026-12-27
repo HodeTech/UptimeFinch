@@ -1,9 +1,9 @@
 // Paired offline exercise. Nothing is installed or written in the HodeConnect checkout.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { randomBytes, X509Certificate } from 'node:crypto';
+import { createHash, randomBytes, X509Certificate } from 'node:crypto';
 import { once } from 'node:events';
-import { accessSync, constants, realpathSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, realpathSync, readdirSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, isAbsolute, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -18,12 +18,13 @@ import { render } from '../src/release/hodeconnect/content.ts';
 import { feed, readFeed } from '../src/release/hodeconnect/feed.ts';
 import { worker } from '../src/release/hodeconnect/worker.ts';
 import templates from '../src/release/hodeconnect/templates.json' with { type: 'json' };
+import { exerciseFleet, mailbox } from './m4f-pair.mjs';
 
 assert.equal(process.argv.length, 3, 'Supply the pinned HodeConnect checkout');
 const root = realpathSync(resolve(import.meta.dirname, '../../HodeConnect'));
 assert.equal(realpathSync(process.argv[2]), root, 'Expected the paired sibling checkout');
 const dockerPath = existsSync('/usr/local/bin/docker') ? '/usr/local/bin/docker' : '/usr/bin/docker';
-const revision = '7937775cd39571388b7abdc15ee44fdae268b1ed';
+const revision = '3d318314961e6823193362546b8082c391443c13';
 assert.equal(
   execFileSync('/usr/bin/git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(),
   revision
@@ -72,6 +73,11 @@ async function build(dir) {
   ];
   run('/usr/bin/git', '-C', root, 'archive', '-o', join(dir, 'source.tar'), revision, '--', ...inputs);
   run('/usr/bin/tar', '-xf', 'source.tar');
+  assert.equal(
+    createHash('sha256').update(readFileSync(join(dir, 'contracts/v2.openapi.json'))).digest('hex'),
+    '12be93e7d30f95e460d43f186c764a755900e35f1edeb3140cd13913e61318eb',
+    'M4f contract drift'
+  );
   run(pnpm, 'install', '--offline', '--frozen-lockfile', '--ignore-scripts');
   run(join(dir, 'node_modules/.bin/tsc'));
   const source = (name) => import(pathToFileURL(join(dir, 'dist', name + '.js')).href);
@@ -82,7 +88,14 @@ async function build(dir) {
   const { Store: Service } = await source('src/storage/store');
   const { dispatch } = await source('src/delivery/worker');
   const { Sink } = await source('src/delivery/sink');
-  return { server, certificates, registry, digest, Vault, Service, dispatch, Sink };
+  const { control } = await source('src/access/control');
+  const { verifyPrivileges } = await source('src/access/database');
+  const { applyRules, usage } = await source('src/staff/usage');
+  const { rawAlert } = await source('src/delivery/ses/copies');
+  return {
+    server, certificates, registry, digest, Vault, Service, dispatch, Sink,
+    control, verifyPrivileges, applyRules, usage, rawAlert,
+  };
 }
 
 const token = () => randomBytes(32).toString('base64url');
@@ -119,7 +132,7 @@ const classes = {
   operations: 'transactional',
 };
 
-function fixture(hc, profile, dir) {
+function fixture(hc, profile, dir, { name = profile, members = [profile], classifications, oneClickOrigins } = {}) {
   hc.certificates(dir);
   const expiresAt = utc(Date.now() + 3600000);
   for (const right of rights) {
@@ -138,17 +151,18 @@ function fixture(hc, profile, dir) {
     {
       organization: 'hodetech',
       project: 'uptimefinch',
-      app: profile,
+      app: name,
       environment: 'development',
       enabled: true,
       from: { [transport]: address },
-      route: { type: 'sink' },
+      route: { type: 'sink', ...(oneClickOrigins && { oneClickOrigins }) },
       messaging: {
         revision: 1,
         copies: false,
         managed: false,
         schedule: false,
-        senders: [{ profile, address, transport, class: classes[profile] }],
+        senders: members.map((p) => ({ profile: p, address, transport, class: classes[p] })),
+        ...(classifications && { classifications }),
       },
       workload: certificate.fingerprint256.replaceAll(':', '').toLowerCase(),
       credentials: rights.map((right) => ({
@@ -346,9 +360,9 @@ async function messages(profile, route, client, deliver) {
   return lastId;
 }
 
-async function exercise(hc, service, profile, priorId, scratch) {
+async function lab(hc, service, scratch, profile, options, run) {
   const dir = mkdtempSync(join(scratch, 'tls-'));
-  const { app, ids, address } = fixture(hc, profile, dir);
+  const { app, ids, address } = fixture(hc, profile, dir, options);
   await service.ready(app);
   const api = hc.server([app], service, undefined, dir);
   try {
@@ -356,13 +370,24 @@ async function exercise(hc, service, profile, priorId, scratch) {
     await once(api, 'listening');
     const route = {
       origin: 'https://127.0.0.1:' + api.address().port,
-      scope: 'hodetech/uptimefinch/' + profile + '/development',
+      scope: 'hodetech/uptimefinch/' + app.app + '/development',
       mode: 'send',
       address,
       policyRevision: 1,
       perMinute: 600,
       perHour: 50,
+      ...(options && { eventOwner: profile }),
     };
+    return await run({ app, ids, route, api });
+  } finally {
+    api.close();
+    api.closeAllConnections();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+async function exercise(hc, service, profile, priorId, run) {
+  return run(profile, undefined, async ({ app, ids, route }) => {
     validateRoutes({ [profile]: route }, true);
     const client = connect(profile, route, ids);
     const limits = await client.discovery();
@@ -372,34 +397,22 @@ async function exercise(hc, service, profile, priorId, scratch) {
     assert.equal(limits.perHour, route.perHour);
     if (priorId) await assert.rejects(client.status(priorId), { status: 404, code: 'missing' });
     await denials(profile, route, ids);
-    // Retain only this in-memory synthetic envelope for end-to-end content checks.
-    class Mailbox extends hc.Sink {
-      async sendOnce(mail) {
-        this.mail = mail;
-        return super.sendOnce(mail);
-      }
-    }
-    async function deliver() {
-      const sink = new Mailbox();
-      assert.equal(await hc.dispatch(service, app, sink), true);
-      return sink.mail;
-    }
-    if (profile === 'accounts') await login(route, client, deliver);
-    const id = await messages(profile, route, client, deliver);
-    assert.equal(await hc.dispatch(service, app, new hc.Sink()), false);
+    const sink = mailbox(hc, service, app);
+    if (profile === 'accounts') await login(route, client, sink.deliver);
+    const id = await messages(profile, route, client, sink.deliver);
+    await sink.empty(samples[profile].length * 2 + Number(profile === 'accounts'));
     console.log(profile, '·', samples[profile].length * 2, 'EN/TR sink deliveries and REST v2 checks passed');
     return id;
-  } finally {
-    api.close();
-    api.closeAllConnections();
-    rmSync(dir, { recursive: true, force: true });
-  }
+  });
 }
 
 async function database(scratch, port, password) {
   const db = { host: '127.0.0.1', port, database: 'postgres', ssl: false, connectionTimeoutMillis: 2000 };
   const admin = new pg.Pool({ ...db, user: 'postgres', password });
   const runtime = token();
+  const api = token();
+  const operator = token();
+  const reports = token();
   try {
     for (let i = 0; i < 60; i++) {
       try {
@@ -413,24 +426,52 @@ async function database(scratch, port, password) {
     await admin.query(
       'create role hm_migrator nosuperuser nobypassrls noinherit; grant create on database postgres to hm_migrator; grant create on schema public to hm_migrator;'
     );
-    for (let n = 1; n <= 12; n++) {
-      const sql = readFileSync(join(scratch, 'db', String(n).padStart(3, '0') + '.sql'), 'utf8');
+    const migrations = Array.from({ length: 13 }, (_, i) => String(i + 1).padStart(3, '0') + '.sql');
+    const files = readdirSync(join(scratch, 'db')).filter((file) => /^\d+\.sql$/u.test(file));
+    assert.deepEqual(files.sort((a, b) => a.localeCompare(b)), migrations, 'Review M4f database migrations');
+    for (const name of migrations) {
+      const sql = readFileSync(join(scratch, 'db', name), 'utf8');
       await admin.query('SET ROLE hm_migrator;\n' + sql + '\nRESET ROLE;');
     }
-    // A disposable non-owner role for the combined API and synthetic worker, with row isolation enabled.
+    // The HTTP service only gets the producer's API rights, not worker, control or reporting privileges.
+    await admin.query(`create role hm_operator login password '${operator}' nosuperuser nobypassrls noinherit;
+      create role hm_api login password '${api}' nosuperuser nobypassrls noinherit;
+      create role hm_platform nologin; create role hm_inbox nologin; create role hm_worker nologin;
+      create role hm_reports login password '${reports}' nosuperuser nobypassrls noinherit;`);
+    for (const name of ['roles.sql', 'operator.sql', 'reports.sql']) {
+      await admin.query(readFileSync(join(scratch, 'db', name), 'utf8'));
+    }
+    // Synthetic sink settlement also records feedback. Non-deployment transactions lazily initialize
+    // the stream and publish capacity limits. Keep all other rights pinned to the producer's role file.
     await admin.query(`create role hodeconnect login password '${runtime}' nosuperuser nobypassrls noinherit;
-      grant select,insert,update(sequence,floor,catalog_generation,catalog_digest,payload_version,
-        messaging_revision,messaging_pin) on hm_stream to hodeconnect;
-      grant select,insert,update on hm_message to hodeconnect;
-      grant select,insert on hm_submission,hm_event,hm_evidence,hm_suppression,hm_key,hm_catalog_revision,
-        hm_template_version,hm_template_change,hm_review,hm_attempt_receipt to hodeconnect;
-      grant select on hm_design,hm_rules,hm_binding,hm_control,hm_ledger,hm_gate,hm_intake,hm_asset to hodeconnect;
-      grant execute on function hm_check,hm_trust,hm_budget,hm_publish,hm_policies,hm_window,
-        hm_safety,hm_lock_limits,hm_reserve,hm_resolve to hodeconnect;`);
+      grant hm_worker,hm_inbox to hodeconnect with inherit true, set false;
+      grant execute on function hm_publish to hodeconnect;
+      grant insert(scope,key_check,safety) on hm_stream to hodeconnect;`);
   } finally {
     await admin.end();
   }
-  return new pg.Pool({ ...db, user: 'hodeconnect', password: runtime });
+  const apiPool = new pg.Pool({ ...db, user: 'hm_api', password: api });
+  try {
+    const { rows } = await apiPool.query(`SELECT current_user='hm_api'
+      AND NOT pg_has_role('hm_migrator','MEMBER')
+      AND has_column_privilege('hm_delivery','cancel_requested','SELECT')
+      AND has_column_privilege('hm_delivery','accepted','SELECT')
+      AND has_column_privilege('hm_delivery','delivered','SELECT')
+      AND has_column_privilege('hm_message','cancel_requested','SELECT')
+      AND has_column_privilege('hm_message','cancel_requested','UPDATE')
+      AND has_column_privilege('hm_stream','last_api_at','UPDATE')
+      AND has_column_privilege('hm_stream','last_feed_at','UPDATE') AS ready`);
+    assert.equal(rows[0].ready, true);
+    return {
+      pool: new pg.Pool({ ...db, user: 'hodeconnect', password: runtime }),
+      api: apiPool,
+      operator: new pg.Pool({ ...db, user: 'hm_operator', password: operator }),
+      reports: new pg.Pool({ ...db, user: 'hm_reports', password: reports }),
+    };
+  } catch (error) {
+    await apiPool.end();
+    throw error;
+  }
 }
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'uf-hodeconnect-')));
@@ -464,23 +505,28 @@ try {
     stage = 'PostgreSQL 18';
     const endpoint = local('port', container, '5432/tcp');
     assert.match(endpoint, /^127\.0\.0\.1:\d+$/u);
-    const pool = await database(scratch, Number(endpoint.split(':')[1]), env.POSTGRES_PASSWORD);
+    const db = await database(scratch, Number(endpoint.split(':')[1]), env.POSTGRES_PASSWORD);
     try {
-      const service = new hc.Service(pool, new hc.Vault(randomBytes(32)));
+      const vault = new hc.Vault(randomBytes(32));
+      const service = new hc.Service(db.pool, vault);
+      assert.equal(await hc.verifyPrivileges(db.api, 'api'), true);
+      const run = lab.bind(null, hc, new hc.Service(db.api, vault), scratch);
       let previous;
       for (const profile of profiles) {
         stage = profile;
-        previous = await exercise(hc, service, profile, previous, scratch);
+        previous = await exercise(hc, service, profile, previous, run);
       }
+      stage = 'M4f fleet';
+      await exerciseFleet(hc, db, service, vault, run);
     } finally {
-      await pool.end();
+      await Promise.all(Object.values(db).map((pool) => pool.end()));
     }
   } finally {
     local('rm', '-f', container);
   }
 } catch (error) {
   // Never print envelopes, credentials or database diagnostics on a failed assertion.
-  const location = error.stack?.match(/check-hodeconnect\.mjs:\d+:\d+/u)?.[0];
+  const location = error.stack?.match(/(?:check-hodeconnect|m4f-pair|m4f-subscriber)\.mjs:\d+:\d+/u)?.[0];
   console.error('Paired HodeConnect check failed at', stage, location ?? '');
   process.exitCode = 1;
 } finally {

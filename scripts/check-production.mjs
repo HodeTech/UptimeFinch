@@ -303,7 +303,9 @@ try {
     scope: 'hodetech/uptimefinch/' + profile + '/development',
     address: profile + '@example.org', policyRevision: 1, perMinute: 60, perHour: 5,
   });
-  const connected = { ...JSON.parse(pilot), operations: true, hodeConnect: { accounts: route('accounts'), operations: route('operations') } };
+  const connected = { ...JSON.parse(pilot), operations: true, hodeConnect: {
+    accounts: { ...route('accounts'), classify: ['verify-account'] }, operations: route('operations'),
+  } };
   delete connected.mailKey;
   writeFileSync(settingsPath, JSON.stringify(connected));
   await start('writer', true);
@@ -312,6 +314,8 @@ try {
   const refused = mail.prepare("SELECT 1 FROM hc_feed WHERE scope=? AND fault='trust_missing'");
   for (let n = 0; n < 100 && !refused.get(connected.hodeConnect.accounts.scope); n++) await wait(30);
   assert.ok(refused.get(connected.hodeConnect.accounts.scope));
+  for (const [profile, { scope }] of Object.entries(connected.hodeConnect))
+    assert.ok(mail.prepare("SELECT 1 FROM hc_profile WHERE scope=? AND purpose=? AND acceptedTotal=0 AND deliveredTotal=0").get(scope, profile));
   if (offered.length) assert.ok(mail.prepare("SELECT 1 FROM hc_outbox WHERE api=2 AND purpose='accounts' AND attempts=0 AND payload IS NOT NULL").get());
   mail.close();
   assert.ok(!existsSync(dir + '/state/sending'));
@@ -340,6 +344,7 @@ try {
   assert.equal(commercial.prepare("SELECT name FROM schema_migrations WHERE version=22").get().name, 'hodeconnect-rest-v2');
   assert.equal(commercial.prepare("SELECT name FROM schema_migrations WHERE version=23").get().name, 'mail-delivery-controls');
   assert.equal(commercial.prepare("SELECT name FROM schema_migrations WHERE version=24").get().name, 'mail-reconciliation');
+  assert.equal(commercial.prepare("SELECT name FROM schema_migrations WHERE version=25").get().name, 'mail-delivery-evidence');
   commercial.close();
   const result = validate();
   assert.equal(result.status, 0, result.stderr);

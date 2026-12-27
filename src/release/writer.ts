@@ -288,9 +288,18 @@ if (!import.meta.sharedCX33 && settings.hodeConnect) {
   for (const profile of profiles) {
     const route = settings.hodeConnect[profile];
     if (!route) continue;
-    const task = mailWorker(store, profile, () => connect(profile, route, loadIdentities(profile),
+    const owner = route.eventOwner ?? profile;
+    const task = mailWorker(store, profile, (part) => connect(profile, route, loadIdentities(part === 'write' ? profile : owner),
       (operation,status,ms,id) => metrics.mail(profile,operation,status,ms,id)), () => !maintenance && recovering(true));
-    schedule('hc_'+profile, 400, task);
+    const name = 'hc_' + profile;
+    schedule(name, 400, task.work);
+    schedule(name + '_cancel', 400, task.cancel);
+    schedule(name + '_lookup', 600, task.lookup);
+    schedule(name + '_status', 600, task.status);
+    if (profile === owner) {
+      schedule(name + '_events', 400, task.events);
+      schedule(name + '_proof', 1000, task.proof);
+    }
   }
 }
 if (!send && settings.hodeConnect && db.get("SELECT 1 FROM letters WHERE state='queued' AND expires>?", [store.now]))

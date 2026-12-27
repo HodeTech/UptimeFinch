@@ -58,6 +58,27 @@ const restorePolicy = config.monitoring
   : undefined;
 if (restorePolicy) validateMonitoringSettings(config, restorePolicy.hosts);
 const key = new Store(':memory:', config);
+function validateClassification(value: unknown, edition: unknown, revision: number) {
+  if (value === undefined) return; // Unclassified, already sealed retries remain valid.
+  check(revision >= 25 && value && typeof value === 'object' && Object.keys(value).length === 2);
+  check('key' in value && typeof value.key === 'string' && 'version' in value && typeof value.version === 'string');
+  // knownEdition below checks both the template catalog and its owning profile.
+  check(/^[1-9]\d{0,8}$/u.test(value.version) && value.key + '/' + value.version === edition);
+}
+function validateMailEvidence(database: DatabaseSync) {
+  check(!database.prepare(`SELECT 1 FROM hc_profile WHERE purpose NOT IN ('accounts','alerts','billing','operations')
+    OR acceptedTotal<0 OR deliveredTotal<0 OR syntheticDrops<0 OR writeRetry<0 OR writeFailures<0
+    OR lookupRetry<0 OR lookupFailures<0`).get());
+  check(!database.prepare(`SELECT 1 FROM hc_cursor WHERE length(digest)<>64 OR digest GLOB '*[^0-9a-f]*'
+    OR typeof(seen)<>'integer' OR seen<0`).get());
+  check(!database.prepare(`SELECT 1 FROM hc_proof p LEFT JOIN hc_outbox j ON j.id=p.job JOIN hc_feed f ON f.scope=p.scope
+    WHERE j.scope<>p.scope OR j.api<>2 OR j.message IS NULL OR p.generation<>f.generation
+    OR typeof(p.attempts)<>'integer' OR p.attempts<0 OR typeof(p.due) NOT IN ('integer','null')
+    OR p.due<0 OR (j.reason='review_closed' AND p.due IS NOT NULL)
+    OR typeof(p.providerAcceptedAt) NOT IN ('integer','null') OR typeof(p.deliveredAt) NOT IN ('integer','null')
+    OR p.state NOT IN ('scheduled','queued','retry_wait','dispatching','unknown','submitted','delayed',
+      'delivered','bounced','complained','suppressed','failed','expired','cancelled')`).get());
+}
 function companion(name: string, schema: typeof ledgerSchema, inspect: (copy: DatabaseSync) => void) {
   const path = dir + '/' + name + '.sqlite';
   check(lstatSync(path).isFile());
@@ -314,6 +335,7 @@ try {
       if (row.payload) {
         const sealed = JSON.parse(key.open('hc-body/' + row.id, String(row.payload)));
         const data = JSON.parse(sealed.body);
+        validateClassification(data.classification, row.edition, revision);
         check(
           data.sender.profile === row.purpose &&
             data.reference === row.id &&
@@ -329,6 +351,8 @@ try {
         } else
           check(
             row.api === 2 &&
+              data.template === undefined &&
+              data.unsubscribe === undefined &&
               data.to.length === 1 &&
               data.content.locale === row.locale &&
               key.hash('hc-recipient', data.to[0].address) === row.recipient &&
@@ -361,6 +385,7 @@ try {
       .iterate())
       check(key.hash('hc-key', key.open('hc-key/' + row.id, String(row.intentKey))) === row.keyHash);
   }
+  if (revision >= 25) validateMailEvidence(db);
   check(!db.prepare('SELECT count(*) FROM events HAVING count(*)<>max(seq)-min(seq)+1').get());
   for (const [scope, sql] of [
     ['factor/', "SELECT id,factor AS sealed FROM principals WHERE portal='management'"],

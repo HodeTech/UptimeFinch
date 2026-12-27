@@ -47,7 +47,7 @@ import { escapeHtml as esc } from '../web/html.ts';
 import { portalHead } from '../web/portal.ts';
 import { mountPortalAssets } from '../web/portal-assets.ts';
 
-import { mailSchema, restMailSchema, mailControlsSchema, mailRecoverySchema } from './hodeconnect/schema.ts';
+import { mailSchema, restMailSchema, mailControlsSchema, mailRecoverySchema, mailEvidenceSchema } from './hodeconnect/schema.ts';
 import { validateRoutes, type Routes } from './hodeconnect/catalog.ts';
 
 export const origins = {
@@ -312,6 +312,7 @@ export const migrationsForRelease = [
   { version: 22, name: 'hodeconnect-rest-v2', sql: restMailSchema },
   { version: 23, name: 'mail-delivery-controls', sql: mailControlsSchema },
   { version: 24, name: 'mail-reconciliation', sql: mailRecoverySchema },
+  { version: 25, name: 'mail-delivery-evidence', sql: mailEvidenceSchema },
 ];
 export const schemaFingerprint = sha256Hex(JSON.stringify(migrationsForRelease));
 function validateInvitations(invitations: readonly Invitation[], staff: readonly Staff[]) {
