@@ -31,7 +31,7 @@ function plannedRegistrations(manifest: OnboardingManifest): RegistrationPlan[] 
 export function loadOnboardingManifest(path: string | URL): OnboardingManifest {
   const file = statSync(path);
   if (!file.isFile() || file.size > MAX_MANIFEST_BYTES) invalid('manifest', 'expected a regular JSON file of up to 64 KiB');
-  return parseOnboardingManifest(readFileSync(path, 'utf8'));
+  return parseOnboardingManifest(new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(path)));
 }
 
 function syntheticPage(manifest: OnboardingManifest, port: number): SyntheticPage {

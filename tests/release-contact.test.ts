@@ -213,3 +213,85 @@ test('validation and throttling keep an editable email and route the language li
     assert.equal(result.match(/aria-invalid/gu)?.length, 1);
   }
 });
+
+test('stale contact offers return a localized, editable draft without creating a ticket or notifying staff', async (t) => {
+  for (const lang of ['en', 'tr']) {
+    const { request, store } = release(t);
+    const submit = (subject: string, plan: string) => request('site', '/contact?lang=' + lang, { ...message, subject, plan });
+    store.rehearsalHolds = ['team'];
+    const response = await submit('plans', 'team');
+    assert.equal(response.status, 409);
+    const html = await response.text();
+    assert.match(html, lang === 'en' ? /paused/ : /duraklatıldı/);
+    assert.match(html, /Hello &lt;b&gt;team&lt;\/b&gt; &amp; support/);
+    assert.match(html, /Ada@customer.test/);
+    assert.doesNotMatch(html, /value="team"/);
+    store.rehearsalHolds = ['launch', 'team', 'scale'];
+    for (const [subject, plan] of [['pilot', ''], ['plans', 'custom']] as const) {
+      const paused = await submit(subject, plan);
+      assert.equal(paused.status, 409);
+      assert.doesNotMatch(await paused.text(), /value="(?:pilot|custom|team|launch|scale)"/);
+    }
+    assert.equal(store.db.get('SELECT 1 FROM contacts'), undefined);
+    assert.equal(store.db.get('SELECT 1 FROM letters'), undefined);
+    assert.equal((await submit('general', '')).status, 201);
+    store.rehearsalHolds = ['team'];
+    assert.equal((await submit('pilot', 'launch')).status, 201);
+  }
+});
+
+test('the staff inbox distinguishes scheduled mail, review and intentional stops from failed delivery', async (t) => {
+  const { request, store, signIn } = release(t);
+  const staff = await signIn('admin', 'alice@one.test');
+  await request('site', '/contact', message);
+  const { db } = store;
+  const id = db.get<{ id: string }>('SELECT id FROM contacts')!.id;
+  db.run("INSERT INTO hc_feed(scope) VALUES('local')");
+  db.run(`INSERT INTO hc_outbox(id,scope,purpose,business,recipient,series,created,expires,due,related)
+    VALUES('ticket','local','support-inquiry','ticket','recipient','series',1,2,1,?)`, [store.hash('hc-inquiry', id)]);
+  for (const [state, reason, label] of [
+    ['scheduled', null, 'Scheduled'], ['review', 'restore', 'Needs review'],
+    ['stopped', 'prior_api', 'Stopped'], ['stopped', 'restore', 'Stopped'],
+    ['stopped', 'provider', 'Delivery failed'], ['stopped', 'review_closed', 'Stopped'],
+    ['queued', 'reconcile_missing', 'Needs review'], ['submitted', 'reconcile_conflict', 'Needs review'],
+    ['pending', 'classification', 'On hold'],
+  ] as const) {
+    db.run("UPDATE hc_outbox SET state=?,reason=? WHERE id='ticket'", [state, reason]);
+    const html = await (await staff.get('/inbox?id=' + id)).text();
+    assert.ok(html.includes(label), label);
+    if (label !== 'Delivery failed') assert.doesNotMatch(html, /Delivery failed/);
+  }
+});
+
+test('the inbox distinguishes delivery evidence, cancellation and unknown outcomes in both languages', async (t) => {
+  const { request, store, signIn } = release(t);
+  const staff = await signIn('admin', 'alice@one.test');
+  await request('site', '/contact', message);
+  const { db } = store;
+  const id = db.get<{ id: string }>('SELECT id FROM contacts')!.id;
+  db.run("INSERT INTO hc_feed(scope) VALUES('local')");
+  db.run(`INSERT INTO hc_outbox(id,scope,purpose,business,recipient,series,created,expires,due,related,api)
+    VALUES('ticket','local','operations','ticket','recipient','series',1,2,1,?,2)`, [store.hash('hc-inquiry', id)]);
+  db.run("INSERT INTO hc_proof(job,scope,generation) VALUES('ticket','local',1)");
+  async function labels(en: string, tr: string) {
+    for (const [lang, label] of [['en', en], ['tr', tr]] as const) {
+      const html = await (await staff.get('/inbox?id=' + id + '&lang=' + lang)).text();
+      assert.ok(html.includes(label + ' 1'), label);
+    }
+  }
+  db.run('UPDATE hc_outbox SET uncertain=1');
+  await labels('Outcome unknown', 'Sonuç belirsiz');
+  db.run("UPDATE hc_outbox SET uncertain=0,state='queued',admitted=1");
+  await labels('Accepted by HodeConnect', 'HodeConnect kabul etti');
+  db.run('UPDATE hc_outbox SET cancel=1');
+  await labels('Cancellation requested', 'İptal istendi');
+  db.run("UPDATE hc_outbox SET reason='reconcile_missing'");
+  await labels('Needs review', 'İnceleme gerekiyor');
+  db.run("UPDATE hc_outbox SET reason=NULL,state='cancelled'");
+  await labels('Cancelled', 'İptal');
+  db.run("UPDATE hc_outbox SET state='submitted',cancel=0");
+  db.run('UPDATE hc_proof SET providerAcceptedAt=2');
+  await labels('Accepted by provider', 'Sağlayıcı kabul etti');
+  db.run('UPDATE hc_proof SET deliveredAt=3');
+  await labels('Delivered to mail server', 'Posta sunucusuna iletildi');
+});

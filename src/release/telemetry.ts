@@ -4,9 +4,14 @@ import { monitorEventLoopDelay, performance } from 'node:perf_hooks';
 import type { Hono } from 'hono';
 import { AppError } from '../lib/errors.ts';
 
-type Trace = { id: string; failure?: string; source?: string; effects: string[]; parent?: string };
+type OneClick = 'applied' | 'replayed' | 'invalid' | 'temporary';
+type Trace = { id: string; failure?: string; source?: string; effects: string[]; parent?: string; oneClick?: OneClick };
 const context = new AsyncLocalStorage<Trace>();
 export const current = () => context.getStore();
+export function oneClickOutcome(result: OneClick) {
+  const trace = current();
+  if (trace) trace.oneClick = result;
+}
 export function effect(action: string) {
   const trace = current();
   if (trace && /^[a-z_]{1,30}$/u.test(action) && trace.effects.length < 5) trace.effects.push(action);
@@ -80,10 +85,16 @@ function routeLabel(path: string) {
   if (paths.has(path)) return path.slice(1).replace('/', '_') || 'home';
   return path.startsWith('/ui/') ? 'asset' : 'other';
 }
+function traceError(trace: Trace, name: string, status: number | string) {
+  if (typeof status !== 'number') return ['failed', 'held', 'stale', 'unconfirmed'].includes(status);
+  const paused = name.endsWith('_paused_write') || trace.effects.includes('access_held');
+  return status >= 500 && !(status === 503 && !trace.failure && paused);
+}
 const buckets = [0.01, 0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10, Infinity];
 type Row = { count: number; total: number; hits: number[]; errors: number; rejections: number };
 export class Telemetry {
   private readonly rows = new Map<string, Row>();
+  private readonly oneClick = { applied: 0, replayed: 0, invalid: 0, temporary: 0 };
   private readonly lag = monitorEventLoopDelay({ resolution: 25 });
   private last = performance.eventLoopUtilization();
   private gauges: Record<string, number> = {};
@@ -115,6 +126,7 @@ export class Telemetry {
   private lastError = 0;
   private finish(trace: Trace, name: string, start: number, status: number | string) {
     if (status === 'idle') return;
+    if (trace.oneClick) this.oneClick[trace.oneClick]++;
     const seconds = (performance.now() - start) / 1000;
     const row = this.rows.get(name) ?? { count: 0, total: 0, hits: buckets.map(() => 0), errors: 0, rejections: 0 };
     this.rows.set(name, row);
@@ -123,15 +135,7 @@ export class Telemetry {
     buckets.forEach((le, i) => {
       if (seconds <= le) row.hits[i] = row.hits[i]! + 1;
     });
-    const error =
-      typeof status === 'number'
-        ? status >= 500 &&
-          !(
-            status === 503 &&
-            !trace.failure &&
-            (name.endsWith('_paused_write') || trace.effects.includes('access_held'))
-          )
-        : ['failed', 'held', 'stale', 'unconfirmed'].includes(status);
+    const error = traceError(trace, name, status);
     if (error) {
       row.errors++;
       this.lastError = Date.now() / 1000;
@@ -202,6 +206,12 @@ export class Telemetry {
       }
     });
   }
+  mail(profile: string, operation: string, status: number, ms: number, requestId?: string) {
+    const trace: Trace = { id: randomUUID(), parent: current()?.id, effects: [] };
+    if (requestId && /^req_[\w-]{1,92}$/u.test(requestId)) trace.effects.push(requestId);
+    const name = 'hc_' + profile + '_' + operation.replaceAll('.', '_');
+    this.finish(trace, name, performance.now() - ms, status || 503);
+  }
   dashboard() {
     return {
       rows: Array.from(this.rows, ([name, r]) => ({
@@ -232,6 +242,9 @@ export class Telemetry {
         `uptimefinch_rejections_total{${labels}} ${r.rejections}`
       );
     }
+    lines.push('# TYPE uptimefinch_one_click_total counter');
+    for (const [result, count] of Object.entries(this.oneClick))
+      lines.push(`uptimefinch_one_click_total{result="${result}"} ${count}`);
     for (const [k, v] of Object.entries(this.gauges)) if (Number.isFinite(v)) lines.push(`uptimefinch_${k} ${v}`);
     return lines.join('\n') + '\n';
   }

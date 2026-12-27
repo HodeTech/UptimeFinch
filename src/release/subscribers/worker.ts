@@ -14,6 +14,7 @@ import { available, guarded, proof, senderIdentity, type Journal } from './journ
 import { claim, finish, reserve, type Intent, type Result } from './ledger.ts';
 import {
   origin,
+  oneClickUrl,
   displayName,
   pageInfo,
   intendedGeneration,
@@ -297,10 +298,10 @@ function message(store: Store, job: Intent, info: PageInfo) {
   let to: string, locale: Language, lines: string[], stage: string;
   const headers: Record<string, string> = {};
   let generation = job.generation!;
-  const link = (action: 'preferences' | 'unsubscribe' | 'deletion' | 'one-click') =>
+  const link = (action: 'preferences' | 'unsubscribe' | 'deletion') =>
     origin +
     '/' +
-    (action === 'one-click' ? 'unsubscribe' : action) +
+    action +
     '?proof=' +
     proof(store, action, generation) +
     '&lang=' +
@@ -338,7 +339,7 @@ function message(store: Store, job: Intent, info: PageInfo) {
     const publication = publicationMessage(store, job, info, generation, base);
     if (typeof publication === 'string') return publication;
     ({ to, locale, stage, lines } = publication);
-    headers['List-Unsubscribe'] = '<' + link('one-click') + '>';
+    headers['List-Unsubscribe'] = '<' + oneClickUrl(store, generation, locale, info.scope.alias) + '>';
     headers['List-Unsubscribe-Post'] = 'List-Unsubscribe=One-Click';
   }
   const labels = copy(locale);

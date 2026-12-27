@@ -8,6 +8,7 @@ import { example } from './example.mjs';
 import { identity } from './identity.mjs';
 import { why, contactPage, closing } from './pages.mjs';
 import { plans } from './offers.mjs';
+import { applicationPlans } from '../src/domain/application-intake.mjs';
 import { setupPreview } from './setup.mjs';
 import { pricing } from './pricing.mjs';
 import { faq, faqPage } from './questions.mjs';
@@ -19,6 +20,9 @@ const applications = release && process.argv.includes('--applications');
 if (release && journey) throw new Error('Choose one destination');
 const shared = process.argv.includes('--shared');
 if (shared && (!release || applications)) throw new Error('Shared host requires the closed release');
+// Shared maintenance has its own informational catalog and no intake links.
+const offered = shared ? undefined : applicationPlans();
+const paused = offered?.length === 0;
 const accounts = journey || release;
 const management = release ? 'https://management.uptimefinch.com' : 'http://localhost:8897';
 const previewDestination = journey ? '../artifacts/journey-site' : 'dist';
@@ -169,7 +173,7 @@ function landing(t, urls) {
       <p>${t('Monitor services automatically, spot outages and share clear updates on your own status page.', 'Hizmetlerinizi otomatik izleyin. Kesintileri tespit edin ve müşterilerinizi kendi durum sayfanızda bilgilendirin.')}</p>
       <div class="hero-actions">
         ${release ? `<a class="button" href="#publishing">${t('How it works', 'Nasıl çalışır?')}</a>` : `<a class="button" href="#demo">${icon('play')}${t('Explore demo','Demoyu dene')}</a>`}
-        <a class="button outline" href="${urls.pricing}">${t('View plans','Paketleri gör')}</a>
+        ${paused ? '' : `<a class="button outline" href="${urls.pricing}">${t('View plans','Paketleri gör')}</a>`}
       </div>
     </section>
     ${release ? '' : example(t)}
@@ -192,9 +196,10 @@ function render(tr, page,selected) {
   urls.selected = selected;
   if (release) {
     urls.defaultTopic = 'general';
-    urls.signin = id => `${management}/signin?plan=${id}&amp;lang=${lang}`;
+    urls.signin = id => `${management}/signin?${id ? 'plan=' + id + '&amp;' : ''}lang=${lang}`;
   }
   urls.invite = id=>destinationFor(tr,'contact',id);
+  urls.applicationPlans = offered;
   if (journey || applications) urls.signup = id => `${management}/signup?plan=${id}&amp;lang=${lang}`;
   const [title, description] = plan ? [
     t(`${plan.name} setup preview`, `${plan.name} kurulum önizlemesi`),
@@ -205,10 +210,12 @@ function render(tr, page,selected) {
     why: [t('Why UptimeFinch?', 'Neden UptimeFinch?'),
       t('Choose HTTP/HTTPS checks, real traffic monitoring or manual updates for each service.', 'Her hizmet için HTTP/HTTPS kontrolü, gerçek trafik izleme veya elle güncelleme seçin.')],
     pricing: [t('Plans and pricing','Paketler ve fiyatlar'),
+      paused ? t('New applications are paused.', 'Yeni başvurular duraklatıldı.') :
       t('Compare services, HTTP/HTTPS targets, traffic series, archive and team limits.', 'Hizmet, HTTP/HTTPS hedefi, trafik serisi, arşiv ve ekip sınırlarını karşılaştırın.')],
     faq: [t('Frequently asked questions','Sık sorulan sorular'),
       t('Explore automatic monitoring, service history, publishing and plans.', 'Otomatik izleme, hizmet geçmişi, yayın ve paketler hakkında bilgi alın.')],
     contact: shared ? [t('Access and support','Erişim ve destek'), t('Applications and contact requests are paused.', 'Başvuru ve iletişim talepleri duraklatıldı.')] : [t('Contact','İletişim'),
+      paused ? t('Contact HodeTech about your existing UptimeFinch service.', 'Mevcut UptimeFinch hizmetiniz için HodeTech ekibine ulaşın.') :
       t('Contact HodeTech about UptimeFinch plans, pilots and migration.', 'UptimeFinch paketleri, pilot kullanım ve geçiş için HodeTech ekibine ulaşın.')],
     brand: [t('Brand kit','Marka kiti'),
       t('Download the UptimeFinch logo and explore the visual identity.', 'UptimeFinch logosunu indirin ve görsel kimliği inceleyin.')],
@@ -259,11 +266,12 @@ ${['faq','pricing','why','contact'].includes(page) && !(release && page==='why')
 
 for (const tr of [false, true]) {
   for (const [page, file] of Object.entries(links(tr))) {
-    if (release && plans.some(plan => plan.id === page)) continue;
+    if (plans.some(plan => plan.id === page) && (release || !offered.includes(page))) continue;
     const html = render(tr, page);
     writePage(file, html);
     if (release && !shared && page==='contact') {
       for (const {id} of plans) {
+        if (offered && !offered.includes(id)) continue;
         writePage(destinationFor(tr, page, id), render(tr, page, id));
       }
     }

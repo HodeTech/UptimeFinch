@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { privateFile } from '../src/lib/private-file.ts';
 import { BlockList, isIPv4 } from 'node:net';
 import { parseStrictJson } from '../src/lib/strict-json.ts';
 import { channel, gateway, type Identity } from '../src/collector/channel.ts';
@@ -16,7 +16,7 @@ interface Job extends Identity {
 async function main() {
   const [command, file] = process.argv.slice(2);
   if (!file?.startsWith('/')) throw new Error('Expected an absolute settings path');
-  const settings = parseStrictJson(readFileSync(file, 'utf8'), 131072, 10);
+  const settings = parseStrictJson(new TextDecoder('utf-8', { fatal: true }).decode(privateFile(file, 131072, true)), 131072, 10);
   if (command === 'gateway') return startGateway(settings as Identity & { listen: string; socket: string });
   if (command === 'traffic') return sendTraffic(settings as Job);
   if (command !== 'check' && command !== 'retry') throw new Error('Invalid command');

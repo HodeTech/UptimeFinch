@@ -373,7 +373,7 @@ export function billingRoutes(management: Hono, admin: Hono, store: Store) {
       const doc = receipt(store, detail, c.req.query('id') ?? '');
       if (detail.finance) freshActor(store, user);
       store.limit('statement', user.id, 20, 15 * minute);
-      store.event(user.id, 'statement_download', doc.reference);
+      store.event(user.id, 'statement_download', doc.reference, 'commerce');
       c.header('Content-Disposition', 'attachment; filename="statement.json"');
       c.header('Cache-Control', 'private, no-store');
       return c.json(doc);
@@ -389,6 +389,7 @@ export function billingRoutes(management: Hono, admin: Hono, store: Store) {
       return c.html(page(c, portal, tr('Plans and billing', 'Paket ve faturalama'), content, user));
     });
     app.post(path, async (c) => {
+      account(c, store, portal);
       const f = await body(c, 2048),
         user = account(c, store, portal, f),
         tr = t(c),

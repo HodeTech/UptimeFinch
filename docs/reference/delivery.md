@@ -2,7 +2,7 @@
 
 **For messaging operators.** Who can receive this update? Intersect the reviewed page audience with verified consent at publication and again just before each send. A queued job grants no authority. See [notification recovery](../runbooks/delivery.md).
 
-**22 December 2026 · Email work paused.** [HodeMail](../integrations/hodemail.md) is the planned service for account and subscriber mail. The release still uses Resend for account and operational mail. The gateway and callback below describe the local subscriber fixture. HodeMail integration and sender qualification remain pending.
+**27 December 2026 · Local integration.** [HodeConnect REST v2](../integrations/hodeconnect.md) supports four opt-in transactional profiles. The existing Resend route and isolated subscriber gateway remain separate. The gateway path below belongs to UptimeFinch. [M4f](../decisions/24-hodeconnect-m4f.md) can generate one-click headers and expose independent evidence times. The provider identifier, signed header coverage, feedback rehearsal and hosted qualification remain pending.
 
 ## Enrollment
 

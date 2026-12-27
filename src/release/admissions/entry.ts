@@ -1,3 +1,5 @@
+import { applicationNotice, ownerInvitation } from '../hodeconnect/operations.ts';
+import { applicationPlans } from '../../domain/application-intake.mjs';
 import { staffDomain } from '../accounts/enterprise.ts';
 import { randomBytes } from 'node:crypto';
 import { catalogSnapshot, type Plan } from '../../domain/plans.ts';
@@ -45,27 +47,36 @@ function recipient(store: Store, address: string) {
   return store.hash('owner-invitation', email(address));
 }
 export function pendingOwner(store: Store, address: string) {
-  return !!(
-    store.config.operations &&
-    store.db.get('SELECT 1 FROM admission_owner WHERE recipient=? AND expires>? AND accepted IS NULL', [
-      recipient(store, address),
-      store.now,
-    ])
+  if (!store.config.operations) return false;
+  const pending = store.db.get<{ plan: Plan }>(
+    'SELECT plan FROM admission_owner WHERE recipient=? AND expires>? AND accepted IS NULL',
+    [recipient(store, address), store.now]
   );
+  return !!pending && accepting(store, pending.plan);
 }
 export function notify(store: Store, reference: string, to: string, kind: string) {
   store.db.run('INSERT INTO admission_notice VALUES (?,?,?,?)', [reference, to, kind, store.now]);
+  applicationNotice(store, reference, to, kind);
+}
+export function intakePlans(store?: Store): Plan[] {
+  return store?.config.profile === 'shared-cx33' ? [] : applicationPlans(store?.rehearsalHolds);
+}
+export function accepting(store: Store, plan: Plan) {
+  return intakePlans(store).includes(plan);
 }
 export function inviteOwner(store: Store, actor: Actor, address: string, plan: Plan, locale: string) {
   check(store.config.operations && actor.portal === 'admin' && actor.roles.includes('sales'), 403);
   check(locale === 'en' || locale === 'tr');
+  check(accepting(store, plan), 409);
   const key = recipient(store, address);
-  const old = store.db.get<{ id: string; plan: string; locale: string; expires: number; accepted: string | null }>(
+  const old = store.db.get<{ id: string; plan: Plan; locale: string; expires: number; accepted: string | null }>(
     'SELECT * FROM admission_owner WHERE recipient=?',
     [key]
   );
-  if (old && !old.accepted && old.expires > store.now) {
+  if (old && !old.accepted && old.expires > store.now && accepting(store, old.plan)) {
     check(old.plan === plan && old.locale === locale, 409);
+    // The business key permits the first handoff after a drain, never a second submission.
+    ownerInvitation(store, old.id, address, locale, plan);
     return old.id;
   }
   store.limit('owner-invitation', actor.id, 20, 15 * minute);
@@ -79,7 +90,8 @@ export function inviteOwner(store: Store, actor: Actor, address: string, plan: P
     store.now + day,
   ]);
   notify(store, id, key, 'invite');
-  store.event(actor.id, 'owner_invited', id);
+  ownerInvitation(store, id, address, locale, plan);
+  store.event(actor.id, 'owner_invited', id, 'application');
   return id;
 }
 // Called only after both proofs have succeeded. An invitation is never a membership.
@@ -99,18 +111,22 @@ export function acceptOwner(store: Store, principal: string, address: string, se
       )
     )
       return;
-    const invitation = db.get<{ id: string; plan: Plan; locale: Locale }>(
-      'UPDATE admission_owner SET accepted=? WHERE recipient=? AND accepted IS NULL AND expires>? RETURNING id,plan,locale',
-      [principal, recipient(store, address), store.now]
+    const pending = db.get<{ id: string; plan: Plan; locale: Locale }>(
+      'SELECT id,plan,locale FROM admission_owner WHERE recipient=? AND accepted IS NULL AND expires>?',
+      [recipient(store, address), store.now]
     );
+    const invitation = pending && accepting(store, pending.plan) ? pending : undefined;
     const plan = invitation?.plan ?? selected;
-    if (!plan) return;
+    if (!plan || !accepting(store, plan)) return;
+    if (invitation) db.run('UPDATE admission_owner SET accepted=? WHERE id=?', [principal, invitation.id]);
+    else if (pending) db.run('DELETE FROM admission_owner WHERE id=? AND accepted IS NULL', [pending.id]);
     if (!invitation && db.get('SELECT 1 FROM admission_application WHERE owner=?', [principal])) return;
     startApplication(store, principal, plan, invitation?.locale ?? locale, invitation?.id);
   });
 }
 export function startApplication(store: Store, owner: string, plan: Plan, locale: Locale, origin = 'self') {
   check(!staffDomain(store, owner), 403);
+  check(accepting(store, plan), 409);
   const id = 'a' + randomBytes(16).toString('hex');
   const candidate = JSON.stringify(template(id, plan, locale));
   store.db.run(
@@ -118,6 +134,6 @@ export function startApplication(store: Store, owner: string, plan: Plan, locale
  VALUES(?,?,?,?,?,?,'draft',1,?,?,?)`,
     [id, owner, origin, locale, plan, offerRevision, candidate, store.now, 'uf-' + randomToken()]
   );
-  store.event(owner, 'application_created', id);
+  store.event(owner, 'application_created', id, 'application');
   return id;
 }

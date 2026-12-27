@@ -33,7 +33,7 @@ identities = set()
 certificates = set()
 assigned = set()
 def valid_staff(person):
-    if not isinstance(person, dict) or set(person) - {"privacyDomains", "financeDomains", "supportDomains", "reviewDomains", "monitorDomains"} != {"email", "name", "roles", "identity", "certificate"}:
+    if not isinstance(person, dict) or set(person) - {"alertLocale", "privacyDomains", "financeDomains", "supportDomains", "reviewDomains", "monitorDomains"} != {"email", "name", "roles", "identity", "certificate"}:
         return False
     if (not isinstance(person["identity"], str) or not re.fullmatch(r"[a-z0-9_-]{3,64}", person["identity"])
             or not isinstance(person["certificate"], str) or not re.fullmatch(r"[a-f0-9]{64}", person["certificate"])
@@ -65,6 +65,9 @@ def valid_staff(person):
                     any(not isinstance(x, str) or not re.fullmatch(r"[a-z0-9.-]{3,238}", x) for x in domains)
                     or len(set(domains)) != len(domains)):
                 return False
+    if "alertLocale" in person and (person["alertLocale"] not in ("en", "tr")
+            or "operations" not in person["roles"] or not person.get("monitorDomains")):
+        return False
     email = person["email"]
     name = person["name"]
     if not isinstance(email, str) or not isinstance(name, str):

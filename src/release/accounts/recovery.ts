@@ -1,7 +1,7 @@
 import { staffDomain, staffTrust } from './enterprise.ts';
 import { randomToken, safeEqualText } from '../../lib/crypto.ts';
 import { check, day, minute, type Actor, type Store } from '../core.ts';
-import { currentSession, freshActor, invalidate, linked, principal, type Principal } from './sessions.ts';
+import { currentSession, endSessions, freshActor, invalidate, linked, principal, type Principal } from './sessions.ts';
 
 export function individual(store: Store, p: Principal) {
   return (
@@ -26,7 +26,7 @@ export function backupCode(store: Store, actor: Actor) {
     store.hash('recovery/' + actor.id, code),
     '',
   ]);
-  store.event(actor.id, 'recovery_code', actor.id);
+  store.event(actor.id, 'recovery_code', actor.id, 'account');
   return code;
 }
 function pending(store: Store, p: Principal) {
@@ -78,7 +78,7 @@ export function recoveryProof(store: Store, id: string, code: string) {
     store.db.run('DELETE FROM sessions WHERE principal=?', [id]);
     store.db.run("UPDATE account_state SET status='recovery',generation=generation+1 WHERE principal=?", [id]);
     store.db.run("UPDATE account_recovery SET previous='self',generation=generation+1 WHERE principal=?", [id]);
-    store.event(id, 'recovery_started', id);
+    store.event(id, 'recovery_started', id, 'account');
   }
 }
 export function finishRecovery(store: Store, id: string) {
@@ -88,7 +88,7 @@ export function finishRecovery(store: Store, id: string) {
 function complete(store: Store, id: string) {
   invalidate(store, id, 'active');
   store.db.run('DELETE FROM account_passkey WHERE principal=?', [id]);
-  store.event(id, 'recovery_completed', id);
+  store.event(id, 'recovery_completed', id, 'account');
 }
 function issuerProof(store: Store, p: Principal) {
   const link = linked(store, p.id);
@@ -139,13 +139,17 @@ export function custody(
   check(p && ['suspend', 'recover', 'reinstate', 'migrate', 'terminate'].includes(action), 422);
   const { db } = store;
   const now = store.now;
+  check(/^[a-f0-9]{64}$/u.test(evidence));
   if (action === 'suspend' || action === 'terminate') {
     check(p.status === 'active', 409);
-    invalidate(store, target, action === 'suspend' ? 'suspended' : 'active');
-    store.event(actor.id, 'account_' + action, target);
+    if (action === 'terminate') endSessions(store, target);
+    else {
+      check(p.portal !== 'admin' || !store.person(p.email)?.roles.includes('custody'), 403);
+      invalidate(store, target, 'suspended');
+    }
+    store.event(actor.id, 'account_' + action, target, 'account');
     return 'applied';
   }
-  check(/^[a-f0-9]{64}$/u.test(evidence));
   const migration = action === 'migrate';
   const scope = migration && staffDomain(store, target);
   if (scope) check(scope === organization, 403);
@@ -256,7 +260,7 @@ export function custody(
       ]);
     if (enterprise)
       db.run('INSERT INTO account_saml VALUES(?,?,?,?)', [p.id, p.generation + 1, enterprise.domain, enterprise.stamp]);
-    store.event(actor.id, 'account_' + action, p.id);
+    store.event(actor.id, 'account_' + action, p.id, 'account');
     return 'applied';
   }
   db.run('INSERT INTO account_decision VALUES(?,?,?,?,?,?,?,?,?,NULL,NULL)', [
@@ -270,6 +274,6 @@ export function custody(
     actor.sessionId!,
     now,
   ]);
-  store.event(actor.id, 'custody_request', p.id);
+  store.event(actor.id, 'custody_request', p.id, 'account');
   return 'pending';
 }

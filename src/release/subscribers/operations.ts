@@ -168,7 +168,7 @@ function vote(store: Store, user: Actor, action: string, item: string, domain?: 
     ) {
       check(first.identity !== identity && first.principal !== user.id, 409);
       db.run('DELETE FROM sender_vote WHERE action=? AND item=?', [action, item]);
-      store.event(user.id, 'sender_' + action, item);
+      store.event(user.id, 'sender_' + action, item, 'subscriber');
       return true;
     }
     db.run('DELETE FROM sender_vote WHERE action=? AND item=?', [action, item]);
@@ -181,7 +181,7 @@ function vote(store: Store, user: Actor, action: string, item: string, domain?: 
     credential,
     now,
   ]);
-  store.event(user.id, 'request_' + action, item);
+  store.event(user.id, 'request_' + action, item, 'subscriber');
   return false;
 }
 function privacyScopes(store: Store, user: Actor) {
@@ -220,10 +220,12 @@ function restricted(store: Store, user: Actor, offset: number) {
 }
 export function decisions(admin: Hono, store: Store) {
   admin.post('/sender', async (c) => {
+    account(c, store, 'admin');
     const f = await body(c, 2048),
       user = account(c, store, 'admin', f);
     const { db, now } = store;
     check(user.roles.includes('operations') && user.issued > now - 5 * minute, 403);
+    store.limit('sender-action', user.id, 120, minute);
     const item = field(f, 'item'),
       action = field(f, 'action');
     db.transaction(() => {
@@ -260,7 +262,7 @@ export function decisions(admin: Hono, store: Store) {
             ).changes,
             409
           );
-          store.event(user.id, 'backup_reconciled', item);
+          store.event(user.id, 'backup_reconciled', item, 'subscriber');
         }
         return;
       }
@@ -278,7 +280,7 @@ export function decisions(admin: Hono, store: Store) {
           user.id,
           evidence,
         ]);
-        store.event(user.id, 'retain_protection', item);
+        store.event(user.id, 'retain_protection', item, 'subscriber');
         return;
       }
       if (action === 'accounting' || action === 'rotate') {
@@ -293,7 +295,7 @@ export function decisions(admin: Hono, store: Store) {
           if (vote(store, user, action, key)) {
             if (action === 'rotate') rebind(store, plan);
             else restoreUnits(store, plan, evidence, resolution);
-            store.event(user.id, 'evidence_' + action, evidence);
+            store.event(user.id, 'evidence_' + action, evidence, 'subscriber');
           }
         });
         return;
@@ -333,7 +335,7 @@ export function decisions(admin: Hono, store: Store) {
           check(state.handoff === latest, 409);
           const snapshot = item.startsWith('rotation-') ? evidenceDigest(f) : null;
           if (vote(store, user, action, snapshot ? item + '.' + snapshot : item)) {
-            if (snapshot) store.event(user.id, 'rotation_checkpoint', snapshot);
+            if (snapshot) store.event(user.id, 'rotation_checkpoint', snapshot, 'subscriber');
             db.run('UPDATE sender_control SET paused=NULL');
           }
         });

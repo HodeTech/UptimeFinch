@@ -125,7 +125,7 @@ function erase(store: Store, item: Restriction) {
     ]),
     503
   );
-  store.event(item.actor, 'withdraw', page);
+  store.event(item.actor, 'withdraw', page, 'publication', { page });
   db.run(
     `UPDATE pages SET dirty=1,retry=0,version=version+1,updated=max(updated,?)
     WHERE id=? AND EXISTS(SELECT 1 FROM page_identity WHERE page=? AND binding=?)`,

@@ -16,7 +16,7 @@ import { hmacSha256Hex } from '../src/lib/crypto.ts';
 import { removals } from '../src/release/subscribers/routes.ts';
 import { portals } from '../src/release/app.ts';
 import { Telemetry } from '../src/release/telemetry.ts';
-import { reader } from '../src/release/public.ts';
+import { reader } from './support/reader.ts';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -26,7 +26,7 @@ import { randomToken, sha256Hex } from '../src/lib/crypto.ts';
 import { identity, services } from '../src/release/identity.ts';
 import { refreshOne, publishOne } from '../src/release/publication.ts';
 import { day } from '../src/release/core.ts';
-import { pageInfo, target } from '../src/release/subscribers/consent.ts';
+import { oneClickUrl, pageInfo, target } from '../src/release/subscribers/consent.ts';
 import { restoreUnits, inspect } from '../src/release/subscribers/recovery.ts';
 import { subscribe, origin } from '../src/release/subscribers/routes.ts';
 import { runDelivery, type Envelope } from '../src/release/subscribers/worker.ts';
@@ -462,6 +462,156 @@ test('frozen audience, localized handoff, correction, independent removal under 
   const page = await (await env.owner.get('/page?id=a&tab=delivery')).text();
   assert.ok(page.includes('Platform usage') && !page.includes(address) && !page.includes(a.generation));
 });
+test('one-click checks proof and form, counts redacted outcomes and stops pending notifications for one list', async (t) => {
+  const env = await setup(t);
+  const { store, db, journal } = env;
+  const { generation } = await enroll(env);
+  const second = await enroll(env, 'b');
+  await publish(env);
+  assert.equal(fanout(store), 1);
+  const url = oneClickUrl(store, generation, 'tr', identity(store, 'a').alias);
+  let outage = false;
+  const app = removals(() => {
+    if (outage) throw new Error('Unavailable');
+    return journal;
+  }, store);
+  const logs: string[] = [];
+  const telemetry = new Telemetry('test', (line) => logs.push(line));
+  t.after(() => telemetry.close());
+  const scan = await app.request(url);
+  assert.equal(scan.status, 410);
+  assert.equal(scan.headers.get('set-cookie'), null);
+  const form = new URLSearchParams({ 'List-Unsubscribe': 'One-Click' });
+  const post = (link: string, body: URLSearchParams | FormData | string, headers: Record<string, string> = {}) =>
+    telemetry.route('withdrawal', app, new Request(link, { method: 'POST', body, headers }));
+  const multipart = new FormData();
+  multipart.append('List-Unsubscribe', 'One-Click');
+  multipart.append('List-Unsubscribe', 'One-Click');
+  const file = new FormData();
+  file.append('List-Unsubscribe', new Blob(['One-Click']), 'value');
+  const browser = origin + '/unsubscribe?proof=' + proof(store, 'unsubscribe', generation);
+  assert.equal((await post(url, form, { origin: 'https://other.example.org' })).status, 403);
+  assert.equal((await post(browser, form)).status, 404);
+  assert.equal((await post(url + '&proof=duplicate', form)).status, 403);
+  assert.equal((await post(origin + '/unsubscribe?proof=broken', form)).status, 403);
+  assert.equal((await post(url, new URLSearchParams({ 'List-Unsubscribe': 'wrong' }))).status, 403);
+  assert.equal((await post(url, new URLSearchParams({ 'List-Unsubscribe': 'One-Click', extra: 'field' }))).status, 422);
+  assert.equal((await post(url, multipart)).status, 422);
+  assert.equal((await post(url, file)).status, 422);
+  assert.equal((await post(url, 'broken', { 'Content-Type': 'multipart/form-data; boundary=test' })).status, 400);
+  assert.equal((await post(url, multipart, { 'Content-Encoding': 'gzip' })).status, 415);
+  const oversized = new FormData();
+  oversized.append('List-Unsubscribe', 'x'.repeat(2049));
+  assert.equal((await post(url, oversized)).status, 413);
+  outage = true;
+  const temporary = await post(url, form);
+  assert.equal(temporary.status, 503);
+  assert.equal(temporary.headers.get('retry-after'), '60');
+  assert.ok(journal.removable(store, generation));
+  assert.ok(db.get("SELECT 1 FROM delivery_intent WHERE generation=? AND state='pending'", [generation]));
+  outage = false;
+  multipart.set('List-Unsubscribe', 'One-Click');
+  for (const body of [multipart, form]) {
+    const response = await post(url, body);
+    assert.equal(response.status, 204);
+    assert.equal(response.headers.get('location'), null);
+    assert.equal(response.headers.get('set-cookie'), null);
+    assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
+    assert.equal(db.all("SELECT 1 FROM removal WHERE action='one-click'").length, 1);
+    assert.equal(journal.db.all('SELECT seq FROM revocation').length, 1);
+  }
+  assert.ok(
+    db.get("SELECT 1 FROM delivery_intent WHERE generation=? AND state='withheld' AND canceled IS NOT NULL", [generation])
+  );
+  assert.equal(db.get('SELECT 1 FROM destination WHERE generation=?', [generation]), undefined);
+  assert.ok(journal.removable(store, second.generation));
+  assert.ok(db.get('SELECT 1 FROM destination WHERE generation=?', [second.generation]));
+  await publish(env);
+  assert.equal(fanout(store), 1);
+  assert.equal(db.all("SELECT 1 FROM delivery_intent WHERE generation=? AND state='withheld'", [generation]).length, 2);
+  assert.equal(await env.pump(), 'idle');
+  const metrics = telemetry.metrics();
+  for (const [result, count] of Object.entries({ applied: 1, replayed: 1, invalid: 10, temporary: 1 }))
+    assert.ok(metrics.includes(`uptimefinch_one_click_total{result="${result}"} ${count}\n`));
+  const output = logs.join('\n') + metrics;
+  for (const secret of [generation, address, proof(store, 'one-click', generation), 'List-Unsubscribe', 'proof='])
+    assert.ok(!output.includes(secret));
+});
+
+test('a one-click withdrawal during writer downtime blocks a leased notification before handoff', async (t) => {
+  const env = await setup(t);
+  const { store, db, journal } = env;
+  const { generation } = await enroll(env);
+  await publish(env);
+  fanout(store);
+  const job = claim(store)!;
+  const app = removals(() => journal);
+  const response = await app.request(oneClickUrl(store, generation, 'tr', identity(store, 'a').alias), {
+    method: 'POST',
+    body: new URLSearchParams({ 'List-Unsubscribe': 'One-Click' }),
+  });
+  assert.equal(response.status, 204);
+  assert.equal(available(store), false);
+  assert.equal(start(store, journal, job, () => false), 'stale');
+  assert.ok(db.get("SELECT 1 FROM delivery_intent WHERE id=? AND state='withheld'", [job.id]));
+  assert.equal(db.get('SELECT 1 FROM usage_entry WHERE intent=?', [job.id]), undefined);
+});
+
+test('one-click replay applies a durable withdrawal after a temporary failure in the writer', async (t) => {
+  const env = await setup(t);
+  const { store, db, journal } = env;
+  const { generation } = await enroll(env);
+  const url = oneClickUrl(store, generation, 'tr', identity(store, 'a').alias);
+  const post = () => env.app.request(url, {
+    method: 'POST',
+    body: new URLSearchParams({ 'List-Unsubscribe': 'One-Click' }),
+  });
+  db.exec(`CREATE TEMP TRIGGER interrupted BEFORE UPDATE OF withdrawn ON enrollment
+           BEGIN SELECT RAISE(ABORT, 'temporary'); END`);
+  assert.equal((await post()).status, 503);
+  assert.equal(available(store), false);
+  assert.equal(journal.removable(store, generation), false);
+  assert.ok(db.get('SELECT 1 FROM destination WHERE generation=?', [generation]));
+  db.exec('DROP TRIGGER interrupted');
+  assert.equal((await post()).status, 204);
+  assert.equal(journal.db.all('SELECT seq FROM revocation').length, 1);
+  assert.equal(db.all('SELECT 1 FROM removal').length, 1);
+  assert.equal(db.get('SELECT 1 FROM destination WHERE generation=?', [generation]), undefined);
+  assert.equal(available(store), true);
+});
+
+test('subscriber acceptance requires an independent provider receipt and timestamp even after a one-click request', async (t) => {
+  const env = await setup(t);
+  const { store, db, journal } = env;
+  await enroll(env);
+  await publish(env);
+  fanout(store);
+  const job = claim(store)!;
+  const mail = start(store, journal, job, () => false);
+  assert.ok(typeof mail !== 'string');
+  const accepted = usage(store, job.domain, 'launch').accepted;
+  assert.equal(finish(store, job.id, job.token, { result: 'accepted', message: '', at: store.now }), 'uncertain');
+  assert.equal(finish(store, job.id, job.token, { result: 'accepted', message: randomToken(), at: NaN }), 'uncertain');
+  const url = mail.headers['List-Unsubscribe']!.slice(1, -1);
+  const response = await env.app.request(url, {
+    method: 'POST',
+    body: new URLSearchParams({ 'List-Unsubscribe': 'One-Click' }),
+  });
+  assert.equal(response.status, 204);
+  const row = db.get<Intent>('SELECT * FROM delivery_intent WHERE id=?', [job.id])!;
+  assert.ok(row.canceled && row.state === 'uncertain' && !row.providerId && !row.accepted);
+  assert.equal(journal.db.get('SELECT 1 FROM handoffs WHERE token=? AND receipt IS NOT NULL', [job.token]), undefined);
+  assert.equal(await env.pump(), 'idle');
+  assert.equal(usage(store, job.domain, 'launch').accepted, accepted);
+  assert.equal(usage(store, job.domain, 'launch').reserved, 1);
+  const confirmed = event(env, mail, 'accepted');
+  assert.equal(feedback(store, journal, confirmed), 'matched');
+  assert.equal(feedback(store, journal, confirmed), 'duplicate');
+  assert.equal(usage(store, job.domain, 'launch').accepted, accepted + 1);
+  assert.equal(usage(store, job.domain, 'launch').reserved, 0);
+  assert.equal(db.get('SELECT 1 FROM report_consent WHERE generation=?', [row.generation]), undefined);
+});
+
 test('uncertain handoff retains usage across rollover, callback correlation, global suppression and delayed delivery', async (t) => {
   const env = await setup(t);
   const { store, journal, db } = env;
@@ -489,6 +639,7 @@ test('uncertain handoff retains usage across rollover, callback correlation, glo
       body: raw,
       headers: {
         'content-type': 'application/json',
+        'x-real-ip': '192.0.2.1',
         'x-event-time': stamp,
         'x-event-signature': signed ? hmacSha256Hex(store.config.subscribers!.callback, stamp + '.' + raw) : 'bad',
       },
@@ -1255,6 +1406,7 @@ test('callback content, window, quarantine and known-message replay', async (t) 
       body: raw,
       headers: {
         'content-type': 'application/json',
+        'x-real-ip': '192.0.2.1',
         'x-event-time': String(at),
         'x-event-signature': hmacSha256Hex(store.config.subscribers!.callback, at + '.' + raw),
         ...extra,

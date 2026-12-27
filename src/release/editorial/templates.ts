@@ -129,7 +129,7 @@ function handle(c: Context, store: Store, user: Actor, f: URLSearchParams) {
     revision,
     now,
   ]);
-  store.event(user.id, 'template_save', id);
+  store.event(user.id, 'template_save', id, 'editorial', { page: id, binding });
   return receipt(revision);
 }
 

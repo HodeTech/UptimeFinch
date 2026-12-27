@@ -100,7 +100,7 @@ function proposal(store: Store, a: Actor, f: URLSearchParams) {
       store.now + approvalWindow,
     ]
   );
-  store.event(a.id, 'restricted-proposal', id);
+  store.event(a.id, 'restricted-proposal', id, 'restricted', 'restricted');
 }
 function reviewable(store: Store, id: string, digest: string) {
   const b = binding(store, id, 'pending');
@@ -140,7 +140,7 @@ function grant(store: Store, b: Binding, f: URLSearchParams) {
     role === 'custodian' ? b.owner : null,
     expires,
   ]);
-  store.event(b.owner, 'restricted-grant', id);
+  store.event(b.owner, 'restricted-grant', id, 'restricted', 'grant');
 }
 function revoke(store: Store, id: string) {
   withdraw(store, 'member', id);
@@ -170,7 +170,7 @@ function change(store: Store, a: Actor, f: URLSearchParams) {
     const b = store.db.get<Binding>("SELECT * FROM restricted_binding WHERE id=? AND state<>'held'", [id]);
     check(b && (a.portal === 'admin' || a.id === b.owner) && digest === b.digest, 403);
     hold(store, b.id);
-    store.event(a.id, 'restricted-hold', id);
+    store.event(a.id, 'restricted-hold', id, 'restricted', 'restricted', 'held');
     return;
   }
   if (a.portal === 'admin') {
@@ -183,7 +183,7 @@ function change(store: Store, a: Actor, f: URLSearchParams) {
         store.now,
         id,
       ]);
-      store.event(a.id, 'restricted-approve', id);
+      store.event(a.id, 'restricted-approve', id, 'restricted', 'restricted');
       return;
     }
     check(action === 'allow');
@@ -195,7 +195,7 @@ function change(store: Store, a: Actor, f: URLSearchParams) {
       g = member(store, b, e.member);
     reviewAuthority(store, e, b, g);
     store.db.run('UPDATE restricted_export SET reviewer=?,reviewerSession=? WHERE id=?', [a.id, a.sessionId!, id]);
-    store.event(a.id, 'restricted-allow', id);
+    store.event(a.id, 'restricted-allow', id, 'restricted', 'download');
     return;
   }
   if (action === 'propose') return proposal(store, a, f);
@@ -205,7 +205,7 @@ function change(store: Store, a: Actor, f: URLSearchParams) {
   const g = member(store, b, field(f, 'member'));
   if (action === 'revoke') {
     revoke(store, g.id);
-    store.event(a.id, 'restricted-revoke', g.id);
+    store.event(a.id, 'restricted-revoke', g.id, 'restricted', 'grant');
     return;
   }
   check(action === 'request' && g.role === 'viewer');
@@ -218,7 +218,7 @@ function change(store: Store, a: Actor, f: URLSearchParams) {
  VALUES(?,?,?,?,?,?,?,?)`,
     [ref, g.id, g.generation, a.id, a.sessionId!, purpose, scope, expires]
   );
-  store.event(a.id, 'restricted-request', ref);
+  store.event(a.id, 'restricted-request', ref, 'restricted', 'download');
 }
 export async function command(store: Store, a: Actor, f: URLSearchParams) {
   freshActor(store, a);

@@ -2,6 +2,8 @@
 """Prepare a quarantine, or release the exact copy reconciled by the operator."""
 from contextlib import closing
 import hashlib
+import hmac
+import json
 import os
 from pathlib import Path
 import re
@@ -10,6 +12,8 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+
+ACTIVE_AUTHORITY = "Restored authority still active"
 
 
 def validate(db):
@@ -22,8 +26,27 @@ def validate(db):
 def validate_release(stage):
     # Only the trusted release installed separately can run.
     subprocess.run(["/opt/uptimefinch/node", "/opt/uptimefinch/current/validate.mjs"],
-                   env={"CREDENTIALS_DIRECTORY": str(Path("host").resolve()), "UF_DISPOSABLE": os.getenv("UF_DISPOSABLE","")},
+                   env={"CREDENTIALS_DIRECTORY": str(Path("host").resolve())},
                    cwd=stage, check=True, timeout=300)
+
+
+def seal_recovery(db, previous, secret):
+    # Keep the same canonical UTF-8 arrays as audit.ts. Never renew old seals.
+
+    def mac(*fields):
+        payload = json.dumps(fields, ensure_ascii=False, separators=(",", ":")).encode()
+        return hmac.digest(secret, b"uf-audit-v1\0" + payload, "sha256").hex()
+
+    floor, prior, head, stamp, proof = db.execute("SELECT floor,prior,head,stamp,proof FROM event_state").fetchone()
+    if previous != head or proof != mac("range", floor, prior, head, stamp):
+        raise ValueError("Unexpected recovery audit boundary")
+    for row in db.execute("SELECT seq,scope,actor,action,entity,at,tenant,page,binding,outcome FROM events WHERE seq>? ORDER BY seq", (head,)):
+        if row[0] != head + 1:
+            raise ValueError("Unexpected recovery audit sequence")
+        head = row[0]
+        stamp = mac("entry", stamp, *row)
+    db.execute("UPDATE event_state SET head=?,stamp=?,proof=?",
+               (head, stamp, mac("range", floor, prior, head, stamp)))
 
 
 def quarantine(db):
@@ -78,8 +101,42 @@ def quarantine(db):
                    "AND NOT EXISTS(SELECT 1 FROM sponsorship WHERE offer=sponsor_offer.id)")
     if db.execute("SELECT 1 FROM schema_migrations WHERE version=20").fetchone():
         db.execute("DELETE FROM admission_discount")
+    if db.execute("SELECT 1 FROM schema_migrations WHERE version=21").fetchone():
+        db.execute("UPDATE hc_feed SET phase='status',generation=generation+1,version=version+1,"
+                   "cursor=NULL,through='',polled=NULL,lag=0,retry=0,failures=0,fault=NULL,identityEnd=NULL")
+        db.execute("UPDATE hc_outbox SET epoch=epoch+1,lease=0,due=0,revision=0,cancel=1,payload=NULL,authority=NULL,"
+                   "state=CASE WHEN message IS NULL AND reason IS NOT 'prior_closed' "
+                   "AND NOT (state='stopped' AND uncertain=0) THEN 'review' ELSE state END,reason=CASE WHEN reason IN ('prior_closed','review_closed') OR reason LIKE 'reconcile_%' THEN reason ELSE 'restore' END")
+    if db.execute("SELECT 1 FROM schema_migrations WHERE version=22").fetchone():
+        db.execute("UPDATE hc_feed SET backlog=0,writeRetry=0,writeFault=NULL,writeFailures=0,quotaRevision=NULL,quotaMode=NULL")
+        db.execute("UPDATE hc_outbox SET cancelCheck=0,result=NULL")
+        db.execute("UPDATE hc_outbox SET state='review',reason='prior_api' WHERE api=1 AND reason IS NOT 'prior_closed'")
+        db.execute("UPDATE hc_outbox SET state='stopped',intentKey=NULL WHERE api=2 AND message IS NULL AND attempts=0")
+    if db.execute("SELECT 1 FROM schema_migrations WHERE version=23").fetchone():
+        db.execute("UPDATE hc_feed SET controlRetry=0,controlFault=NULL,controlFailures=0")
+    if db.execute("SELECT 1 FROM schema_migrations WHERE version=24").fetchone():
+        db.execute("UPDATE hc_feed SET cancelRetry=0,cancelFault=NULL,cancelFailures=0")
+    if db.execute("SELECT 1 FROM schema_migrations WHERE version=25").fetchone():
+        # A new stream generation must observe its own cursors and delivery evidence.
+        # Preserve cumulative counters, business effects and recipient stops.
+        db.execute("DELETE FROM hc_cursor")
+        db.execute("DELETE FROM hc_proof")
+        db.execute("UPDATE hc_profile SET writeRetry=0,writeFailures=0,writeFault=NULL,identityEnd=NULL,"
+                   "lookupRetry=0,lookupFailures=0,lookupFault=NULL")
     db.execute("DELETE FROM sessions")
     db.execute("DELETE FROM challenges")
+    # Rebuild page memberships from accepted team grants (operations), or clear
+    # the invitation-pilot ACL so no injected membership survives recovery.
+    db.execute("DELETE FROM members")
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='team_grant'").fetchone():
+        db.execute("""INSERT INTO members(page,principal,role)
+          SELECT p.id,g.principal,
+           CASE max(CASE g.role WHEN 'viewer' THEN 1 WHEN 'responder' THEN 2 ELSE 3 END)
+           WHEN 1 THEN 'viewer' WHEN 2 THEN 'responder' ELSE 'editor' END
+          FROM pages p JOIN team_grant g ON g.domain=p.domain AND g.page IN ('',p.id)
+          JOIN platforms pl ON pl.domain=p.domain AND pl.owner<>g.principal
+          WHERE p.state='active' AND g.role IN ('viewer','responder','publisher','backup')
+          GROUP BY p.id,g.principal""")
     db.execute("DELETE FROM approvals WHERE page IN (SELECT id FROM pages WHERE state!='active')")
     db.execute("UPDATE letters SET state='held' WHERE state='queued'")
     db.execute("UPDATE letters SET payload=NULL")
@@ -105,7 +162,7 @@ def approve(db, digest):
             OR EXISTS(SELECT 1 FROM delivery_intent WHERE state IN ('pending','leased','held','submitting'))
             OR EXISTS(SELECT 1 FROM promotions WHERE revoked IS NULL)
             OR EXISTS(SELECT 1 FROM pages WHERE verified!=0 OR checked!=0)""").fetchone() != (0,):
-        raise ValueError("Restored authority still active")
+        raise ValueError(ACTIVE_AUTHORITY)
     # Recheck every new capability on the reviewed copy. An operator may have
     # edited it during reconciliation, so a matching file digest alone is insufficient.
     checks = {
@@ -125,14 +182,33 @@ def approve(db, digest):
              "migration_export WHERE revoked=0 AND redeemed IS NULL",
              "migration_batch WHERE state='staged' OR body IS NOT NULL"),
         20: ("admission_discount",),
+        21: ("hc_feed WHERE phase<>'status' OR cursor IS NOT NULL OR through<>'' OR polled IS NOT NULL "
+             "OR lag<>0 OR retry<>0 OR failures<>0 OR fault IS NOT NULL OR identityEnd IS NOT NULL",
+             "hc_outbox WHERE cancel<>1 OR lease<>0 OR due<>0 OR payload IS NOT NULL OR authority IS NOT NULL OR state='pending' OR revision<>0"),
+        22: ("hc_feed WHERE backlog<>0 OR writeRetry<>0 OR writeFailures<>0 OR writeFault IS NOT NULL "
+             "OR quotaMode IS NOT NULL OR quotaRevision IS NOT NULL", "hc_outbox WHERE cancelCheck<>0 OR result IS NOT NULL"),
+        23: ("hc_feed WHERE controlRetry<>0 OR controlFault IS NOT NULL OR controlFailures<>0",),
+        24: ("hc_feed WHERE cancelRetry<>0 OR cancelFault IS NOT NULL OR cancelFailures<>0",),
+        25: ("hc_cursor", "hc_proof",
+             "hc_profile WHERE writeRetry<>0 OR writeFailures<>0 OR writeFault IS NOT NULL OR identityEnd IS NOT NULL "
+             "OR lookupRetry<>0 OR lookupFailures<>0 OR lookupFault IS NOT NULL"),
     }
     version = db.execute("SELECT max(version) FROM schema_migrations").fetchone()[0]
     for since, tables in checks.items():
         if version >= since and any(db.execute("SELECT 1 FROM " + table + " LIMIT 1").fetchone() for table in tables):
-            raise ValueError("Restored authority still active")
+            raise ValueError(ACTIVE_AUTHORITY)
+    if db.execute("""SELECT 1 FROM members m JOIN pages p ON p.id=m.page JOIN principals u ON u.id=m.principal
+        WHERE m.role NOT IN ('editor','viewer','responder') OR u.portal<>'management' OR m.principal=p.owner
+        LIMIT 1""").fetchone():
+        raise ValueError("Invalid page membership")
     db.execute("DROP TABLE recovery_hold")
     db.execute("INSERT INTO events(actor,action,entity,at) VALUES('operator','restore-approved',?,unixepoch()*1000)",
                (digest,))
+    # Recheck after the insert so a hidden trigger cannot restore live sessions.
+    for table in ("sessions", "challenges", "account_session", "account_challenge"):
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+            if db.execute("SELECT 1 FROM " + table + " LIMIT 1").fetchone():
+                raise ValueError(ACTIVE_AUTHORITY)
 
 
 def main():
@@ -172,10 +248,16 @@ def main():
             validate(db)
             with db:
                 db.execute("BEGIN IMMEDIATE")
+                audited = db.execute("SELECT 1 FROM schema_migrations WHERE version=26").fetchone()
+                if audited:
+                    previous = db.execute("SELECT coalesce((SELECT seq FROM sqlite_sequence WHERE name='events'),0)").fetchone()[0]
                 if digest:
                     approve(db, digest)
                 else:
                     quarantine(db)
+                if audited:
+                    secret = json.loads(Path("host/production.json").read_bytes())["secret"].encode()
+                    seal_recovery(db, previous, secret)
                 validate(db)
         if digest:
             validate_release(stage)
@@ -184,6 +266,11 @@ def main():
         with target.open("rb") as staged:
             os.fsync(staged.fileno())
         stage.rename(destination)
+        directory = os.open(".", os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
     print("Reconciled copy approved. Retain maintenance hold." if digest else
           "Quarantined copy prepared. Reconcile with independent records before releasing the recovery hold.")
 

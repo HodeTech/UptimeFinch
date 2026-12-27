@@ -31,7 +31,7 @@ const settings = {
   })),
 };
 function assertEmpty(database) {
-  const metadata = new Set(['schema_migrations', 'authority', 'archive_sync', 'sender_control', 'continuity_anchor']);
+  const metadata = new Set(['schema_migrations', 'authority', 'archive_sync', 'sender_control', 'continuity_anchor', 'event_state']);
   const tables = database
     .prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*'")
     .all();
@@ -176,6 +176,7 @@ try {
     }
     assert.equal((await get(portal, host, '/ui/portal.css')).status, 200);
   }
+  assert.equal((await get(portal, 'admin.uptimefinch.com', '/diagnostics')).status, 503);
   assert.equal((await get(portal, 'uptimefinch.com', '/contact', true)).status, 503);
   const unavailable = await get(portal, 'management.uptimefinch.com', '/v1/pages/unknown');
   assert.equal(unavailable.status, 503);
@@ -202,6 +203,9 @@ try {
   mkdirSync(dir + '/copy', { mode: 0o700 });
   copyFileSync(dir + '/state/platform.sqlite', dir + '/copy/platform.sqlite');
   const db = new DatabaseSync(dir + '/state/platform.sqlite', { readOnly: true });
+  assert.equal(db.prepare("SELECT name FROM schema_migrations WHERE version=25").get().name, 'mail-delivery-evidence');
+  assert.equal(db.prepare("SELECT name FROM schema_migrations WHERE version=26").get().name, 'scoped-audit');
+  assert.equal(db.prepare("SELECT count(*) n FROM event_state WHERE id=1 AND floor=0 AND head=0 AND prior=stamp").get().n, 1);
   assertEmpty(db);
   db.close();
   for (const file of ['ledger/continuity.sqlite', 'state/restricted.sqlite'])

@@ -51,7 +51,8 @@ function id(value: unknown, field: string, max = 64): string {
 }
 
 function label(value: unknown, field: string): string {
-  if (typeof value !== 'string' || !value.trim() || value.length > 240 || /[<>\p{Cc}\p{Cf}]/u.test(value)) {
+  if (typeof value !== 'string' || !value.trim() || value.length > 240 ||
+      value !== value.trim().normalize('NFC') || /[<>\p{Cc}\p{Cf}\p{Cs}\uFFFD\u2028\u2029]|\s{2}/u.test(value)) {
     invalid(field, 'expected plain text, 1–240 characters');
   }
   return value;

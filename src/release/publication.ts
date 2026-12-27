@@ -156,7 +156,9 @@ function pageRole(store: Store, r: PageRecord, user?: Actor) {
     return;
   }
   if (user.id === r.owner) return 'owner';
-  return store.db.get<{ role: string }>('SELECT role FROM members WHERE page=? AND principal=?', [r.id, user.id])?.role;
+  const role = store.db.get<{ role: string }>('SELECT role FROM members WHERE page=? AND principal=?', [r.id, user.id])
+    ?.role;
+  return role === 'editor' || role === 'viewer' || role === 'responder' ? role : undefined;
 }
 export function getPage(store: Store, id: string, user?: Actor, version?: string) {
   const r = store.db.get<PageRecord>('SELECT * FROM pages WHERE id=?', [id]);
@@ -230,7 +232,7 @@ export function frontPage(store: Store, page: string, plan: Plan) {
 }
 export function touch(store: Store, id: string, actor: Actor, action: string) {
   store.db.run('UPDATE pages SET dirty=1,retry=0,version=version+1,updated=? WHERE id=?', [store.now, id]);
-  store.event(actor.id, action, id);
+  store.event(actor.id, action, id, 'publication', { page: id });
 }
 export const authorized = (store: Store, r: Pick<PageRecord, 'host' | 'verified'>) =>
   !!store.config.hosts?.includes(r.host) && r.verified + day > store.now;
@@ -245,7 +247,7 @@ export function publishOne(store: Store, dir: string, interrupted?: () => void) 
     return project(store, dir, row, interrupted);
   } catch (error) {
     store.db.run('UPDATE pages SET retry=? WHERE id=? AND version=?', [store.now + 60000, row.id, row.version]);
-    store.event('writer', 'projection_failed', row.id);
+    store.event('writer', 'projection_failed', row.id, 'publication', { page: row.id }, 'failed');
     throw error;
   }
 }

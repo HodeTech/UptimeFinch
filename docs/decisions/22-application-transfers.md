@@ -12,6 +12,10 @@ Customers need to see the amount before committing and retain an unambiguous ref
 - Keep orders, confirmations and initial periods immutable and covered by the independent continuity checkpoint. A correction retains the original price, plan and domain. Earlier submitted revisions retain their original terms. A new submission after migration uses checkout.
 - The application campaign and verified Scale sponsorship have different lifetimes. Keep the latter in billing after approval. Do not use general coupons as continuing funding.
 
+### Local clarification · 27 December 2026 UTC
+
+The [checkout contract](../reference/contracts.md#application-checkout-v1) now limits the reservation for a positive unmatched order to seven days from first submission. An edit cannot reset that interval. Closure keeps the reference and returns campaign capacity. This interval is a local engineering decision pending finance acceptance. Preserve positive confirmations and full discounts. See the [change record](../evidence/security-maintenance.md).
+
 ## Alternatives and consequences
 
 Opening a workspace from a payment return page would make a client navigation event authoritative. Instead the review queue consumes the server-side clearance decision. Keep the agreement, reference, currency, minor units and decision stable when adding another payment method. A future provider needs a separately verified server event, durable duplicate suppression and reconciliation of settlement, disputes and refunds before activation. No card fields, provider credentials, webhooks or bank integrations ship here.

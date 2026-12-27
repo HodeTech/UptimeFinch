@@ -124,7 +124,7 @@ test('Owner reviews a private language set with service labels and cannot publis
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { randomToken, sha256Hex } from '../src/lib/crypto.ts';
-import { reader } from '../src/release/public.ts';
+import { reader } from './support/reader.ts';
 import { publishOne } from '../src/release/publication.ts';
 import { validateLocales, publicLabels } from '../src/release/branding/locales.ts';
 import { Journal, reconcile } from '../src/release/subscribers/journal.ts';

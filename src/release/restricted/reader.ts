@@ -1,3 +1,4 @@
+import { AppError } from '../../lib/errors.ts';
 import { Hono, type Context } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
 import { randomToken, safeEqualText, sha256Hex } from '../../lib/crypto.ts';
@@ -36,23 +37,18 @@ function access(c: Context, store: Store, f?: URLSearchParams) {
   store.db.run('UPDATE restricted_session SET lastSeen=? WHERE digest=?', [store.now, digest]);
   return { b, g, s };
 }
+const css =
+    'body{margin:0 auto;max-width:45rem;padding:clamp(1rem,5vw,3rem);font:1.1rem/1.6 system-ui;color:#162c39;overflow-wrap:anywhere}h1{line-height:1.2}a{color:#075c81}button{margin-top:1rem;padding:.65rem 1rem;background:#075c81;color:white;border-radius:.4rem;border:0;font:inherit}a:focus-visible,button:focus-visible{outline:3px solid #965300;outline-offset:4px}';
 function screen(c: Context, content: string) {
-  const nonce = randomToken(18);
   c.header(
     'content-security-policy',
-    "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; style-src 'nonce-" + nonce + "'"
+    "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; style-src 'self'"
   );
   const langCode = lang(c);
-  const css =
-    'body{margin:0 auto;max-width:45rem;padding:clamp(1rem,5vw,3rem);font:1.1rem/1.6 system-ui;color:#162c39;overflow-wrap:anywhere}h1{line-height:1.2}a{color:#075c81}button{margin-top:1rem;padding:.65rem 1rem;background:#075c81;color:white;border-radius:.4rem;border:0;font:inherit}a:focus-visible,button:focus-visible{outline:3px solid #965300;outline-offset:4px}';
   return c.html(
     '<!doctype html><html lang="' +
       langCode +
-      '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>UptimeFinch</title><style nonce="' +
-      nonce +
-      '">' +
-      css +
-      '</style></head><body><main>' +
+      '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>UptimeFinch</title><link rel="stylesheet" href="/restricted.css"></head><body><main>' +
       content +
       '</main></body></html>'
   );
@@ -68,9 +64,15 @@ export function restrictedReader(store: Store) {
   const app = new Hono();
   const pending = new Map<
     string,
-    { scope: string; browser: string; saml: ReturnType<typeof federation>; roster: number; expires: number }
+    { scope: string; network: string; browser: string; saml: ReturnType<typeof federation>; roster: number; expires: number }
   >();
-  app.onError((_, c) => denied(c));
+  app.onError((error, c) => {
+    if (error instanceof AppError && (error.status === 429 || error.status === 503)) {
+      c.header('Retry-After', String(error.retryAfterSeconds ?? 60));
+      return c.text(t(c)('Please try again later.', 'Lütfen daha sonra tekrar deneyin.'), error.status);
+    }
+    return denied(c);
+  });
   app.notFound(denied);
   app.use('*', async (c, next) => {
     c.header('cache-control', 'private, no-store');
@@ -81,10 +83,13 @@ export function restrictedReader(store: Store) {
     c.header('x-robots-tag', 'noindex, nofollow, noarchive');
     c.header('referrer-policy', 'no-referrer');
     c.header('x-content-type-options', 'nosniff');
-    c.header('cross-origin-resource-policy', 'same-origin');
+    c.header('Cross-Origin-Opener-Policy', 'same-origin');
+    c.header('Cross-Origin-Resource-Policy', 'same-origin');
+    c.header('X-Frame-Options', 'DENY');
     check(store.config.operations === true && !store.onHold() && new URL(c.req.url).origin === origin, 403);
     await next();
   });
+  app.get('/restricted.css', (c) => c.body(css, 200, { 'Content-Type': 'text/css; charset=utf-8' }));
   app.get('/signin/:id', async (c) => {
     store.limit('private-signin', ip(c), 30, minute);
     const now = store.now;
@@ -94,7 +99,8 @@ export function restrictedReader(store: Store) {
         pending.delete(key);
         store.db.run('DELETE FROM restricted_request WHERE relay=?', [key]);
       }
-    capacity(pending, c.req.param('id'), now);
+    const network = store.hash('private-pending', ip(c));
+    capacity(pending, c.req.param('id'), network, now);
     store.db.run('DELETE FROM restricted_request WHERE expires<=?', [now]);
     store.db.run('DELETE FROM restricted_session WHERE expires<=? OR lastSeen<=?', [now, now - 15 * minute]);
     const b = binding(store, c.req.param('id'));
@@ -104,7 +110,7 @@ export function restrictedReader(store: Store) {
     const saml = federation(b, challenge);
     const location = await saml.getAuthorizeUrlAsync(relay, {});
     check(binding(store, b.id).roster === b.roster, 403);
-    capacity(pending, b.id, store.now);
+    capacity(pending, b.id, network, store.now);
     check(store.now < now + approvalWindow, 403);
     const key = sha256Hex(relay);
     store.db.run('INSERT INTO restricted_request VALUES(?,?,?,?,?)', [
@@ -116,6 +122,7 @@ export function restrictedReader(store: Store) {
     ]);
     pending.set(key, {
       scope: b.id,
+      network,
       browser: sha256Hex(browser),
       saml,
       roster: b.roster,
@@ -163,7 +170,7 @@ export function restrictedReader(store: Store) {
         Math.min(g.expires, identity.expires, started + 480 * minute),
         randomToken(),
       ]);
-      store.event(g.id, 'restricted-signin', b.id);
+      store.event(g.id, 'restricted-signin', b.id, 'restricted', 'restricted');
     });
     setCookie(c, cookie, token, { ...flags, maxAge: 8 * 3600 });
     // A same-origin landing link establishes the strict cookie after a cross-site POST.
@@ -220,7 +227,7 @@ export function restrictedReader(store: Store) {
         store.db.run('UPDATE restricted_export SET used=? WHERE id=? AND used IS NULL', [store.now, e.id]).changes,
         409
       );
-      store.event(g.id, 'restricted-export', e.id);
+      store.event(g.id, 'restricted-export', e.id, 'restricted', 'download');
       return data;
     });
     c.header('Content-Disposition', 'attachment; filename="report.json"');
@@ -231,7 +238,7 @@ export function restrictedReader(store: Store) {
     check(g.role === 'custodian' && s.started + approvalWindow > store.now, 403);
     store.db.transaction(() => {
       hold(store, b.id);
-      store.event(g.id, 'restricted-hold', b.id);
+      store.event(g.id, 'restricted-hold', b.id, 'restricted', 'restricted', 'held');
     });
     setCookie(c, cookie, '', { ...flags, maxAge: 0 });
     return c.redirect(url(c, '/withdrawn'), 303);
@@ -240,7 +247,7 @@ export function restrictedReader(store: Store) {
     const { s, g, b } = access(c, store, await body(c, 1024));
     withdraw(store, 'session', s.digest);
     store.db.run('DELETE FROM restricted_session WHERE digest=?', [s.digest]);
-    store.event(g.id, 'restricted-logout', b.id);
+    store.event(g.id, 'restricted-logout', b.id, 'restricted', 'restricted');
     setCookie(c, cookie, '', { ...flags, maxAge: 0 });
     return c.redirect(url(c, '/signed-out'), 303);
   });

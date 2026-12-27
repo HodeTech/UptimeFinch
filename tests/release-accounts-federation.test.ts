@@ -136,7 +136,11 @@ test('Signed OIDC at both release origins resolves only reviewed subjects despit
   assert.match(result.headers.get('location')!, /^\/identity\/complete\?lang=tr&resume=1$/u);
   assert.equal((await callback()).headers.get('location'), '/identity/retry?lang=en');
   const account = () => j.request('management', '/account', undefined, customerSession);
-  assert.equal((await account()).status, 200);
+  const linked = await account();
+  assert.equal(linked.status, 200);
+  assert.doesNotMatch(await linked.text(), /action="\/account\/passkey"/u);
+  const session = j.store.db.get<{ csrf: string }>('SELECT csrf FROM sessions WHERE principal=?', [user.principal])!;
+  assert.equal((await j.request('management', '/account/passkey', { csrf: session.csrf, action: 'register' }, customerSession)).status, 403);
   customer.trust.server = { ...customer.trust.server, issuer: 'https://changed.example.test' };
   assert.equal((await account()).status, 401);
   j.advance(minute);

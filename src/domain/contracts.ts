@@ -489,6 +489,7 @@ export function validatePublicStatusV1(input: unknown): ValidatedPublicStatusV1 
     assertKeys(item, ['key', 'label', 'state', 'last']);
     const key = idField(item, 'key');
     const label = stringField(item, 'label', 1, 240);
+    if (!label.trim() || /[<>\p{Cc}\p{Cf}\p{Cs}\uFFFD\u2028\u2029]/u.test(label)) fail('invalid component label', 'label');
     const itemState = enumField(item, 'state', RAW_STATES);
     let last: string | null;
     if (item.last === null) last = null;

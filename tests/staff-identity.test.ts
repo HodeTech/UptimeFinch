@@ -1,6 +1,6 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createConfig } from '../src/config.ts';
@@ -68,6 +68,15 @@ test('recipient chooses both login factors through a private single-use invitati
   const id = /<code>(staff-[a-f0-9-]+)<\/code>/u.exec(html)?.[1];
   assert.ok(id);
   const { token, file } = f.handoff(id);
+  const orphan = path.join(path.dirname(file), '.snapshot-11111111-2222-4333-8444-555555555555');
+  writeFileSync(orphan, '', { mode: 0o600 });
+  const age = (days: number) => new Date(f.now() - days * DAY_MS);
+  utimesSync(orphan, age(0), age(0));
+  f.audit.retain();
+  assert.ok(existsSync(orphan));
+  utimesSync(orphan, age(2), age(2));
+  f.audit.retain();
+  assert.ok(!existsSync(orphan) && existsSync(file));
   assert.equal(html.includes(token), false);
   assert.doesNotMatch(html, /Password|Authenticator key/u);
   assert.equal(db.get('SELECT id FROM staff_users WHERE id=?', [id]), undefined);

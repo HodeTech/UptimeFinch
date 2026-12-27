@@ -3,7 +3,6 @@ import { EVIDENCE_TTL_MS } from '../domain/m1/expiry.ts';
 import { DAY_MS, formatOffset, formatUtc, formatZonedDateTime, parseUtc, timeZoneOffsetMinutes } from '../domain/time.ts';
 import type { HistoryWindow } from '../services/history.ts';
 import type { ReadStatus } from '../services/snapshots.ts';
-import { STYLES } from './styles.ts';
 
 export function escapeHtml(value: string | number): string {
   const escaped: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -12,7 +11,7 @@ export function escapeHtml(value: string | number): string {
 
 export function documentHtml(input: { title: string; lang?: 'en' | 'tr'; header: string; main: string; footer?: string; portalHead?: string }): string {
   return `<!doctype html><html lang="${input.lang ?? 'en'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${escapeHtml(input.title)}</title><style>${STYLES}</style>${input.portalHead ?? ''}</head><body${input.portalHead ? ' class="portal reference"' : ''}><a class="skip" href="#main">${input.lang === 'tr' ? 'Ana içeriğe geç' : 'Skip to main content'}</a>
+<title>${escapeHtml(input.title)}</title><link rel="stylesheet" href="/reference.css">${input.portalHead ?? ''}</head><body${input.portalHead ? ' class="portal reference"' : ''}><a class="skip" href="#main">${input.lang === 'tr' ? 'Ana içeriğe geç' : 'Skip to main content'}</a>
 <header><div class="wrap bar">${input.header}</div></header><main class="wrap" id="main" tabindex="-1">${input.main}</main>
 ${input.footer ? `<footer><div class="wrap bar">${input.footer}</div></footer>` : ''}</body></html>`;
 }

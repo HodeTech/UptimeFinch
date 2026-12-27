@@ -47,6 +47,8 @@ if [[ $package == shared ]]; then
 else
 docker run --rm --network none --read-only --user 1000:1000 --tmpfs /tmp:rw,nosuid,nodev,noexec \
   -v "$PWD/src/lib/crypto.ts:/src/lib/crypto.ts:ro" \
+  -v "$PWD/src/domain/application-intake.mjs:/src/domain/application-intake.mjs:ro" \
+  -v "$PWD/src/domain/application-holds.json:/src/domain/application-holds.json:ro" \
   -v "$tmp/bundle:/bundle:ro" -v "$PWD/scripts/check-production.mjs:/scripts/check-production.mjs:ro" \
   node:22.23.1-bookworm-slim@sha256:6c74791e557ce11fc957704f6d4fe134a7bc8d6f5ca4403205b2966bd488f6b3 node /scripts/check-production.mjs
 docker run --rm --network none --read-only --user 1000:1000 --tmpfs /tmp:rw,nosuid,nodev,noexec \
@@ -64,7 +66,10 @@ docker run --rm --network none --read-only --tmpfs /tmp --tmpfs /run --tmpfs /va
   -v "$PWD/infra/release/uptimefinch.caddy:/edge.caddy:ro" \
   -v "$PWD/infra/release/check-edge.sh:/check.sh:ro" node:22.23.1-bookworm@sha256:5647be709086c696ff32edaaf1c70cd26d1da6ab2b39c32f3c7b4c4a31957e37 bash /check.sh
 fi
+# The read-only activation fixture needs the same named receipt group as the host.
+printf 'root:x:0:\nuf-metrics:x:1305:\n' > "$tmp/groups"
 docker run --rm --network none --read-only --tmpfs /tmp:exec --tmpfs /opt --tmpfs /run \
+  -v "$tmp/groups:/etc/group:ro" \
   --tmpfs /etc/uptimefinch --tmpfs /var/lib --tmpfs /var/backups \
   -v "$tmp/recovery:/recovery:ro" -v "$PWD/infra/release:/fixture:ro" -v "$PWD/artifacts/$package.tar:/package.tar:ro" \
   node:22.23.1-bookworm@sha256:5647be709086c696ff32edaaf1c70cd26d1da6ab2b39c32f3c7b4c4a31957e37 bash /fixture/check-activation.sh "$package"

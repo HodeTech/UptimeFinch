@@ -41,10 +41,10 @@ try {
           ? render(policy, file, req.headers.host ?? '', req.url ?? '')
           : { status: 405, body: '' };
       res.writeHead(result.status, {
-        'Content-Type': 'text/html; charset=utf-8',
+        'Content-Type': req.url === '/bulletin.css' && result.status === 200 ? 'text/css; charset=utf-8' : 'text/html; charset=utf-8',
         'Cache-Control': 'no-store, max-age=0',
         'Content-Security-Policy':
-          "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+          "default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
         'Referrer-Policy': 'no-referrer',
         'X-Content-Type-Options': 'nosniff',
         'X-Robots-Tag': 'noindex',

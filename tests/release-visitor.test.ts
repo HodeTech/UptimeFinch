@@ -6,7 +6,8 @@ import test, { type TestContext } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { DAY_MS as day } from '../src/domain/time.ts';
 import { stageLogo } from '../src/release/branding/files.ts';
-import { locales, reader, renderSnapshot, validSnapshot } from '../src/release/public.ts';
+import { reader } from './support/reader.ts';
+import { locales, renderSnapshot, validSnapshot } from '../src/release/public.ts';
 import type { Published } from '../src/release/reader-data/types.ts';
 
 const now = Date.UTC(2026, 11, 22, 6);

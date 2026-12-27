@@ -7,13 +7,21 @@ export function intro(title, text, extra = '') {
   </div>`;
 }
 
+function closingText(t, urls) {
+  if (urls.applicationPlans?.length === 0)
+    return t('Questions about your current service? Contact our team.', 'Mevcut hizmetinizle ilgili sorularınız için ekibimize ulaşın.');
+  if (urls.shared)
+    return t('Find out how to check a service or get help with your page.', 'Bir hizmetin durumunu nasıl kontrol edeceğinizi ve sayfanız için nereden destek alabileceğinizi öğrenin.');
+  return t('Tell us which services your customers rely on. We’ll help you plan a pilot.', 'Müşterilerinizin hangi hizmetlere ihtiyaç duyduğunu anlatın. Pilot çalışmayı birlikte planlayalım.');
+}
+
 export function closing(t, urls, showPlans = true) {
   return `<section id="contact" class="contact" aria-labelledby="contact-title">
     <h2 id="contact-title">${urls.shared ? t('Need <em>help?</em>', 'Yardım mı <em>gerekiyor?</em>') : t('Let’s talk <em>status.</em>', '<em>Tanışalım.</em>')}</h2>
-    <p>${urls.shared ? t('Find out how to check a service or get help with your page.', 'Bir hizmetin durumunu nasıl kontrol edeceğinizi ve sayfanız için nereden destek alabileceğinizi öğrenin.') : t('Tell us which services your customers rely on. We’ll help you plan a pilot.', 'Müşterilerinizin hangi hizmetlere ihtiyaç duyduğunu anlatın. Pilot çalışmayı birlikte planlayalım.')}</p>
+    <p>${closingText(t, urls)}</p>
     <div class="address">
       <a class="button" href="${urls.contact}">${urls.shared ? t('Access and support', 'Erişim ve destek') : icon('mail') + t('Get in touch', 'Bize ulaşın')}</a>
-      ${showPlans ? `<a class="button outline" href="${urls.pricing}">${t('Compare plans', 'Paketleri karşılaştır')}</a>` : ''}
+      ${showPlans && urls.applicationPlans?.length !== 0 ? `<a class="button outline" href="${urls.pricing}">${t('Compare plans', 'Paketleri karşılaştır')}</a>` : ''}
     </div>
   </section>`;
 }
@@ -87,8 +95,9 @@ function select(id, label, options,selected) {
 }
 
 export function contactPage(t, urls) {
+  const paused = urls.applicationPlans?.length === 0;
   const subjects = [
-    ['pilot', t('Pilot access', 'Pilot kullanım')],
+    ...paused ? [] : [['pilot', t('Pilot access', 'Pilot kullanım')]],
     ['plans', t('Pricing and plans', 'Paketler ve fiyatlar')],
     ['migration', t('Migration', 'Başka bir sağlayıcıdan geçiş')],
     ['integration', t('Technical integration', 'Teknik entegrasyon')],
@@ -96,12 +105,12 @@ export function contactPage(t, urls) {
   ];
   const choices = [
     ['', t('Help me decide', 'Birlikte seçelim')],
-    ...plans.map(({id, name}) => [id, name]),
-    ['custom', t('Custom capacity', 'Özel kapasite')],
+    ...plans.filter(({id}) => !urls.applicationPlans || urls.applicationPlans.includes(id)).map(({id, name}) => [id, name]),
+    ...paused ? [] : [['custom', t('Custom capacity', 'Özel kapasite')]],
   ];
   return `<main id="main">
     ${intro(t('Get in <em>touch.</em>', 'Bize <em>ulaşın.</em>'),
-      t('Planning a pilot or moving an existing status page? Write to the UptimeFinch team at HodeTech.', 'Pilot kullanım, entegrasyon veya mevcut durum sayfanızı taşıma hakkında HodeTech ekibine yazın.'))}
+      paused ? t('New applications are paused. Contact us about your existing service.', 'Yeni başvurular duraklatıldı. Mevcut hizmetiniz için bize ulaşabilirsiniz.') : t('Planning a pilot or moving an existing status page? Write to the UptimeFinch team at HodeTech.', 'Pilot kullanım, entegrasyon veya mevcut durum sayfanızı taşıma hakkında HodeTech ekibine yazın.'))}
     <div class="wrap correspondence inset">
       <section class="mailbox">
         <h2>${t('Contact the team', 'Doğrudan iletişim')}</h2>
@@ -118,7 +127,7 @@ export function contactPage(t, urls) {
         <label hidden>Website<input name="website" tabindex="-1" autocomplete="off"></label>
         <div class="split">
           ${select('subject', t('Topic','Konu'), subjects,urls.selected?'plans':urls.defaultTopic)}
-          ${select('plan', t('Plan', 'Paket'), choices,urls.selected)}
+          ${paused ? '<input type="hidden" id="plan" name="plan" value="">' : select('plan', t('Plan', 'Paket'), choices,urls.selected)}
         </div>
         <label for="message">${t('Your message', 'Mesajınız')}</label>
         <textarea required rows="5" id="message" name="message" minlength="10" maxlength="3000" aria-describedby="advice" placeholder="${t('What would you like to discuss?', 'Neyi görüşmek istersiniz?')}"></textarea>
@@ -126,7 +135,7 @@ export function contactPage(t, urls) {
         <div class="letter-actions"><button type="submit" class="button">${t('Send message','Gönder')}${icon('mail')}</button></div>
         </fieldset><p>${t('Text only. We keep your message for 90 days after closure to follow up on your request.', 'Yalnızca metin gönderebilirsiniz. Takip için mesajınız talep kapandıktan sonra 90 gün saklanır.')}</p>
       </form>
-      <section class="mailbox" id="privacy"><h2>${t('Pilot terms and privacy','Pilot koşulları ve gizlilik')}</h2><p>${t('Use your own verified work account and only authorized domains. On public pages, anyone can see published service names and updates. HodeTech processes account and contact details for access, support and service operation. Request access, correction or deletion using this form. Your pilot agreement governs service and data handling.','Doğrulanmış iş hesabınızı ve yalnızca yetkili olduğunuz alan adlarını kullanın. Açık sayfalarda yayımlanan hizmet adlarını ve duyuruları herkes görebilir. HodeTech hesap ve iletişim bilgilerini erişim, destek ve hizmet işletimi için işler. Erişim, düzeltme veya silme talebiniz için bu formu kullanın. Hizmet ve veri işleme koşullarını pilot sözleşmeniz belirler.')}</p></section>
+      <section class="mailbox" id="privacy"><h2>${paused ? t('Terms and privacy', 'Koşullar ve gizlilik') : t('Pilot terms and privacy','Pilot koşulları ve gizlilik')}</h2><p>${t('Use your own verified work account and only authorized domains. On public pages, anyone can see published service names and updates. HodeTech processes account and contact details for access, support and service operation. Request access, correction or deletion using this form. Your agreement governs service and data handling.','Doğrulanmış iş hesabınızı ve yalnızca yetkili olduğunuz alan adlarını kullanın. Açık sayfalarda yayımlanan hizmet adlarını ve duyuruları herkes görebilir. HodeTech hesap ve iletişim bilgilerini erişim, destek ve hizmet işletimi için işler. Erişim, düzeltme veya silme talebiniz için bu formu kullanın. Hizmet ve veri işleme koşullarını sözleşmeniz belirler.')}</p></section>
     </div>
   </main>`;
 }

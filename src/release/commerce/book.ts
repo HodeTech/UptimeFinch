@@ -101,7 +101,7 @@ function exception(store: Store, quote: string | null, digest: string, reason: s
   if (
     store.db.run('INSERT OR IGNORE INTO finance_exception VALUES(?,?,?,?)', [digest, quote, reason, store.now]).changes
   )
-    store.event('simulator', 'finance_review', digest);
+    store.event('simulator', 'finance_review', digest, 'commerce');
   return 'review' as const;
 }
 function validAmount(e: EventRow, a: Agreement) {
@@ -198,7 +198,7 @@ export function receive(store: Store, f: Fact) {
         original.id !== e.id &&
         db.run('INSERT OR IGNORE INTO finance_alias VALUES(?,?,?)', [e.id, original.id, e.received]).changes
       )
-        store.event('simulator', 'finance_duplicate', original.id);
+        store.event('simulator', 'finance_duplicate', original.id, 'commerce');
       return 'duplicate' as const;
     }
     if (!valid(e, a)) return exception(store, f.quote, digest, 'invalid');
@@ -216,7 +216,7 @@ export function receive(store: Store, f: Fact) {
       f.end,
       e.received,
     ]);
-    store.event('simulator', 'finance_received', f.id);
+    store.event('simulator', 'finance_received', f.id, 'commerce');
     if (inconsistent) {
       const stored = db.get('SELECT * FROM finance_event WHERE id=?', [e.id]);
       return exception(store, f.quote, sha256Hex(JSON.stringify(stored)), 'inconsistent');
@@ -326,7 +326,7 @@ export function reconcile(store: Store, quote: string) {
         next.state,
         JSON.stringify(next),
       ]);
-      store.event('simulator', 'finance_applied', row.id);
+      store.event('simulator', 'finance_applied', row.id, 'commerce');
       state = next;
     }
     return state.version - initial;

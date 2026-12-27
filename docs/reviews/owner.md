@@ -12,9 +12,9 @@
 
 ## Email delivery · 22 December 2026
 
-The decision was recorded at 2026-12-21 22:17 UTC, corresponding to 2026-12-22 01:17 in Istanbul. References to 22 December for this decision use Istanbul time.
+The product was named HodeMail at this decision. The [26 December direction](#hodeconnect-integration) records the change to HodeConnect and the later local work. The decision was recorded at 2026-12-21 22:17 UTC, corresponding to 2026-12-22 01:17 in Istanbul. References to 22 December for this decision use Istanbul time.
 
-The owner selected HodeTech’s HodeMail as the future email service and paused email work pending its readiness. Migrate existing Resend account and operational mail when work resumes. Use HodeMail for subscriber delivery as well. Keep the current installation unchanged and subscriber traffic limited to offline qualification. Other work and PR review can proceed. The [migration handoff](../integrations/hodemail.md) records the dependencies. This direction grants no authority for purchase, provisioning, live traffic or production cutover.
+The owner selected HodeTech’s HodeMail as the future email service and paused email work pending its readiness. Migrate existing Resend account and operational mail when work resumes. Use HodeMail for subscriber delivery as well. Keep the current installation unchanged and subscriber traffic limited to offline qualification. Other work and PR review can proceed. The [migration handoff](../integrations/hodeconnect.md) records the dependencies. This direction grants no authority for purchase, provisioning, live traffic or production cutover.
 
 ## Open questions and recommended defaults
 
@@ -113,3 +113,15 @@ The [journey](../product/customer-journey.md), [decision proposal](../decisions/
 ## Service monitoring and portal experience
 
 **25 December 2026, Istanbul · Cemil ILIK.** Extend service-level HTTP and HTTPS monitoring, certificate and response timing, incident detection and recovery, traffic statistics and uptime history. Support configuration and connection feedback during application and management. Review the website, support, status, team and platform journeys for clear, accessible use. [ADR-21](../decisions/21-service-monitoring.md) and [PR 8 verification](../evidence/pr-8-remediation.md) record the implementation. The shared placement remains empty and held. No authorization for additional spend, real delivery, customer data, live probes, deployment or opening follows from this request.
+
+### Read-only CX33 measurements
+
+**26 December 2026, Istanbul · Cemil ILIK.** The owner confirmed the existing shared target, supplied its private operating guide and authorized read-only capacity measurement and inspection of the existing installation. [F06-01 field notes](../evidence/phase06-execution.md#external-evidence-and-next-actions) distinguish this observation from a qualified baseline. No installation, service change, load trial or new spending was authorized. Keep connection material and raw results outside Git.
+
+## HodeConnect integration
+
+**26 December 2026, Istanbul · Cemil ILIK.** Resume local email engineering and template preparation for UptimeFinch under the product name **HodeConnect**. This supersedes the engineering pause in the [22 December decision](#email-delivery--22-december-2026). Preserve existing installed settings. Private provisioning, live traffic, provider qualification, sibling changes and cutover remain separate. See [ADR-23](../decisions/23-hodeconnect.md).
+
+**27 December 2026, Istanbul · Cemil ILIK.** Replace the retired HodeConnect API with REST v2. Review the integration guides, existing email flows, delivery form and tests with independent agents. The [local results](../evidence/hodeconnect.md) cover UptimeFinch on development. Hosted access, provider approval, spending and real messages remain outside this change.
+
+**27 December 2026, Istanbul · Cemil ILIK.** Adapt UptimeFinch on development to HodeConnect M4f at `3d31831`. Verify against the pinned producer with synthetic recipients only and two independent review rounds. Keep existing sender choices, provider evidence requirements and the subscriber hold. No sibling changes, hosted connection, external delivery, deployment or publication. See the [local decision](../decisions/24-hodeconnect-m4f.md) and [qualification record](../evidence/hodeconnect-m4f.md).

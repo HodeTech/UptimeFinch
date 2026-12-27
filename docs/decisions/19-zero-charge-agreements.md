@@ -1,8 +1,8 @@
 # 19 · Commercial agreements without collection
 
-**23 December 2026 UTC · Accepted for isolated engineering.** Decision owner Cemil ILIK delegated the [Phase 05 scope](../reviews/owner.md#phase-05-without-payment). [Acceptance evidence](../evidence/phase05-commerce.md) and [PR 7 review](../evidence/pr-7-remediation.md) record the isolated checks. Finance, Product and Operations own the checks. This extends [ADR-18](18-customer-operations.md) and preserves the [pilot](14-cx33-release.md), the [mail hold](../integrations/hodemail.md) and the public v1 and M1 contracts. It approves no hosted grant, price, sale or deployment.
+**23 December 2026 UTC · Accepted for isolated engineering.** Decision owner Cemil ILIK delegated the [Phase 05 scope](../reviews/owner.md#phase-05-without-payment). [Acceptance evidence](../evidence/phase05-commerce.md) and [PR 7 review](../evidence/pr-7-remediation.md) record the isolated checks. Finance, Product and Operations own the checks. This extends [ADR-18](18-customer-operations.md) and preserves the [pilot](14-cx33-release.md), the [mail hold](../integrations/hodeconnect.md) and the public v1 and M1 contracts. It approves no hosted grant, price, sale or deployment.
 
-**Successor.** [ADR-22](22-application-transfers.md) changes the checkout boundary for new applications on development. The original decision below records the Phase 05 release.
+**Successor.** [ADR-22](22-application-transfers.md) changes the checkout boundary for new applications in [PR 8](../evidence/pr-8-remediation.md#merge-and-verification). The original decision below records the Phase 05 release.
 
 ## Decision
 

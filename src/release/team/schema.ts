@@ -75,7 +75,20 @@ CREATE TRIGGER team_rebind AFTER UPDATE OF binding ON page_identity WHEN NEW.bin
 END;
 `;
 
+export function validateMembers(db: DatabaseSync) {
+  if (
+    db
+      .prepare(
+        `SELECT 1 FROM members m JOIN pages p ON p.id=m.page JOIN principals u ON u.id=m.principal
+         WHERE m.role NOT IN ('editor','viewer','responder') OR u.portal<>'management' OR m.principal=p.owner LIMIT 1`
+      )
+      .get()
+  )
+    throw new Error('Invalid page membership');
+}
+
 export function validateTeam(db: DatabaseSync) {
+  validateMembers(db);
   for (const query of [
     `SELECT 1 FROM team_request r JOIN principals p ON p.id=r.target JOIN principals i ON i.id=r.issuer
      WHERE p.portal<>'management' OR i.portal<>'management' OR json_type(r.roles)<>'array'

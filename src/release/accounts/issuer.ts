@@ -11,6 +11,7 @@ import { finishIssuerRecovery } from './recovery.ts';
 import type { AccountIssuer, Realm } from './schema.ts';
 
 interface Attempt {
+  network: string;
   state: string;
   nonce: string;
   verifier: string;
@@ -68,6 +69,7 @@ export function issuerRoutes(app: Hono, store: Store, realm: Realm) {
     const intent = query ? plan(query[0]!) : null;
     const token = randomToken();
     const attempt: Attempt = {
+      network: store.hash('oidc-pending', ip(c)),
       nonce: oidc.randomNonce(),
       state: oidc.randomState(),
       verifier: oidc.randomPKCECodeVerifier(),
@@ -91,8 +93,12 @@ export function issuerRoutes(app: Hono, store: Store, realm: Realm) {
     });
     check(!store.onHold() && trust === store.config.accounts?.[realm] && stamp(trust) === attempt.stamp, 503);
     attempts.delete(sha256Hex(getCookie(c, binding) ?? ''));
-    for (const [key, row] of attempts) if (row.until <= store.now) attempts.delete(key);
-    check(attempts.size < 512, 429);
+    let sameNetwork = 0;
+    for (const [key, row] of attempts) {
+      if (row.until <= store.now) attempts.delete(key);
+      else if (row.network === attempt.network) sameNetwork++;
+    }
+    check(sameNetwork < 12 && attempts.size < 512, 429);
     attempts.set(sha256Hex(token), attempt);
     setCookie(c, binding, token, { ...locked, sameSite: 'Lax', maxAge: 300 });
     return c.redirect(destination.toString(), 303);
@@ -159,7 +165,7 @@ export function issuerRoutes(app: Hono, store: Store, realm: Realm) {
         const application = realm === 'management' && (attempt.plan || pendingOwner(store, p.email));
         if (application) acceptOwner(store, p.id, p.email, attempt.plan, language);
         issue(c, store, p.id, attempt.plan, Math.min(now, claims.auth_time! * 1000), now, authority.revision);
-        store.event(p.id, 'issuer_login', p.id);
+        store.event(p.id, 'issuer_login', p.id, 'account');
         return application ? '/applications' : '/';
       });
       // A same-origin navigation sends the Strict cookie after the external redirect.

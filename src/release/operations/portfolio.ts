@@ -272,13 +272,13 @@ function detail(c: Context, store: Store, user: Actor, row: Term, zone: string, 
     if (reminders.length)
       dates +=
         '<section><h2>' +
-        tr('Trial reminders', 'Deneme hatırlatmaları') +
+        tr('Service term reminders', 'Hizmet süresi hatırlatmaları') +
         '</h2>' +
         reminders
           .map(
             (r) =>
               '<p>' +
-              esc(r.reference.slice(5)) +
+              esc(r.reference.split('/').at(-1)!) +
               ' ' +
               tr('days before expiry', 'gün kala') +
               ' · ' +
@@ -407,6 +407,7 @@ export function portfolioRoutes(management: Hono, admin: Hono, store: Store) {
     });
   }
   admin.post(path, async (c) => {
+    account(c, store, 'admin');
     const f = await body(c, 4096),
       user = account(c, store, 'admin', f);
     check(authority(user), 403);

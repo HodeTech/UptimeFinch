@@ -1,8 +1,8 @@
 # Phase 06 · Shared production preparation
 
-**Follow-up · 25 December 2026, Istanbul.** [PR 8 remediation and validation](pr-8-remediation.md) supersede earlier test counts for this review. The results below remain scoped to the original revisions.
+**Merged into Master at `abb25c7` · 25 December 2026, Istanbul.** See [PR 8 verification](pr-8-remediation.md#merge-and-verification) for final test counts and release holds. The results below remain scoped to the original revisions.
 
-**23 December 2026 UTC · 24 December in Istanbul.** [Owner scope](../reviews/owner.md#shared-cx33-preparation) · [ADR-20](../decisions/20-shared-cx33-preparation.md) · [Phase 06](../roadmap/phase06-continuity-and-production-acceptance.md). Local work on `development` from `fdedd86`. No hosted change, purchase, customer data, route, payment, live monitoring or email. No PR or Master qualification yet.
+**23 December 2026 UTC · 24 December in Istanbul.** [Owner scope](../reviews/owner.md#shared-cx33-preparation) · [ADR-20](../decisions/20-shared-cx33-preparation.md) · [Phase 06](../roadmap/phase06-continuity-and-production-acceptance.md). Local work on `development` from `fdedd86`. No hosted change, purchase, customer data, route, payment, live monitoring or email. These checks preceded PR 8.
 
 ## Scope and reviews
 
@@ -72,9 +72,9 @@ No schema, permission, delivery or hosting change. For rollback, restore the pre
 | F06-01 / F06-02 | Local comparison, packaging and reversal checks ready. Host owner must identify the existing installation, prove capacity and approve an isolated transition. No replacement of the last recorded pilot. |
 | F06-03 / F06-04 | Local readback and independent publication tools ready. Require two outside networks, renewed proof and transfer, independent custody and the 15-minute loss and return drill. |
 | F06-05 | Require outside heartbeat, responder acknowledgement, sustained saturation, one-hour verified checkpoint age and four-hour recovery. Confirm independent deletion and current roles before resuming. |
-| F06-06 | No hosted candidate acceptance. Require the exact release, CI and Sonar disposition, HodeMail decision, privacy, two real participant groups, field performance and reviewer sign-off. |
+| F06-06 | No hosted candidate acceptance. PR 8 and Master quality gates passed. Require release-specific coverage import and triage, owner UAT, hosted mail approval, privacy, two real participant groups, field performance and reviewer sign-off. |
 | F06-07 / F06-08 | Relavium first, LearnStack second. No real coupons, users or DNS. Require separate sponsorship, paired producer revisions, school approval where applicable, readback and observation periods. |
-| F06-09 / F06-10 | Payment work and real paid pilot remain outside current authority. No seller, checkout, settlement or contribution claims. |
+| F06-09 / F06-10 | [Application checkout](../decisions/22-application-transfers.md) supports manual transfer review. Provider integration, real settlement and a paid pilot still require separate authority. |
 | F06-11 | Launch, Team and Scale each remain closed. Pricing is informational. Hold R14 feed promotion and R15 enterprise promises. Decline R16 charts for this release pending a named buyer, sampling evidence, privacy, maintenance and cost review. Apply the same disposition to chat, webhooks, embeds, reporting, SCIM, private runners, RUM, on-call orchestration, reseller branding and account or school dashboards. |
 
 The [release record](../templates/release.md) requires named owners, independent verification, approved effects, expiry and a reversal for each gate. No synthetic result satisfies an external decision.

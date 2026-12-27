@@ -267,7 +267,7 @@ async function observe(store: Store, region: Region, transport: ObserverTranspor
         durationMs: duration,
       });
       if (!event || !enqueueObservation(store, page, binding, event))
-        store.event('system', 'observation_not_queued', JSON.stringify([page, binding, region]));
+        store.event('system', 'observation_not_queued', JSON.stringify([page, binding, region]), 'monitoring', { page, binding }, 'failed');
     });
   } finally {
     jobs.delete(id);
@@ -360,7 +360,7 @@ export async function observerWork(store: Store, region: Region): Promise<string
     const row = registrations(store, item.page, item.binding, slot).find((r) => r.revision === item.revision);
     if (!row) continue;
     const job = observe(store, region, transport, row, slot).catch(() => {
-      store.event('system', 'observer_failure', JSON.stringify([row.page, row.binding, region]));
+      store.event('system', 'observer_failure', JSON.stringify([row.page, row.binding, region]), 'monitoring', { page: row.page, binding: row.binding }, 'failed');
     });
     active.add(job);
     void job.then(

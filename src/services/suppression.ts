@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
-import { Database } from '../db/database.ts';
+import { Database, schemaObjectsSql } from '../db/database.ts';
 import type { StoreManager } from '../db/stores.ts';
 import { DAY_MS } from '../domain/time.ts';
 import { deriveKey, hmacSha256Hex } from '../lib/crypto.ts';
@@ -60,7 +60,19 @@ export class Suppression {
     if (stat && (!stat.isFile() || stat.size < 100)) throw unavailable();
     if (!stat && expected.state !== 'new') throw unavailable();
     if (!this.database) {
-      const db = new Database(file, migrations, clock);
+      const db = new Database(file, migrations, clock, (existing) => {
+        const applied = existing.all<{ version: number }>('SELECT version FROM schema_migrations ORDER BY version');
+        const reference = new Database(':memory:', migrations.slice(0, applied.length), clock);
+        try {
+          if (
+            JSON.stringify(existing.all(schemaObjectsSql)) !==
+            JSON.stringify(reference.all(schemaObjectsSql))
+          )
+            throw unavailable();
+        } finally {
+          reference.close();
+        }
+      });
       try {
         if (db.get<{ quick_check: string }>('PRAGMA quick_check')?.quick_check !== 'ok') throw unavailable();
         db.get('SELECT digest FROM suppression LIMIT 1');

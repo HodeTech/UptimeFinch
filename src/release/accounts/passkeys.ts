@@ -26,7 +26,7 @@ import {
   url,
   type Store,
 } from '../core.ts';
-import { freshActor, issue, sessionState } from './sessions.ts';
+import { freshActor, issue, linked, sessionState } from './sessions.ts';
 import type { Realm } from './schema.ts';
 
 // Native WebAuthn JSON support allows the browser to handle the binary fields.
@@ -54,8 +54,10 @@ export function passkeyRoutes(app: Hono, store: Store, realm: Realm) {
   const rpID = new URL(origin).hostname;
   app.get('/account/passkey.js', (c) => c.body(browser, 200, { 'Content-Type': 'text/javascript; charset=utf-8' }));
   app.post('/account/passkey', async (c) => {
+    account(c, store, realm);
     const f = await body(c, 1024);
     const actor = account(c, store, realm, f);
+    check(!linked(store, actor.id), 403);
     const tr = t(c);
     store.limit('passkey', actor.id, 20);
     const purpose = field(f, 'action');
@@ -111,8 +113,10 @@ export function passkeyRoutes(app: Hono, store: Store, realm: Realm) {
     );
   });
   app.post('/account/passkey/finish', async (c) => {
+    account(c, store, realm);
     const f = await body(c, 65536);
     const actor = account(c, store, realm, f);
+    check(!linked(store, actor.id), 403);
     const purpose = field(f, 'purpose');
     const expectedChallenge = field(f, 'challenge');
     const entry = store.db.get<{ expires: number }>(
@@ -164,7 +168,7 @@ export function passkeyRoutes(app: Hono, store: Store, realm: Realm) {
           ]).changes,
           409
         );
-        store.event(actor.id, 'passkey_added', actor.id);
+        store.event(actor.id, 'passkey_added', actor.id, 'account');
       });
     } else {
       const credential = db.get<{ counter: number; publicKey: string }>(
@@ -197,7 +201,7 @@ export function passkeyRoutes(app: Hono, store: Store, realm: Realm) {
           401
         );
         issue(c, store, actor.id, actor.plan, store.now, session.started, session.revision, session.expires);
-        store.event(actor.id, 'passkey_verified', actor.id);
+        store.event(actor.id, 'passkey_verified', actor.id, 'account');
       });
     }
     return c.redirect(url(c, '/account'), 303);

@@ -335,7 +335,7 @@ export function review(store: Store, actor: Actor, scope: Access, f: URLSearchPa
       409
     );
     dispose(store, record.id, record.issue, record.sequence, note);
-    store.event(actor.id, 'finance_reviewed', record.issue);
+    store.event(actor.id, 'finance_reviewed', record.issue, 'commerce');
     return;
   }
   if (assigned(store, scope.row.domain, record)) {
@@ -354,6 +354,7 @@ export function review(store: Store, actor: Actor, scope: Access, f: URLSearchPa
   store.event(
     actor.id,
     record.followup && record.followup > now ? 'finance_reassigned' : 'finance_assigned',
-    record.id
+    record.id,
+    'commerce'
   );
 }

@@ -1,3 +1,4 @@
+import { closeTransfer, expireTransfers } from './reservations.ts';
 import { confirmTransfer, discount, order, placeOrder, scopeMatches, transferOrder } from './payment.ts';
 import { transferPage } from './payment-view.ts';
 import { basisStamp } from './editor.ts';
@@ -11,6 +12,7 @@ import { escapeHtml as esc } from '../../web/html.ts';
 import { freshActor } from '../accounts/sessions.ts';
 import { account, body, check, field, ip, lang, minute, plan, t, url, type Store, type Actor } from '../core.ts';
 import {
+  accepting,
   application,
   inviteOwner,
   notify,
@@ -32,7 +34,7 @@ import {
   type Candidate,
 } from './proposal.ts';
 import { activate, checkApproval, checkOwnership, mayReview, placement, review, sync, task } from './review.ts';
-import { multipart } from './upload.ts';
+import { admissionForm, multipart } from './upload.ts';
 import { confirm, customer, decision, path, paymentPage, queue, target, workspace } from './views.ts';
 
 function command(store: Store, user: Actor, f: URLSearchParams) {
@@ -95,6 +97,7 @@ function change(store: Store, user: Actor, f: URLSearchParams) {
   } else if (action === 'submit') {
     exact(f, ['digest', 'checkout', 'consent', 'code']);
     check(field(f, 'digest') === a.digest, 409);
+    check(accepting(store, a.plan) || order(store, id), 409);
     recheck(store, a);
     check(a.state === 'draft', 409);
     const now = store.now;
@@ -115,6 +118,10 @@ function change(store: Store, user: Actor, f: URLSearchParams) {
       now,
     ]);
     notify(store, id + '/' + a.version + '/submitted', user.id, 'submitted');
+  } else if (action === 'withdraw') {
+    exact(f, ['unpaid']);
+    check(!store.onHold() && !store.continuity?.paused, 503);
+    check(field(f, 'unpaid') === 'yes' && closeTransfer(store, id, user.id, 'withdrawn'), 409);
   } else {
     exact(f, []);
     check(action === 'edit' && (a.state === 'submitted' || a.state === 'changes'), 409);
@@ -124,7 +131,7 @@ function change(store: Store, user: Actor, f: URLSearchParams) {
       [store.now, 'uf-' + randomToken(), id]
     );
   }
-  store.event(user.id, 'application_' + action, id);
+  store.event(user.id, 'application_' + action, id, 'application', 'application');
   return id;
 }
 function applicationIssue(c: Context, key: string, fileKey: string) {
@@ -137,6 +144,10 @@ function applicationIssue(c: Context, key: string, fileKey: string) {
       `${Number(label[2]) + 1}. hizmet · ${label[1]!.toUpperCase()} için benzersiz, en fazla 240 karakterlik bir ad girin.`
     );
   const messages: Record<string, string> = {
+    plan: tr(
+      'Choose an available plan. New applications for a paused plan cannot be saved.',
+      'Başvuruya açık bir paket seçin. Duraklatılan paketler için yeni başvurular kaydedilemez.'
+    ),
     company: tr(
       'Enter your organization’s name, up to 64 characters.',
       'Kuruluş adınızı en fazla 64 karakterle yazın.'
@@ -184,15 +195,16 @@ function applicationIssue(c: Context, key: string, fileKey: string) {
 async function applicant(c: Context, store: Store) {
   const actor = account(c, store, 'management');
   check(!staffDomain(store, actor.id), 403);
+  store.limit('application', actor.id, 120, minute);
   const multi = c.req.header('content-type')?.startsWith('multipart/');
-  const f = multi ? await multipart(c) : await body(c, 768 * 1024);
+  const f = multi ? await multipart(c, actor.id) : await admissionForm(c, actor.id);
   const user = account(c, store, 'management', f);
-  store.limit('application', user.id, 120, minute);
+  expireTransfers(store);
   const requested = field(f, 'action');
   // An unapplied code must return the buyer to review, even without JavaScript.
   const action = requested === 'submit' && field(f, 'code') ? 'coupon' : requested;
   const id = field(f, 'id');
-  check(action !== 'confirmTransfer', 403);
+  check(action !== 'confirmTransfer' && action !== 'closeTransfer', 403);
   if (action === 'create') {
     exact(f, ['plan']);
     const created = command(store, user, f).commit(() => {
@@ -209,6 +221,7 @@ async function applicant(c: Context, store: Store) {
   }
   const a = application(store, id, user.id);
   let basis: Candidate | undefined;
+  let imported: Candidate | undefined;
   let retainedRows: number[] | undefined;
   try {
     if (['coupon', 'removeCoupon', 'submit'].includes(action))
@@ -270,6 +283,7 @@ async function applicant(c: Context, store: Store) {
         delete d.requests;
         delete d.audience;
         if (d.primary !== 'en' && d.primary !== 'tr') d.primary = lang(c);
+        imported = d;
       } else {
         if (f.has('manifest')) throw new AppError(422, 'invalid', 'Choose import to preview the selected file');
         d = guided(basis ? { ...a, candidate: field(f, 'basis') } : a, f);
@@ -313,11 +327,15 @@ async function applicant(c: Context, store: Store) {
       );
     }
     let reviewed = basis;
-    if (action === 'save' && a.state === 'draft' && String(a.version) === f.get('version')) {
+    let unverified: { candidate: unknown; fields: URLSearchParams } | undefined;
+    if (['save', 'revise', 'translateReview'].includes(action) && a.state === 'draft' && String(a.version) === f.get('version')) {
+      let candidate: Candidate | undefined;
       try {
-        reviewed = normalize(a.id, readCandidate(field(f, 'candidate')));
-      } catch (failure) {
-        if (!(failure instanceof AppError)) throw failure;
+        candidate = readCandidate(field(f, 'candidate'));
+        reviewed = normalize(a.id, candidate);
+      } catch (error_) {
+        if (!(error_ instanceof AppError)) throw error_;
+        unverified = { candidate, fields: f };
       }
     }
     const key =
@@ -326,7 +344,18 @@ async function applicant(c: Context, store: Store) {
         : typeof error.detail?.key === 'string'
           ? error.detail.key
           : 'manifest';
-    const fromFile = action === 'import' && f.has('manifest');
+    const fromFile = action === 'import' && f.has('manifest') &&
+      (!imported || /^(?:manifest|scope|page\.|components\[)/u.test(key));
+    let importedFields: URLSearchParams | undefined;
+    if (imported && !fromFile) {
+      // Restore only a validated basis. A blank selection stays blank in the form.
+      try {
+        reviewed = normalize(a.id, { ...imported, plan: imported.plan || a.plan });
+        importedFields = new URLSearchParams({ plan: imported.plan });
+      } catch (error_) {
+        if (!(error_ instanceof AppError)) throw error_;
+      }
+    }
     const mapped = fromFile
       ? 'manifest'
       : key
@@ -359,10 +388,11 @@ async function applicant(c: Context, store: Store) {
         store,
         user,
         id,
-        retain ? f : undefined,
+        importedFields ?? (retain ? f : undefined),
         `<p id="application-error" role="alert" tabindex="-1" autofocus><span id="connection-error">${repair}</span></p>`,
         mapped,
-        reviewed
+        reviewed,
+        unverified
       ),
       error.status as 422
     );
@@ -386,21 +416,36 @@ function prove(
   return result;
 }
 async function staff(c: Context, store: Store, pending: Map<string, Promise<boolean>>) {
+  account(c, store, 'admin');
   const f = await body(c, 4096),
     user = account(c, store, 'admin', f);
   const action = field(f, 'action');
   if (action !== 'confirmTransfer') freshActor(store, user);
   store.limit('application-review', user.id, 100, minute);
+  expireTransfers(store);
   if (action === 'invite') {
     exact(f, ['email', 'plan', 'locale']);
     check(user.roles.includes('sales'), 403);
-    const receipt = command(store, user, f).commit(() =>
-      inviteOwner(store, user, field(f, 'email'), plan(field(f, 'plan')), field(f, 'locale'))
-    );
+    const selected = plan(field(f, 'plan'));
+    const request = command(store, user, f);
+    if (!accepting(store, selected) && !request.receipt())
+      return c.html(queue(c, store, user, true), 409);
+    const receipt = request.commit(() => inviteOwner(store, user, field(f, 'email'), selected, field(f, 'locale')));
     return c.redirect(url(c, path + '?sent=' + receipt), 303);
   }
   const id = field(f, 'id'),
     a = application(store, id);
+  if (action === 'closeTransfer') {
+    exact(f, ['reference', 'unpaid']);
+    check(!store.onHold() && !store.continuity?.paused, 503);
+    const o = transferOrder(store, user, a);
+    command(store, user, f).commit(() => {
+      check(String(a.version) === field(f, 'version') && field(f, 'reference') === o.reference &&
+        field(f, 'unpaid') === 'yes' && closeTransfer(store, id, user.id, 'unreceived'), 409);
+      return id;
+    });
+    return c.redirect(url(c, path), 303);
+  }
   if (action === 'confirmTransfer') {
     exact(f, ['reference', 'movement', 'verified', 'amount']);
     check(!store.onHold() && !store.continuity?.paused, 503);
@@ -467,7 +512,7 @@ async function staff(c: Context, store: Store, pending: Map<string, Promise<bool
         field(f, 'product'),
         field(f, 'reason')
       );
-    store.event(user.id, 'admission_' + action, id);
+    store.event(user.id, 'admission_' + action, id, 'application', 'application');
     return task(store, live).reservation ?? id;
   });
   if (placing) {

@@ -23,10 +23,10 @@ import {
   type Choices,
   type PageInfo,
 } from './consent.ts';
-import { applyRemoval, available, Journal, proof, reconcile, type Withdrawal } from './journal.ts';
+import { applyRemoval, available, Journal, proof, reconcile } from './journal.ts';
 import { feedback, type Feedback } from './ledger.ts';
 import { brandStyle, copy, fields, screen, style, summary } from './views.ts';
-import { effect } from '../telemetry.ts';
+import { effect, oneClickOutcome } from '../telemetry.ts';
 import { replacement } from './languages.ts';
 export { origin };
 type Action = 'confirm' | 'preferences' | 'unsubscribe' | 'deletion';
@@ -182,10 +182,32 @@ function nextSteps(c: Context, l: Language, store?: Store) {
     }
   return home;
 }
+function oneClickRequest(c: Context) {
+  return c.req.method === 'POST' && c.req.path === '/unsubscribe' && !c.req.header('origin');
+}
+async function oneClickForm(c: Context) {
+  const type = c.req.header('content-type') ?? '';
+  if (!/^multipart\/form-data\s*;/iu.test(type)) return body(c, 2048);
+  check(!c.req.header('content-encoding'), 415);
+  const raw = await readText(c, 2048);
+  let fields: FormData;
+  try {
+    fields = await new Response(raw, { headers: { 'Content-Type': type } }).formData();
+  } catch {
+    throw new AppError(400, 'invalid', 'Invalid form');
+  }
+  const form = new URLSearchParams();
+  for (const [key, value] of fields) {
+    check(typeof value === 'string', 422);
+    form.append(key, value);
+  }
+  return form;
+}
 export function removals(getJournal: () => Journal, store?: Store, held: () => boolean = () => false) {
   const app = new Hono();
   app.onError((e, c) => {
     const code = e instanceof AppError ? e.status : 503;
+    if (oneClickRequest(c)) oneClickOutcome(code === 429 || code >= 500 ? 'temporary' : 'invalid');
     const l = language(c),
       w = copy(l);
     const errors: Partial<Record<number, string>> = {
@@ -195,7 +217,7 @@ export function removals(getJournal: () => Journal, store?: Store, held: () => b
       422: w.invalid,
     };
     const msg = errors[code] ?? w.expired;
-    if (code === 429 || code === 503) c.header('Retry-After', code === 429 ? '3600' : '60');
+    if (code === 429 || code === 503) c.header('Retry-After', code === 429 && e instanceof AppError ? String(e.retryAfterSeconds ?? 3600) : '60');
     return c.html(screen(l, msg, nextSteps(c, l, store)), code as 422);
   });
   app.use('*', async (c, next) => {
@@ -205,14 +227,13 @@ export function removals(getJournal: () => Journal, store?: Store, held: () => b
       'Content-Security-Policy',
       "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
     );
+    c.header('Cross-Origin-Opener-Policy', 'same-origin');
+    c.header('Cross-Origin-Resource-Policy', 'same-origin');
+    c.header('X-Frame-Options', 'DENY');
     c.header('X-Content-Type-Options', 'nosniff');
     check((c.req.header('host') ?? new URL(c.req.url).host) === new URL(origin).host, 403);
     check(['GET', 'HEAD', 'POST'].includes(c.req.method), 405);
-    if (
-      c.req.method === 'POST' &&
-      c.req.path !== '/events' &&
-      !(c.req.path === '/unsubscribe' && !c.req.header('origin'))
-    )
+    if (c.req.method === 'POST' && c.req.path !== '/events' && !oneClickRequest(c))
       check(c.req.header('origin') === origin, 403);
     await next();
   });
@@ -239,14 +260,16 @@ export function removals(getJournal: () => Journal, store?: Store, held: () => b
       );
     });
     app.post('/' + action, async (c) => {
-      const f = await body(c, 2048),
+      const oneClick = oneClickRequest(c);
+      const f = await (oneClick ? oneClickForm(c) : body(c, 2048)),
         j = getJournal();
-      let receipt: Withdrawal;
-      const oneClick = action === 'unsubscribe' && !c.req.header('origin');
+      let receipt: ReturnType<Journal['revoke']>;
       if (oneClick) {
         strict(f, ['List-Unsubscribe']);
-        check(field(f, 'List-Unsubscribe') === 'One-Click' && c.req.queries('proof')?.length === 1, 403);
-        receipt = j.revoke('one-click', sha256Hex(c.req.query('proof')!));
+        const raw = c.req.query('proof');
+        check(field(f, 'List-Unsubscribe') === 'One-Click', 403);
+        check(raw && c.req.queries('proof')?.length === 1 && /^[a-f0-9]{64}$/u.test(raw), 403);
+        receipt = j.revoke('one-click', sha256Hex(raw));
       } else {
         strict(f, ['csrf']);
         const { csrf, digest } = session(c, j, action);
@@ -254,7 +277,11 @@ export function removals(getJournal: () => Journal, store?: Store, held: () => b
         receipt = j.revoke(action, digest);
       }
       if (store && !held()) applyRemoval(store, j, receipt);
-      return oneClick ? c.body(null, 204) : c.redirect(path('removed', language(c)) + aliasParameter(c), 303);
+      if (oneClick) {
+        oneClickOutcome(receipt.repeated ? 'replayed' : 'applied');
+        return c.body(null, 204);
+      }
+      return c.redirect(path('removed', language(c)) + aliasParameter(c), 303);
     });
   }
   return app;
@@ -369,6 +396,7 @@ export function subscribe(store: Store, journal: Journal, held: () => boolean = 
     check(!held(), 503);
     const { digest, csrf } = session(c, journal, 'preferences');
     check(safeEqualText(field(f, 'csrf'), csrf), 403);
+    store.limit('preference-changes', digest, 30, minute);
     const { info } = managed(store, digest);
     const l = language(c, info.settings.languages, info.settings.primary);
     try {
@@ -381,6 +409,7 @@ export function subscribe(store: Store, journal: Journal, held: () => boolean = 
   });
   app.post('/events', async (c) => {
     check(!c.req.header('content-encoding') && c.req.header('content-type') === 'application/json', 415);
+    store.limit('subscriber-event', ip(c), 300, minute);
     const raw = await readText(c, 8192);
     const time = c.req.header('x-event-time') ?? '',
       signature = c.req.header('x-event-signature') ?? '';

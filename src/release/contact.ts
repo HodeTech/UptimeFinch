@@ -1,3 +1,7 @@
+import { inquiry } from './hodeconnect/operations.ts';
+import { PLANS } from '../domain/plans.ts';
+import { intakePlans } from './admissions/entry.ts';
+import { select } from './setup.ts';
 import { views } from './management-ui.ts';
 import { randomToken } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
@@ -64,6 +68,10 @@ export function notifyStaff(store: Store, id: string) {
       ])
     )
       continue;
+    if (store.config.hodeConnect?.operations) {
+      inquiry(store, id, staff.email);
+      continue;
+    }
     store.enqueue(
       'contact',
       staff.email,
@@ -73,28 +81,33 @@ export function notifyStaff(store: Store, id: string) {
     );
   }
 }
+function pausedSelection(available: readonly string[], topic: string, offer: string) {
+  if (!available.length) return topic === 'pilot' || !!offer;
+  return !!offer && offer !== 'custom' && !available.includes(offer);
+}
+function validateContactFields(data: URLSearchParams) {
+  const keys = ['subject', 'plan', 'email', 'website', 'message'];
+  check(
+    data.size === keys.length && keys.every((k) => data.getAll(k).length === 1) && !field(data, 'website'),
+    400
+  );
+}
 export function receive(site: Hono, store: Store) {
   site.post('/contact', async (c) => {
     const network = ip(c);
-    try {
-      store.limit('contact-ip', network, 5);
-    } catch (error) {
-      if (!(error instanceof AppError) || error.status !== 429) throw error;
-      return contactDraft(c, await body(c, 40000), true);
-    }
+    store.limit('contact-ip', network, 5);
     const data = await body(c, 40000);
     let issue = 'email';
     try {
-      const keys = ['subject', 'plan', 'email', 'website', 'message'];
-      check(
-        data.size === keys.length && keys.every((k) => data.getAll(k).length === 1) && !field(data, 'website'),
-        400
-      );
+      validateContactFields(data);
       const to = email(field(data, 'email')),
         topic = field(data, 'subject') as Ticket['topic'],
         offer = field(data, 'plan');
       issue = 'subject';
-      check(Object.hasOwn(topics, topic) && ['', 'launch', 'team', 'scale', 'custom'].includes(offer));
+      check(Object.hasOwn(topics, topic) && (!offer || offer === 'custom' || Object.hasOwn(PLANS, offer)));
+      const available = intakePlans(store);
+      if (pausedSelection(available, topic, offer))
+        return contactDraft(c, store, data, 409, available.length ? 'plan' : 'subject');
       issue = 'message';
       const message = clean(field(data, 'message').replaceAll('\r\n', '\n'), 3000, 10);
       const [role] = topics[topic];
@@ -113,7 +126,7 @@ export function receive(site: Hono, store: Store) {
           "INSERT INTO contacts(id,fingerprint,topic,role,plan,body,opened,state,updated) VALUES(?,?,?,?,?,?,?,'new',?)",
           [id, fingerprint, topic, role, offer, payload, store.now, store.now]
         );
-        store.event('visitor', 'contact', id);
+        store.event('visitor', 'contact', id, 'contact');
         if (store.config.operations) {
           // Only the original response carries this proof. Duplicate submissions
           // return the same reference without a means to claim it.
@@ -145,39 +158,51 @@ export function receive(site: Hono, store: Store) {
       );
     } catch (error) {
       if (!(error instanceof AppError) || ![422, 429].includes(error.status)) throw error;
-      return contactDraft(c, data, error.status === 429, issue);
+      return contactDraft(c, store, data, error.status === 429 ? 429 : 422, issue);
     }
   });
 }
-function contactDraft(c: Context, data: URLSearchParams, limited: boolean, issue?: string) {
+function contactDraft(c: Context, store: Store, data: URLSearchParams, status: 409 | 422 | 429, issue?: string) {
+  const limited = status === 429;
+  const available = intakePlans(store);
   const attrs = (key: string) => (!limited && issue === key ? ' aria-invalid="true" aria-describedby="problem"' : '');
   const tr = t(c);
   if (limited) c.header('Retry-After', '3600');
-  const note = limited
-    ? tr(
-        'Please try again in one hour. Copy the draft before leaving.',
-        'Bir saat sonra tekrar deneyin. Ayrılmadan önce taslağınızı kopyalayın.'
-      )
-    : issue === 'subject'
-      ? tr('Choose a listed topic.', 'Listeden bir konu seçin.')
-      : tr(
-          'Check your email and write 10–3000 characters. Avoid tabs and control characters.',
-          'E-postanızı kontrol edin ve 10–3000 karakter yazın. Sekme ve kontrol karakterleri kullanmayın.'
-        );
+  let note = tr(
+    'Check your email and write 10–3000 characters. Avoid tabs and control characters.',
+    'E-postanızı kontrol edin ve 10–3000 karakter yazın. Sekme ve kontrol karakterleri kullanmayın.'
+  );
+  if (limited)
+    note = tr('Please try again in one hour. Copy the draft before leaving.',
+      'Bir saat sonra tekrar deneyin. Ayrılmadan önce taslağınızı kopyalayın.');
+  else if (status === 409)
+    note = available.length
+      ? tr('This plan is paused. Choose an available plan or send a general inquiry.',
+          'Bu paket için başvurular duraklatıldı. Açık bir paket seçin veya genel bir soru gönderin.')
+      : tr('New applications are paused. Choose a topic for your existing service.',
+          'Yeni başvurular duraklatıldı. Mevcut hizmetiniz için bir konu seçin.');
+  else if (issue === 'subject') note = tr('Choose a listed topic.', 'Listeden bir konu seçin.');
   const options = Object.entries(topics)
+    .filter(([key]) => key !== 'pilot' || available.length)
     .map(
       ([key, row]) =>
         `<option value="${key}" ${data.get('subject') === key ? 'selected' : ''}>${tr(row[1], row[2])}</option>`
     )
     .join('');
-  const plan = data.get('plan') ?? '';
+  const plans = {
+    '': tr('No plan selected', 'Paket seçilmedi'),
+    ...Object.fromEntries(available.map((id) => [id, PLANS[id].name])),
+    ...(available.length ? { custom: tr('Custom capacity', 'Özel kapasite') } : {}),
+  };
   const content =
     `<p id="problem" role="alert" tabindex="-1" autofocus>${note}</p>` +
     form(
       c,
       '/contact',
       hidden('website', '') +
-        hidden('plan', ['launch', 'team', 'scale', 'custom'].includes(plan) ? plan : '') +
+        (available.length
+          ? select('plan', tr('Plan', 'Paket'), plans, data.get('plan') ?? '', attrs('plan'))
+          : hidden('plan', '')) +
         input(
           'email',
           tr('Email', 'E-posta'),
@@ -186,7 +211,7 @@ function contactDraft(c: Context, data: URLSearchParams, limited: boolean, issue
         ) +
         `<label>${tr('Topic', 'Konu')}<select name="subject"${attrs('subject')}>${options}</select></label><label>${tr('Message', 'Mesaj')}<textarea required minlength="10" maxlength="3000" rows="8" name="message"${attrs('message')}>${esc(data.get('message')?.replaceAll('\r\n', '\n').slice(0, 3000) ?? '')}</textarea></label><button>${tr('Send message', 'Gönder')}</button>`
     );
-  return c.html(page(c, 'site', tr('Check your message', 'Mesajınızı kontrol edin'), content), limited ? 429 : 422);
+  return c.html(page(c, 'site', tr('Check your message', 'Mesajınızı kontrol edin'), content), status);
 }
 function age(ms: number, tr: boolean) {
   const minutes = Math.floor(ms / minute);
@@ -235,18 +260,51 @@ export function inbox(app: Hono, store: Store) {
       const r = ticket(id, user.roles);
       const { message, to } = JSON.parse(store.open('contact/' + r.id, r.body));
       const recipients = db.all<{ state: string; n: number }>(
-        'SELECT state,count(*) n FROM letters WHERE reference=? GROUP BY state',
-        [id]
+        `SELECT state,count(*) n FROM (
+          SELECT state FROM letters WHERE reference=?
+          UNION ALL SELECT CASE
+            WHEN reason LIKE 'reconcile_%' OR state='review' THEN 'review'
+            WHEN state='stopped' AND reason IN ('prior_api','restore','review_closed','prior_closed') THEN 'stopped'
+            WHEN uncertain AND NOT cancel THEN 'unknown'
+            WHEN reason='classification' AND NOT cancel THEN 'held'
+            WHEN state IN ('unknown','failed','bounced','suppressed','complained') THEN state
+            WHEN state='cancelled' THEN 'canceled'
+            WHEN deliveredAt IS NOT NULL OR state='delivered' THEN 'delivered'
+            WHEN cancel AND (uncertain OR state IN ('pending','queued','scheduled','dispatching','retry_wait')) THEN 'cancelling'
+            WHEN providerAcceptedAt IS NOT NULL OR state IN ('submitted','delayed') THEN 'accepted'
+            WHEN admitted IS NOT NULL AND state IN ('queued','dispatching','retry_wait') THEN 'admitted'
+            WHEN state='expired' OR (state='stopped' AND reason='expired') THEN 'expired'
+            WHEN state='scheduled' THEN state
+            WHEN state='stopped' AND reason NOT IN ('ineligible','barrier') THEN 'failed'
+            WHEN state IN ('cancelled','stopped') THEN 'canceled'
+            WHEN state IN ('pending','queued','retry_wait','dispatching') THEN 'queued'
+            ELSE 'held' END FROM hc_outbox j LEFT JOIN
+              (SELECT job,providerAcceptedAt,deliveredAt FROM hc_proof) p ON p.job=j.id WHERE related=?
+        ) GROUP BY state`,
+        [id,store.hash('hc-inquiry',id)]
       );
       const log = db.all<{ name: string; action: string; at: number }>(
-        'SELECT p.email name,e.action,e.at FROM events e LEFT JOIN principals p ON e.actor=p.id WHERE entity=? ORDER BY seq DESC LIMIT 40',
+        `SELECT p.email name,e.action,e.at FROM events e LEFT JOIN principals p ON e.actor=p.id
+         WHERE entity=? AND (e.scope='contact' OR (e.scope='legacy' AND e.action IN
+           ('contact','claim','release','waiting','working','closed'))) ORDER BY seq DESC LIMIT 40`,
         [id]
       );
       const choices = ticketActions(r, user.email, available(r), tr);
       const labels: Record<string, string> = {
         queued: tr('Queued', 'Kuyrukta'),
+        scheduled: tr('Scheduled', 'Planlandı'),
+        review: tr('Needs review', 'İnceleme gerekiyor'),
+        stopped: tr('Stopped', 'Durduruldu'),
         held: tr('On hold', 'Bekletildi'),
         expired: tr('Expired', 'Süresi doldu'),
+        failed: tr('Delivery failed', 'Gönderilemedi'),
+        bounced: tr('Returned by mail server', 'Posta sunucusu geri çevirdi'),
+        complained: tr('Complaint received', 'Şikâyet bildirildi'),
+        suppressed: tr('Blocked for this recipient', 'Alıcı için engellendi'),
+        unknown: tr('Outcome unknown', 'Sonuç belirsiz'),
+        delivered: tr('Delivered to mail server', 'Posta sunucusuna iletildi'),
+        admitted: tr('Accepted by HodeConnect', 'HodeConnect kabul etti'),
+        cancelling: tr('Cancellation requested', 'İptal istendi'),
         accepted: tr('Accepted by provider', 'Sağlayıcı kabul etti'),
         canceled: tr('Cancelled', 'İptal'),
         claim: tr('Claimed', 'Üstlendi'),
@@ -274,7 +332,7 @@ export function inbox(app: Hono, store: Store) {
             r.closed ? tr('Closed inquiries', 'Kapalı mesajlar') : tr('All inquiries', 'Tüm mesajlar')
           ) +
             `<section class="ticket">${stamp(r)}<p>${esc(to)}${r.plan ? ' · ' + esc(r.plan) : ''}</p><p class="verbatim">${esc(message)}</p><p>${owner(r)} · ${state(r)}</p>${form(c, '/inbox?id=' + id, hidden('id', id) + hidden('version', r.version) + choices, user)}</section>
- <section><h2>${tr('Activity', 'İşlem geçmişi')}</h2><p>${tr('Email notifications', 'E-posta bildirimleri')} · ${recipients.map((x) => describe(x.state) + ' ' + x.n).join(' · ')}</p>${activity}</section>`,
+ <section><h2>${tr('Activity', 'İşlem geçmişi')}</h2><p>${tr('Email notifications', 'E-posta bildirimleri')} · ${recipients.map((x) => describe(x.state) + ' ' + x.n).join(' · ') || '0'}</p>${activity}</section>`,
           user
         )
       );
@@ -335,8 +393,10 @@ export function inbox(app: Hono, store: Store) {
     );
   });
   app.post('/inbox', async (c) => {
+    account(c, store, 'admin');
     const f = await body(c, 1024),
       user = account(c, store, 'admin', f);
+    store.limit('inbox-action', user.id, 120, 60000);
     const id = field(f, 'id'),
       action = field(f, 'action');
     db.transaction(() => {
@@ -359,7 +419,7 @@ export function inbox(app: Hono, store: Store) {
         target === 'closed' ? (r.closed ?? store.now) : null,
         id,
       ]);
-      store.event(user.id, action, id);
+      store.event(user.id, action, id, 'contact');
     });
     return c.redirect(url(c, '/inbox?id=' + id), 303);
   });

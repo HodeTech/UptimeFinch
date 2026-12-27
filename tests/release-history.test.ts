@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import test from 'node:test';
 import { DAY_MS as day, isoDateOf } from '../src/domain/time.ts';
 import { history, historyLabel, measurements } from '../src/release/reader-data/history.ts';
-import { validSnapshot, reader, type Language } from '../src/release/public.ts';
+import { reader } from './support/reader.ts';
+import { validSnapshot, type Language } from '../src/release/public.ts';
 import type { Presentation, Published, PublicReport } from '../src/release/reader-data/types.ts';
 
 const today = Date.UTC(2026, 10, 1);

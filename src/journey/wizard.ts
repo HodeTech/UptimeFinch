@@ -564,6 +564,7 @@ export function wizard(
     }
   }
   app.post('/apply', async (c) => {
+    ready(c);
     const values = await readForm(c, 224 * 1024),
       f = get(values),
       s = ready(c);

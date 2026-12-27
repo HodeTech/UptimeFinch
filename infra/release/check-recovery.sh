@@ -12,6 +12,11 @@ sed -i 's|/etc/uptimefinch/|/tmp/config/|g; s|/usr/local/lib/uptimefinch|/tmp/ho
 sed -i 's|uf-writer:uf-gateway:700|1201:1301:700|; s|%U:%G:%a|%u:%g:%a|' checkpoint.sh
 sed -i 's|/etc/uptimefinch/staff-ca.pem|/tmp/staff-ca.pem|; s|/etc/uptimefinch/uptimefinch.caddy|/edge.caddy|; s|/etc/systemd/system|/fixture|; s|/usr/local/sbin/uf-activate|/fixture/activate.sh|' host.py
 sed -i 's|/opt/uptimefinch/node|/usr/local/bin/node|' recover.py host.py
+# Only the copied Docker harness authorizes its synthetic qualification settings.
+sed -i 's/"CREDENTIALS_DIRECTORY":/"UF_DISPOSABLE": "1", "CREDENTIALS_DIRECTORY":/' recover.py host.py
+sed -i 's|/etc/uptimefinch/backup-verification.pem|/tmp/verification.pem|; s|/etc/uptimefinch/control/legacy-inventory.sha256|/tmp/legacy-pin|' host.py
+openssl genpkey -algorithm ED25519 -out /tmp/backup-creds/backup-signing.pem
+openssl pkey -in /tmp/backup-creds/backup-signing.pem -pubout -out /tmp/verification.pem
 cp /run/uf-test-credentials/*.json /tmp/config/
 printf 'RESTIC_REPOSITORY=synthetic\n' >/tmp/config/backup.env
 printf 'synthetic\n' >/tmp/config/backup.password
@@ -48,12 +53,26 @@ assert db.execute("PRAGMA journal_mode").fetchone() == ("wal",)
 db.execute("PRAGMA foreign_keys=ON")
 with db:
     db.execute("INSERT INTO principals VALUES('staff','admin','staff@example.test','unused',0)")
-    db.execute("INSERT INTO pages(id,owner,domain,host,settings,state,proof,updated) VALUES('pending-page','staff','pending.net','status.pending.net','{}','submitted','unused',1)")
+    db.execute("INSERT INTO pages(id,owner,domain,host,settings,state,proof,updated) VALUES('pending-page','publisher3','pending.net','status.pending.net','{}','submitted','unused',1)")
     db.execute("INSERT INTO challenges(digest) VALUES('pending')")
+    db.execute("""INSERT INTO hc_feed(scope,polled,lag,retry,fault,backlog,writeRetry,controlRetry,cancelRetry)
+        VALUES('fixture',1,99,500,'retry',1,500,500,500)""")
+    db.execute("""INSERT INTO hc_outbox(id,scope,purpose,business,recipient,series,created,expires,due,attempts,firstTry,
+        message,revision,admitted,state,api,keyHash,edition,locale,policyRevision,submission,selection,recipientRole,recipientIndex,initial,everDelivered)
+        VALUES('fixture','fixture','accounts','business',?,'series',1,500,99,1,2,'msg_fixture',3,3,'delivered',2,?,
+        'sign-in-code/1','en-US',1,'sub_fixture',?,'to',0,'queued',1)""",
+        ('b'*64,'a'*64,compact(dict(mode='direct',senderProfile='accounts',resolvedLocale='en-US',policyRevision=1))))
+    db.execute("INSERT INTO hc_stop VALUES('fixture',?,'complained',1)", ('b'*64,))
+    db.execute("""INSERT INTO hc_profile(scope,purpose,acceptedTotal,deliveredTotal,syntheticDrops,
+        writeRetry,writeFailures,writeFault,identityEnd,lookupRetry,lookupFailures,lookupFault)
+        VALUES('fixture','accounts',1,1,2,500,3,'retry',600,400,1,'retry')""")
+    db.execute("INSERT INTO hc_cursor VALUES('fixture',?,100)", ('c'*64,))
+    db.execute("""INSERT INTO hc_proof(job,scope,generation,due,attempts,state,cancellationRequested,deliveredAt)
+        VALUES('fixture','fixture',1,500,1,'delivered',1,100)""")
     db.execute("INSERT INTO promotions(id,operation,digest,label,kind,amount,starts,ends,maxUses,maxPeople,perPerson) VALUES('expired','op','digest','label','days',1,1,2,1,1,1)")
     db.execute("INSERT INTO trial_history VALUES('trial-id','example.org',100)")
-    db.execute("INSERT INTO platforms VALUES('example.org','staff','team',1296000100,1382400100)")
-    db.execute("INSERT INTO grants VALUES('example.org','expired','staff',1,NULL,1382400100)")
+    db.execute("INSERT INTO platforms VALUES('example.org','publisher2','team',1296000100,1382400100)")
+    db.execute("INSERT INTO grants VALUES('example.org','expired','publisher2',1,NULL,1382400100)")
     db.execute('''INSERT INTO delivery_intent(id,domain,page,binding,challenge,due,created,expires,state,reason,canceled,started)
         SELECT 'adjusted',domain,page,binding,'adjusted',1,1,2,'abandoned','adjusted',3,1 FROM delivery_intent LIMIT 1''')
     db.execute("INSERT INTO letters(id,state) VALUES('previous','held')")
@@ -107,7 +126,52 @@ copy_checkpoint
 cd /tmp/restore
 export CREDENTIALS_DIRECTORY=/tmp/backup-creds
 setpriv --reuid=1204 --regid=1304 --clear-groups python3 -I /tmp/host-tools/host.py capture
-[[ ! -e host/Caddyfile && -f host/uptimefinch.slice ]]
+[[ ! -e host/Caddyfile && -f host/uptimefinch.slice && -s host/inventory.sig && ! -e host/backup-signing.pem ]]
+# Disposable signer to exercise checks that must still run on authentic but invalid input.
+install -o 1205 -m 0400 /tmp/backup-creds/backup-signing.pem /tmp/fixture-signer
+# Exercise both permission checks without ever allowing writes to the trust anchor.
+python3 -I - <<'KEY_MODE'
+import os
+from pathlib import Path
+import runpy
+import stat
+import sys
+from unittest.mock import patch
+
+key = Path("/tmp/verification.pem")
+lstat = Path.lstat
+
+def writable(path):
+    meta = lstat(path)
+    if path != key:
+        return meta
+    fields = list(meta)
+    fields[stat.ST_MODE] |= permission
+    return os.stat_result(fields)
+
+with patch.object(Path, "lstat", writable), patch.object(sys, "argv", ["/tmp/host-tools/host.py", "verify"]):
+    for permission in (stat.S_IWGRP, stat.S_IWOTH):
+        try:
+            runpy.run_path(sys.argv[0], run_name="__main__")
+        except ValueError as error:
+            if "root-owned trust anchor" not in str(error):
+                raise
+        else:
+            raise AssertionError("Accepted a writable trust anchor")
+KEY_MODE
+python3 -I /tmp/host-tools/host.py verify
+# A historical inventory needs its own authentic receipt, never a v6 signature bypass.
+mv host/inventory.sig /tmp/current-signature
+mv host/inventory.json /tmp/current-inventory
+sed 's/"version": 6/"version": 5/' /tmp/current-inventory >host/inventory.json
+if python3 -I /tmp/host-tools/host.py verify 2>/dev/null; then exit 1; fi
+sha256sum /tmp/current-inventory | cut -d' ' -f1 >/tmp/legacy-pin
+if python3 -I /tmp/host-tools/host.py verify 2>/dev/null; then exit 1; fi
+sha256sum host/inventory.json | cut -d' ' -f1 >/tmp/legacy-pin
+python3 -I /tmp/host-tools/host.py verify
+rm /tmp/legacy-pin
+mv /tmp/current-inventory host/inventory.json
+mv /tmp/current-signature host/inventory.sig
 chown -R 1205:1305 /tmp/restore
 setpriv --reuid=1205 --regid=1305 --clear-groups python3 -I - <<'PY'
 import hashlib
@@ -128,7 +192,20 @@ def reject():
     result = subprocess.run(["python3", "-I", recover], stderr=subprocess.DEVNULL)
     assert result.returncode and not Path("prepared").exists() and not list(Path().glob(".restore-*"))
 
-assert inventory["version"] == 5
+assert inventory["version"] == 6
+def sign_fixture():
+    manifest.write_text(json.dumps(inventory))
+    subprocess.run(["openssl", "pkeyutl", "-sign", "-rawin", "-inkey", "/tmp/fixture-signer",
+                    "-in", manifest, "-out", "host/inventory.sig"], check=True)
+
+signature = Path("host/inventory.sig")
+original_sig = signature.read_bytes()
+signature.unlink()
+reject()
+signature.write_bytes(original_sig)
+manifest.write_bytes(manifest.read_bytes() + b" ")
+reject()
+sign_fixture()
 marker = Path("capture-time")
 captured = marker.stat().st_mtime_ns
 import os
@@ -139,11 +216,11 @@ unit = Path("host/uf-backup.service")
 saved = unit.read_bytes()
 unit.write_bytes(saved + b"# drift\n")
 inventory["sha256"][unit.name] = hashlib.sha256(unit.read_bytes()).hexdigest()
-manifest.write_text(json.dumps(inventory))
+sign_fixture()
 reject()
 unit.write_bytes(saved)
 inventory["sha256"][unit.name] = hashlib.sha256(saved).hexdigest()
-manifest.write_text(json.dumps(inventory))
+sign_fixture()
 
 extra = Path("host/unexpected")
 extra.touch()
@@ -168,11 +245,11 @@ data = json.loads(valid)
 del data["mailKey"]
 settings.write_text(json.dumps(data))
 inventory["sha256"]["production.json"] = hashlib.sha256(settings.read_bytes()).hexdigest()
-manifest.write_text(json.dumps(inventory))
+sign_fixture()
 reject()
 settings.write_bytes(valid)
 inventory["sha256"]["production.json"] = hashlib.sha256(valid).hexdigest()
-manifest.write_text(json.dumps(inventory))
+sign_fixture()
 for statement in [
     "UPDATE authority SET stamp=hex(randomblob(32))",
     "UPDATE promotions SET amount=2",
@@ -199,25 +276,42 @@ for statement in [
     "UPDATE investigation SET credential=NULL",
     "UPDATE archive_head SET epoch='bad'",
     "DELETE FROM source_version",
+    "UPDATE hc_outbox SET state='broken'",
+    "UPDATE hc_outbox SET edition='renewal-reminder/1'",
+    "UPDATE hc_outbox SET keyHash='bad'",
+    "UPDATE hc_proof SET generation=2",
+    "UPDATE hc_proof SET deliveredAt='bad'",
+    "UPDATE hc_profile SET purpose='unknown'",
+    "UPDATE hc_cursor SET digest='bad'",
+    "ALTER TABLE hc_outbox RENAME COLUMN classified TO renamed",
+    "ALTER TABLE hc_event RENAME COLUMN fingerprint TO renamed",
+    "INSERT INTO hc_event VALUES('fixture',1,'event','msg_fixture',100,NULL,'bad')",
+    "ALTER TABLE hc_proof RENAME COLUMN cancellationRequested TO renamed",
+    "UPDATE challenges SET digits=6, connected=0",
+    "ALTER TABLE hc_feed RENAME COLUMN cancelFault TO renamed",
     "UPDATE schema_migrations SET name='wrong' WHERE version=1",
-    "INSERT INTO events(seq,at) VALUES(100,1)",
+    "INSERT INTO events(seq,actor,action,entity,at) SELECT max(seq)+2,'system','restore','invalid',1 FROM events",
+    "UPDATE events SET actor='changed' WHERE seq=(SELECT max(seq) FROM events)",
+    "DELETE FROM events WHERE seq=(SELECT max(seq) FROM events)",
+    "DELETE FROM event_state",
 ]:
     conn = sqlite3.connect(db)
     with conn:
         conn.execute(statement)
     conn.close()
     inventory["sha256"][db.name] = hashlib.sha256(db.read_bytes()).hexdigest()
-    manifest.write_text(json.dumps(inventory))
+    sign_fixture()
     reject()
     db.write_bytes(original)
 inventory["sha256"][db.name] = hashlib.sha256(original).hexdigest()
-manifest.write_text(json.dumps(inventory))
+sign_fixture()
 
 # Fail inside the transaction after successful validation, then retry in place.
 connect = sqlite3.connect
 def fail_delete(*args):
     conn = connect(*args)
-    conn.set_authorizer(lambda op, *_: sqlite3.SQLITE_DENY if op == sqlite3.SQLITE_DELETE else sqlite3.SQLITE_OK)
+    conn.set_authorizer(lambda op, table, *_: sqlite3.SQLITE_DENY
+                        if op == sqlite3.SQLITE_DELETE and table == "hc_proof" else sqlite3.SQLITE_OK)
     return conn
 
 with patch("sqlite3.connect", fail_delete), patch("sys.argv", [recover]):
@@ -265,6 +359,15 @@ for mutation in [
     "INSERT INTO exit_request SELECT 'check',domain,owner,'session',1,'scope',1 FROM platforms LIMIT 1",
     "UPDATE source_registration SET suspended=0",
     "UPDATE m1_cursor SET due=1",
+    "UPDATE hc_feed SET cancelRetry=1",
+    "UPDATE hc_feed SET controlFault='retry'",
+    "UPDATE hc_outbox SET lease=2",
+    "UPDATE hc_outbox SET result='{}'",
+    "UPDATE hc_profile SET identityEnd=1",
+    "UPDATE hc_profile SET writeFailures=1",
+    "UPDATE hc_profile SET lookupRetry=1",
+    "INSERT INTO hc_cursor SELECT * FROM checkpoint.hc_cursor",
+    "INSERT INTO hc_proof SELECT * FROM checkpoint.hc_proof",
     "UPDATE source_draft SET state='approved'",
     "INSERT INTO observation_queue SELECT * FROM checkpoint.observation_queue",
     "UPDATE staff_signal SET held=0",
@@ -287,6 +390,14 @@ subprocess.run(["python3", "-I", recover, "--approve", digest], check=True)
 approved = sqlite3.connect("approved/platform.sqlite")
 assert not approved.execute("SELECT 1 FROM sqlite_schema WHERE name='recovery_hold'").fetchone()
 assert approved.execute("SELECT entity FROM events WHERE action='restore-approved'").fetchone() == (digest,)
+assert approved.execute("SELECT phase,generation,retry,polled,lag,controlRetry,writeRetry,cancelRetry FROM hc_feed").fetchone() == ('status',2,0,None,0,0,0,0)
+assert approved.execute("SELECT revision,state,cancel,everDelivered FROM hc_outbox").fetchone() == (0,'delivered',1,1)
+assert approved.execute("""SELECT purpose,acceptedTotal,deliveredTotal,syntheticDrops,writeRetry,writeFailures,
+    writeFault,identityEnd,lookupRetry,lookupFailures,lookupFault FROM hc_profile""").fetchall() == [
+    ('accounts',1,1,2,0,0,None,None,0,0,None)]
+assert not approved.execute("SELECT 1 FROM hc_cursor").fetchone()
+assert not approved.execute("SELECT 1 FROM hc_proof").fetchone()
+assert approved.execute("SELECT reason FROM hc_stop").fetchone() == ('complained',)
 approved.close()
 PY
 cp prepared/platform.sqlite /recovery/quarantined
@@ -312,7 +423,7 @@ db.close()
 PY
 touch "$UF_CONTROL/hold" "$UF_CONTROL/reprove"
 # Before reproof the separate reader still serves the last approved projection.
-curl -qfs --max-time 2 --unix-socket /run/uf-reader/public.sock http://status.example.net/ -o /tmp/last-approved
+curl -qfs --max-time 2 -H 'X-Real-IP: 192.0.2.1' --unix-socket /run/uf-reader/public.sock http://status.example.net/ -o /tmp/last-approved
 grep -q 'Controlled' /tmp/last-approved
 setpriv --reuid=1201 --regid=1301 --groups=1303 node writer.mjs >/tmp/restored.log 2>&1 &
 restored=$!
@@ -353,7 +464,7 @@ db.close()
 PY
 curl -qfs --unix-socket /run/uf-reader/monitor.sock http://localhost/ready >/dev/null
 curl -qfs --unix-socket /run/uf-withdrawal/monitor.sock http://localhost/ready >/dev/null
-status=$(curl -qsS --max-time 2 --unix-socket /run/uf-reader/public.sock \
+status=$(curl -qsS --max-time 2 -H 'X-Real-IP: 192.0.2.1' --unix-socket /run/uf-reader/public.sock \
   http://status.example.net/ -o /tmp/unproved -w '%{http_code}')
 [[ $status == 503 ]]
 grep -q 'Current status unknown' /tmp/unproved

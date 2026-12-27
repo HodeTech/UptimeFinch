@@ -1004,6 +1004,7 @@ export function mountWorkspace(
     );
   });
   app.post('/workspace', async (c) => {
+    ready(c);
     const form = await readForm(c, 1600 * 1024),
       s = ready(c),
       actor = s.subject,

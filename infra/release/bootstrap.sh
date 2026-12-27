@@ -4,7 +4,7 @@ set -euo pipefail
 [[ $EUID == 0 && $# == 2 ]]
 [[ $("$1" --version) == v22.23.1 ]]
 here=$(cd "$(dirname "$0")" && pwd)
-for tool in caddy restic curl python3 sudo visudo ssh-keygen; do command -v "$tool" >/dev/null; done
+for tool in caddy restic curl python3 sudo visudo ssh-keygen setfacl openssl; do command -v "$tool" >/dev/null; done
 [[ -f "$2" && ! -L "$2" ]]
 deploy_key=$(python3 -I "$here/deploy-key.py" < "$2")
 ssh-keygen -lf - <<< "$deploy_key" >/dev/null
@@ -27,6 +27,12 @@ for account in uf-reader uf-writer; do
 done
 id uf-backup >/dev/null 2>&1 || useradd --system -M -g uf-backup -s /usr/sbin/nologin uf-backup
 id uf-recovery >/dev/null 2>&1 || useradd --system -U -M -s /usr/sbin/nologin uf-recovery
+id uf-metrics >/dev/null 2>&1 || useradd --system -U -M -s /usr/sbin/nologin uf-metrics
+[[ $(id -u uf-metrics) != 0 && $(id -g uf-metrics) != 0 && $(id -Gn uf-metrics) == uf-metrics ]]
+[[ $(getent passwd uf-metrics | cut -d: -f7) == /usr/sbin/nologin ]]
+[[ ! -L /var/lib/uf-metrics && ! -L /var/lib/uf-backup-status ]]
+install -d -m 0755 -o uf-metrics -g uf-metrics /var/lib/uf-metrics
+install -d -m 0710 -o uf-backup -g uf-metrics /var/lib/uf-backup-status
 usermod -aG uf-proxy,uf-gateway caddy
 if ! id uf-deploy >/dev/null 2>&1; then
   useradd --system -M -U -d /var/lib/uf-deploy -s /bin/bash uf-deploy

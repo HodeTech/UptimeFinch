@@ -11,7 +11,14 @@ export interface Migration {
   version: number;
   name: string;
   sql: string;
+  afterApply?: (db: Database) => void;
 }
+
+// SQLite reserves the literal prefix `sqlite_` (case-insensitive). GLOB is
+// case-sensitive, so a LIKE pattern would treat `_` as a wildcard and hide
+// attacker-named objects such as `sqliteXhidden`.
+export const schemaObjectsSql =
+  "SELECT type,name,sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' ORDER BY type,name";
 
 function preparePath(filePath:string){
     const memory = filePath === ':memory:';
@@ -217,6 +224,7 @@ function runMigrations(db: Database, migrations: readonly Migration[], clock: Cl
   for (const migration of migrations) {
     if (db.get('SELECT version FROM schema_migrations WHERE version = ?', [migration.version])) continue;
     db.exec(migration.sql);
+    migration.afterApply?.(db);
     db.run('INSERT INTO schema_migrations VALUES (?,?,?,?)', [
       migration.version,
       migration.name,

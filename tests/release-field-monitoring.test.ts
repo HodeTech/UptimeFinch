@@ -1,4 +1,4 @@
-import { reader } from '../src/release/public.ts';
+import { reader } from './support/reader.ts';
 import { rotation } from '../src/release/monitoring/rotation.ts';
 import { mkdtempSync, writeFileSync, rmSync, symlinkSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -353,9 +353,9 @@ test('Service-day approval is scoped, expires at read time and never discloses r
     "SELECT actor,entity FROM events WHERE action='daily_decision' ORDER BY seq LIMIT 1"
   )!;
   for (const event of ['daily_decision', 'restore-approved']) {
-    store.event(enabled.actor, 'daily_decision', enabled.entity);
+    store.event(enabled.actor, 'daily_decision', enabled.entity, 'monitoring');
     assert.ok(snapshot().data.days.some((d) => d.rates));
-    store.event('operator', event, 'fixture');
+    store.event('operator', event, 'fixture', 'system');
     assert.ok(snapshot().data.days.every((d) => !d.rates));
   }
   row.rates!.success = '101.000%';

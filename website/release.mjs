@@ -32,7 +32,24 @@ function startingSteps(t, shared, signup) {
     'İş adresiniz ve ürününüz için davet isteyin. E-postanızı ve doğrulayıcınızı onaylayın. Formu doldurun veya JSON yükleyin. İstenen DNS kayıtlarını yayında tutun.'
   );
 }
-const details = (t, {shared,signup}) => [
+const limited = urls => urls.applicationPlans && urls.applicationPlans.length < plans.length;
+function pilotExclusions(t, signup, paused) {
+  if (!signup) return t(
+    'Subscriber email, independent failover and payment collection are paused.',
+    'Abone e-postaları, bağımsız yedek yayına geçiş ve ödeme tahsilatı şu anda kapalı.'
+  );
+  if (paused) return t(
+    'New applications and trials are paused. Sign in to manage your existing service.',
+    'Yeni başvurular ve denemeler duraklatıldı. Mevcut hizmetinizi yönetmek için giriş yapın.'
+  );
+  return t(
+    'Payments are by bank transfer or SWIFT only. Cards, subscriber email and independent failover are unavailable.',
+    'Ödeme yalnızca havale veya SWIFT ile yapılır. Kartla ödeme, abone e-postası ve bağımsız yedek yayına geçiş kapalıdır.'
+  );
+}
+function details(t, {shared, signup, applicationPlans}) {
+ const paused = shared || applicationPlans?.length === 0;
+ return [
   [
     t('What can we publish?', 'Neler yayımlayabiliriz?'),
     t(
@@ -49,18 +66,15 @@ const details = (t, {shared,signup}) => [
   ],
   [
     t('How do we start?', 'Nasıl başlarız?'),
-    startingSteps(t, shared, signup),
+    startingSteps(t, paused, signup),
   ],
-  [t('How does the trial work?', 'Deneme nasıl işler?'), trial(t,signup,shared)],
+  [t('How does the trial work?', 'Deneme nasıl işler?'), trial(t,signup,paused)],
   [
     t('What is outside the pilot?', 'Pilot kapsamı dışında neler var?'),
-    signup ? t('Payments are by bank transfer or SWIFT only. Cards, subscriber email and independent failover are unavailable.',
-      'Ödeme yalnızca havale veya SWIFT ile yapılır. Kartla ödeme, abone e-postası ve bağımsız yedek yayına geçiş kapalıdır.') : t(
-      'Subscriber email, independent failover and payment collection are paused.',
-      'Abone e-postaları, bağımsız yedek yayına geçiş ve ödeme tahsilatı şu anda kapalı.'
-    ),
+    pilotExclusions(t, signup, paused),
   ],
 ];
+}
 export function featured(t, urls) {
   return `<section class="wrap faq"><div><h2>${t('Common <br><em>questions.</em>', 'Sık sorulan <br><em>sorular.</em>')}</h2>
   <a class="more" href="${urls.faq}">${t('All questions', 'Tüm sorular')}</a></div>
@@ -87,7 +101,8 @@ function guide(t, urls) {
         [
           'access',
           t('Do visitors need an account?', 'Ziyaretçiler için hesap gerekir mi?'),
-          t(
+          limited(urls) ? t('Visitors can read public pages without signing in. Only authorized team members can publish.',
+            'Herkese açık sayfalar giriş gerektirmez. Sadece yetkili ekip üyeleri yayın yapabilir.') : t(
             'Visitors can read public pages without signing in. Private Scale pages require verified access. Only authorized team members can publish.',
             'Herkese açık sayfalar giriş gerektirmez. Scale paketindeki özel sayfalarda erişim doğrulanır. Sadece yetkili ekip üyeleri yayın yapabilir.'
           ),
@@ -99,7 +114,7 @@ function guide(t, urls) {
       [
         rows[0],
         rows[1],
-        ...publishingQuestions(t),
+        ...publishingQuestions(t, limited(urls)),
         [
           'services',
           t('What is a service?', 'Hizmet nedir?'),
@@ -124,7 +139,17 @@ function planAction(t, urls, id, name) {
     <a class="invited" href="${urls.signin(id)}">${signIn} →</a>`;
 }
 function pricing(t, urls) {
-  const cards = plans.map(plan => {
+  const available = urls.applicationPlans ? plans.filter(p => urls.applicationPlans.includes(p.id)) : plans;
+  if (!available.length) {
+    const signIn = `<a class="button" href="${urls.signin()}">${t('Sign in','Giriş yap')}</a>`;
+    const message = intro(
+      t('Applications are paused', 'Başvurular duraklatıldı'),
+      t('Existing customers can still sign in.', 'Mevcut müşteriler giriş yapabilir.'),
+      signIn
+    );
+    return `<main id="main" class="pilot-pricing">${message}</main>`;
+  }
+  const cards = available.map(plan => {
     const { name, id, price, startingAt, pages, seats, components } = plan;
     const features = [
       t(`${pages} status page${pages === 1 ? '' : 's'} · ${seats} team members`, `${pages} durum sayfası · ${seats} ekip üyesi`),
@@ -147,7 +172,7 @@ function pricing(t, urls) {
   else if (urls.shared) lead = t("Applications and purchases are paused. Monthly estimates per platform in USD before tax.", "Başvuru ve satın alma duraklatıldı. Platform başına tahmini aylık fiyatlar ABD doları cinsindendir. Vergiler hariçtir.");
   else lead = t(`Invite-only access. Try any plan for ${trialDays} days after approval. Estimated monthly prices per platform domain in USD, before tax.`,`Davetle katılım. Her pakette onaydan sonra ${trialDays} gün ücretsiz deneme. Tahmini aylık fiyatlar platform alan adı başına ABD doları cinsindendir. Vergiler hariçtir.`);
   return `<main id="main" class="pilot-pricing">${intro(t('Plans &amp; <em>pricing.</em>', 'Paketler ve <em>fiyatlar.</em>'), lead,links)}
-    <div class="wrap inset"><div class="tiers">${cards.join('')}</div>${pilotTools(t,urls,trial(t,urls.signup,urls.shared))}</div>
+    <div class="wrap inset"><div class="tiers">${cards.join('')}</div>${pilotTools(t,urls,trial(t,urls.signup,urls.shared),available)}</div>
     ${closing(t, urls, false)}</main>`;
 }
 function benefits(t) {
@@ -178,7 +203,9 @@ export function publishing(t, urls) {
       'Elle güncellemeyle başlayın veya bağlantı talep edin. Test ve onay durumunu İzleme bölümünden takip edin.')],
     ['pulse',t('Review the impact','Etkisini değerlendirin'),t('A verified source detects outages and recovery. Compare service history with your team’s findings.',
       'Doğrulanmış kaynak kesintiyi ve düzelmeyi otomatik algılar. Hizmet geçmişini ekibinizin bulgularıyla karşılaştırın.')],
-    ['feather',t('Keep visitors informed','Ziyaretçilere bilgi verin'),t('Explain what changed in every enabled language. Team and Scale include independent approval before publishing.',
+    ['feather',t('Keep visitors informed','Ziyaretçilere bilgi verin'),limited(urls) ?
+      t('Explain the impact and next steps in each enabled language.', 'Etkileri ve sonraki adımları her etkin dilde açıklayın.') :
+      t('Explain what changed in every enabled language. Team and Scale include independent approval before publishing.',
       'Gelişmeleri etkin dillerin tümünde paylaşın. Team ve Scale paketlerinde yayın öncesi bağımsız onay gerekir.')],
   ];
   return `<section id="publishing" class="wrap reasons" aria-labelledby="publishing-title">

@@ -1,22 +1,31 @@
 import { monitoringQuestions } from './monitoring.mjs';
-import { trialDays } from './offers.mjs';
+import { trialDays, plans } from './offers.mjs';
 import { icon } from './icons.mjs';
 import { intro, closing } from './pages.mjs';
+
+function trialAnswer(t, local) {
+  return local ? t(`Choose an available plan for a ${trialDays}-day trial. The trial starts once your approved workspace is ready. Changing your email or plan does not restart it for the same customer and platform. No automatic payment.`, `Başvuruya açık paketlerde ${trialDays} gün ücretsiz deneme hakkınız var. Süre, onaylanan çalışma alanınız hazır olduğunda başlar. E-posta veya paket değiştirmek aynı müşteriye aynı platform için yeni bir deneme hakkı vermez. Otomatik ödeme alınmaz.`) :
+        t(`Every plan includes one ${trialDays}-day trial per platform starting at approval. No automatic charge.`,`Tüm paketlerde platform başına onayla başlayan tek seferlik ${trialDays} gün deneme vardır. Otomatik ödeme alınmaz.`);
+}
 
 function accessAnswer(t, local) {
   if (local) return t('Choose a plan on the pricing page and use a fictional .test address to create your account. Existing users can sign in from the top of the page.', 'Fiyatlar sayfasında bir paket seçin ve .test uzantılı örnek bir e-posta adresiyle hesap oluşturun. Hesabınız varsa sayfanın üstünden giriş yapabilirsiniz.');
   return t('Explore setup from the pricing page.', 'Fiyatlar sayfasından kurulum adımlarını inceleyin.');
 }
 
-export function publishingQuestions(t) {
+export function publishingQuestions(t, limited = false) {
   return [
     ['manual', t('Can I add services without connecting monitoring?', 'İzleme bağlantısı olmadan hizmet ekleyebilir miyim?'),
       t('Yes. Enter a name for the first service and choose Manual updates. Use Add service for the next one. Your team posts updates until monitoring is connected. Choose additional languages only if you can provide updates in them.',
         'Evet. İlk hizmetin adını yazıp Elle güncelleme seçin. Diğerleri için Hizmet ekle düğmesini kullanın. İzleme bağlanana kadar duyuruları ekibiniz yayımlar. Yalnızca duyuru hazırlayabileceğiniz dilleri ekleyin.')],
     ['approval', t('Who approves an incident or maintenance notice?', 'Olay veya bakım duyurusunu kim onaylar?'),
+      limited ? t('Approval rules depend on your plan. When review is required, another team member publishes the approved text.',
+        'Onay kuralları paketinize bağlıdır. Onay gereken paketlerde onaylı metni ekipten başka biri yayımlar.') :
       t('On Launch, authors with publishing access can publish their own submissions. Team and Scale provide templates and require independent review. A team member other than the author publishes the approved version.',
         'Launch paketinde yayın yetkisi olan yazar kendi gönderisini yayımlayabilir. Team ve Scale paketlerinde şablon kullanabilirsiniz. Bağımsız onay gerekir ve onaylanan sürümü yazardan başka biri yayımlar.')],
     ['branding', t('How can I customize the page?', 'Sayfanın görünümünü nasıl özelleştirebilirim?'),
+      limited ? t('Preview your logo, colors and service groups on mobile and desktop. You can restore the previous appearance.',
+        'Logo, renk ve hizmet gruplarını mobil ve masaüstü görünümlerinde inceleyebilir, önceki görünüme dönebilirsiniz.') :
       t('Preview your logo, colors and service groups on mobile and desktop. You can restore the previous appearance. Maintain a shared theme on Team or individual page designs on Scale.',
         'Logo, renk ve hizmet gruplarını mobil ve masaüstü görünümlerinde inceleyebilir, önceki görünüme dönebilirsiniz. Team ile ortak tema, Scale ile sayfaya özel tasarım kullanabilirsiniz.')],
     ['archive', t('Can I look up a past incident?', 'Geçmiş bir olayı bulabilir miyim?'),
@@ -28,11 +37,13 @@ export function publishingQuestions(t) {
   ];
 }
 
-function questions(t, local, release) {
+function questions(t, { local, release, applicationPlans }) {
+  const paused = applicationPlans?.length === 0;
+  const hold = t('New applications and trials are paused.', 'Yeni başvurular ve denemeler duraklatıldı.');
   return [
     [t('Getting started', 'Başlangıç'), [
       ['access', t('How do I get access?', 'Nasıl erişim alabilirim?'),
-        accessAnswer(t, local)],
+        paused ? hold : accessAnswer(t, local)],
       ['languages',t('Which languages can visitors use?', 'Ziyaretçiler hangi dilleri kullanabilir?'),t('Every plan includes English, Turkish, German, French and Spanish. Select the ones you need and enter an update in each selected language.', 'Her pakette Türkçe, İngilizce, Almanca, Fransızca ve İspanyolca bulunur. İhtiyacınız olan dilleri seçin ve duyurunuzu her dilde yazın.')],
       ['domain', t('Can I use my own domain?', 'Kendi alan adımı kullanabilir miyim?'),
         local ? t('Use a fictional domain such as example.test. The local preview does not change your DNS or publish on the internet.', 'example.test gibi örnek bir alan adı kullanın. Yerel önizleme DNS ayarlarınızı değiştirmez ve internette yayın yapmaz.') :
@@ -47,7 +58,7 @@ function questions(t, local, release) {
     ]],
     monitoringQuestions(t,{local,release}),
     [t('Service status','Hizmet durumu'), [
-      ...publishingQuestions(t),
+      ...publishingQuestions(t, applicationPlans?.length < plans.length),
       ['availability', t('Can customers read updates if my app goes down?', 'Uygulamam çalışmazsa müşteriler duyuruları okuyabilir mi?'),
         t('Yes. The public page runs separately from your app and its sign-in. People can read the last published update without a product account.', 'Evet. Herkese açık durum sayfası, uygulamanızdan ve giriş sisteminizden bağımsız çalışır. Son duyuruyu okumak için ürün hesabı gerekmez.')],
       ['gap', t('What happens when measurements stop?', 'Ölçümler kesilirse ne olur?'),
@@ -65,12 +76,11 @@ function questions(t, local, release) {
       ['sample', t('Does the demo send a message?', 'Demo e-posta gönderir mi?'),
         t('No. All incidents and emails in the demo are fictional. Choose services to see a preview in your browser.', 'Hayır. Demodaki olaylar ve e-postalar örnektir. Hizmetleri seçerek tarayıcınızda bir önizleme görebilirsiniz.')],
     ]],
-    [t('Pricing and pilots','Fiyatlar ve pilot kullanım'), [
+    [paused ? t('Pricing','Fiyatlar') : t('Pricing and pilots','Fiyatlar ve pilot kullanım'), [
       ['plan', t('How do I choose a plan?', 'Hangi paketi seçmeliyim?'),
-        t('Use the plan finder to check page, team, service, HTTP/HTTPS and traffic limits. Contact us if you need custom capacity.', 'Paket seçimi aracında sayfa, ekip, hizmet, HTTP/HTTPS ve trafik sınırlarını karşılaştırın. Özel kapasite için bize yazın.')],
+        paused ? hold : t('Use the plan finder to check page, team, service, HTTP/HTTPS and traffic limits. Contact us if you need custom capacity.', 'Paket seçimi aracında sayfa, ekip, hizmet, HTTP/HTTPS ve trafik sınırlarını karşılaştırın. Özel kapasite için bize yazın.')],
       ['trial', t('Is a trial available?', 'Deneme süresi var mı?'),
-        local ? t(`Choose Launch, Team or Scale for a ${trialDays}-day trial. The trial starts once your approved workspace is ready. Changing your email or plan does not restart it for the same customer and platform. No automatic payment.`, `Launch, Team ve Scale paketlerinde ${trialDays} gün ücretsiz deneme hakkınız var. Süre, onaylanan çalışma alanınız hazır olduğunda başlar. E-posta veya paket değiştirmek aynı müşteriye aynı platform için yeni bir deneme hakkı vermez. Otomatik ödeme alınmaz.`) :
-        t(`Every plan includes one ${trialDays}-day trial per platform starting at approval. No automatic charge.`,`Tüm paketlerde platform başına onayla başlayan tek seferlik ${trialDays} gün deneme vardır. Otomatik ödeme alınmaz.`)],
+        paused ? hold : trialAnswer(t, local)],
       ['terms', t('Are the prices final?', 'Fiyatlar kesinleşti mi?'),
         t('These are proposed monthly prices in USD per platform domain before tax. We confirm the plan, scope and any additional costs in writing. This site does not take payments.', 'Platform alan adı başına aylık ön fiyatları vergiler hariç ABD doları olarak gösteriyoruz. Paket, kapsam ve ek maliyetleri yazılı olarak netleştiriyoruz. Bu sitede ödeme alınmaz.')],
     ]],
@@ -82,7 +92,7 @@ function row([key, question, answer]) {
 }
 
 export function faq(t, urls) {
-  const items = questions(t, urls.local, urls.release).flatMap(([, entries]) => entries);
+  const items = questions(t, urls).flatMap(([, entries]) => entries);
   const featured = ['monitoring','availability','gap','bars','scope','trial','access'];
   return `<section id="faq" class="wrap faq" aria-labelledby="faq-title">
     <div><h2 id="faq-title">${t('Common <br><em>questions.</em>', 'Sık sorulan <br><em>sorular.</em>')}</h2>
@@ -91,10 +101,18 @@ export function faq(t, urls) {
   </section>`;
 }
 
-export function faqPage(t, urls, sections = questions(t, urls.local, urls.release)) {
+function faqIntro(t, urls) {
+  if (urls.shared || urls.applicationPlans?.length === 0)
+    return t('Applications are paused. Find answers about setup, monitoring, publishing and plans.', 'Başvurular duraklatıldı. Kurulum, izleme, yayın ve paketlerle ilgili sorularınızı arayın.');
+  if (urls.release && !urls.signup)
+    return t('Invite-only access · Find answers about setup, monitoring, publishing and plans.', 'Davetle katılım · Kurulum, izleme, yayın ve paketlerle ilgili sorularınızı arayın.');
+  return t('Explore automatic monitoring, publication and plan limits.', 'Otomatik izleme, yayın ve paket sınırlarını inceleyin.');
+}
+
+export function faqPage(t, urls, sections = questions(t, urls)) {
   return `<main id="main">
     ${intro(t('Common <em>questions.</em>', 'Sık sorulan <em>sorular.</em>'),
-      urls.shared ? t('Applications are paused. Find answers about setup, monitoring, publishing and plans.', 'Başvurular duraklatıldı. Kurulum, izleme, yayın ve paketlerle ilgili sorularınızı arayın.') : urls.release && !urls.signup ? t('Invite-only access · Find answers about setup, monitoring, publishing and plans.', 'Davetle katılım · Kurulum, izleme, yayın ve paketlerle ilgili sorularınızı arayın.') : t('Explore automatic monitoring, publication and plan limits.', 'Otomatik izleme, yayın ve paket sınırlarını inceleyin.'))}
+      faqIntro(t, urls))}
     <div class="wrap inset answers">
       <div class="lookup js page-tool">
         <label class="search-box">${icon('search')}<input type="search" aria-label="${t('Search questions and answers','Sorularda ve yanıtlarda ara')}" placeholder="${t('Search questions and answers','Sorularda ve yanıtlarda ara')}"></label>
@@ -105,7 +123,7 @@ export function faqPage(t, urls, sections = questions(t, urls.local, urls.releas
         <button class="more clear" hidden>${t('Clear search and filters', 'Aramayı ve filtreleri temizle')}</button>
       </div>
       ${sections.map(([name,items])=>`<section class="faq"><h2>${name}</h2><div>${items.map(row).join('')}</div></section>`).join('')}
-      <a class="more" href="${urls.pricing}#compare">${t('Compare all plans', 'Tüm paketleri karşılaştırın')}</a>
+      ${urls.applicationPlans?.length === 0 ? '' : `<a class="more" href="${urls.pricing}#compare">${t('Compare plans', 'Paketleri karşılaştırın')}</a>`}
     </div>
     ${closing(t, urls, false)}
   </main>`;

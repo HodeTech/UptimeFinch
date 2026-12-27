@@ -13,3 +13,12 @@ artifacts/
 *.tar
 *.tar.gz
 *.tgz
+*.key
+*.pem
+*.p12
+*.pfx
+backup.env
+backup.password
+production.json
+*.custody.json
+*.enrollment.json

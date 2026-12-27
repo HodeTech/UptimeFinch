@@ -12,7 +12,7 @@ The [release promotion flow](../../src/release/promotions.ts) grants service day
 
 **Handoff.** [F06-01](phase06-continuity-and-production-acceptance.md#f06-01--choose-the-runtime-from-measurements) compares runtime candidates using this package. The two sponsored pilots can proceed without a payment processor once separately authorized. External finance and sandbox acceptance belong to [F06-09](phase06-continuity-and-production-acceptance.md#f06-09--provider-sandbox-and-external-reconciliation) after J15 and owner approval. No automatic conversion follows a trial, simulator result or checkout redirect.
 
-The merged scope below is historical. [ADR-22](../decisions/22-application-transfers.md) adds first-month application orders and bank confirmation in PR 8.
+The merged scope below is historical. [ADR-22](../decisions/22-application-transfers.md) adds first-month application orders and bank confirmation in [PR 8, merged at `abb25c7`](../evidence/pr-8-remediation.md#merge-and-verification).
 
 ## Engineering contract
 

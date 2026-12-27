@@ -1,5 +1,6 @@
+import { transferWindow } from './reservations.ts';
 import { order } from './payment.ts';
-import { checkoutPage, paymentStatus, transfers } from './payment-view.ts';
+import { checkoutPage, paymentStatus, transfers, withdrawForm } from './payment-view.ts';
 import { describePreference } from '../monitoring/request-fields.ts';
 import { staffDomain } from '../accounts/enterprise.ts';
 import type { Context } from 'hono';
@@ -20,13 +21,13 @@ import {
   type Actor,
   type Store,
 } from '../core.ts';
-import { date, dns, offers, select } from '../setup.ts';
+import { date, dns, select } from '../setup.ts';
 import { currentSession } from '../accounts/sessions.ts';
-import { application, termsRevision, type Application } from './entry.ts';
+import { accepting, application, termsRevision, type Application } from './entry.ts';
 import { mayReview, sync, task, reviewExpired, witnessedPlacement, type Task } from './review.ts';
-import { visitorLanguages, visitorName, type Candidate } from './proposal.ts';
-import { languages } from '../public.ts';
-import { editor, planLimits, progress } from './editor.ts';
+import { maxRows, visitorLanguages, visitorName, type Candidate } from './proposal.ts';
+import { languages, locales } from '../public.ts';
+import { accentColors, choices, editor, planLimits, progress } from './editor.ts';
 
 export const path = '/applications';
 export const target = (id: string) => path + '?id=' + id;
@@ -53,7 +54,14 @@ function wrap(c: Context, user: Actor, title: string, content: string, editing =
     translate
   );
 }
+function closedReason(c: Context, reason: string) {
+  const tr = t(c);
+  if (reason === 'expired') return tr('The seven-day approval period ended.', 'Yedi günlük onay süresi doldu.');
+  if (reason === 'withdrawn') return tr('You withdrew this application.', 'Başvuruyu geri çektiniz.');
+  return tr('Payment was not received.', 'Ödeme alınmadı.');
+}
 function state(c: Context, a: Pick<Application, 'state'> & { unpaid?: number }) {
+  if (a.unpaid && a.state === 'declined') return t(c)('Order closed', 'Sipariş kapandı');
   if (a.unpaid && a.state === 'submitted') return t(c)('Awaiting transfer approval', 'Havale onayı bekleniyor');
   const tr = t(c);
   return {
@@ -262,7 +270,94 @@ function item(c: Context, x: CustomerItem) {
  <div class="work-actions">${workspace}${link(c, target(x.id), next, !workspace && ['draft', 'changes'].includes(x.state))}</div></section>`;
 }
 export function paymentPage(c: Context, store: Store, user: Actor, a: Application, error = '') {
+  const tr = t(c);
+  if (!accepting(store, a.plan) && !order(store, a.id))
+    return wrap(c, user, tr('This plan is paused', 'Bu paket başvuruya kapalı'),
+      '<p>' + tr('Your draft is saved. No payment is due.', 'Taslağınız kayıtlı. Ödeme yapmanız gerekmiyor.') + '</p>' +
+      (Object.keys(choices(store)).length
+        ? link(c, target(a.id)+'&edit=1', tr('Choose another plan','Başka paket seçin'),true)
+        : link(c,path,tr('Back to applications','Başvurulara dön'))));
   return checkoutPage(c, store, user, a, preview(c, JSON.parse(a.candidate)), error);
+}
+
+// Only return editable values to the owner. Never include form tokens, approval or payment data.
+function unsavedCopy(c: Context, candidate: unknown, fields?: URLSearchParams) {
+  const tr = t(c);
+  // A rejected review can have invalid nested values. Project strings only, without
+  // treating the submission as an authorized editor basis or echoing arbitrary keys.
+  const object = (v: unknown): Record<string, unknown> =>
+    v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {};
+  const list = (v: unknown): unknown[] => Array.isArray(v) ? v.slice(0, maxRows) : [];
+  const read = (key: string, previous?: unknown) => fields?.get(key) ?? (typeof previous === 'string' ? previous : '');
+  const label = (values: Record<string, string>, key: string) => Object.hasOwn(values, key) ? values[key]! : key;
+  const d = object(candidate);
+  const items = list(object(d.manifest).components).map(object);
+  const visible = (languages: unknown, code: string) => !Array.isArray(languages) || languages.includes(code);
+  const requests = list(d.requests).map(object);
+  const audience = object(d.audience);
+  const names = object(audience.names);
+  const planNames = Object.fromEntries(Object.entries(PLANS).map(([id, p]) => [id, p.name]));
+  const lines = [
+    [tr('Organization', 'Kuruluş'), read('company', d.company)],
+    [tr('Page title', 'Sayfa başlığı'), read('title', d.title)],
+    [tr('Domain', 'Alan adı'), read('domain', d.domain)],
+    [tr('Page address', 'Sayfa adresi'), read('host', d.host)],
+    [tr('Plan', 'Paket'), label(planNames, read('plan', d.plan))],
+    [tr('Default language', 'Ana dil'), label(languages, read('primary', d.primary))],
+    [tr('Color', 'Renk'), label(accentColors(c), read('color', d.color))],
+  ];
+  const monitoring = {
+    manual: tr('Manual updates', 'Elle güncelleme'),
+    check: tr('HTTP / HTTPS health check', 'HTTP / HTTPS sağlık kontrolü'),
+    counter: tr('Real traffic', 'Gerçek trafik'),
+    probe: tr('HTTP / HTTPS health check', 'HTTP / HTTPS sağlık kontrolü'),
+    traffic: tr('Real traffic', 'Gerçek trafik'),
+  };
+  const labels = {
+    url: tr('Address', 'Adres'), marker: tr('Expected response', 'Beklenen yanıt'),
+    series: tr('Series', 'Seri'), region: tr('Region', 'Bölge'),
+  };
+  function appendValue(name: string, value: string) {
+    if (value) lines.push([name, value]);
+  }
+  const rows = Math.max(items.length, Math.min(maxRows, Number(read('rows')) || 0));
+  for (let i = 0; i < rows; i++) {
+    const item = items[i];
+    const request = item && requests.find((q) => typeof q.key === 'string' && q.key === item.key);
+    const source = object(request?.preference ?? item?.source);
+    const removed = fields?.get('remove' + i) === 'on' ? tr(' (removed)', ' (kaldırıldı)') : '';
+    lines.push(['', ''], [tr('Service', 'Hizmet'), String(i + 1) + removed]);
+    for (const l of locales) {
+      const fallback = object(item?.labels)[l] ?? list(names[l])[i];
+      const active = visible(audience.languages, l);
+      appendValue(languages[l], read(l + i, active ? fallback : ''));
+    }
+    const kind = read('kind' + i, source.kind);
+    lines.push([tr('Monitoring', 'İzleme'), label(monitoring, kind)]);
+    for (const [key, name] of Object.entries(labels)) appendValue(name, read(key + i, source[key]));
+  }
+  const text = lines.map(([key, value]) => (key ? key + ' · ' + value : '')).join('\n');
+  return (
+    '<label>' +
+    tr('Unsaved changes', 'Kaydedilmemiş değişiklikler') +
+    '<textarea id="unsaved-copy" readonly rows="12">' +
+    esc(text) +
+    '</textarea></label>'
+  );
+}
+
+function applicationIntro(c: Context, canStart: boolean, count: number) {
+  const tr = t(c);
+  if (!canStart)
+    return '<p>' + tr(
+      'New applications are paused. Your existing applications are still available.',
+      'Yeni başvurular duraklatıldı. Mevcut başvurularınıza erişebilirsiniz.'
+    ) + '</p>';
+  if (count) return '';
+  return '<p class="lead">' + tr(
+    'Choose a plan to start. You’ll need your domain and the name of at least one service. You can change your plan before submitting.',
+    'Başlamak için bir paket seçin. Alan adınız ve en az bir hizmetin adı yeterli. Göndermeden önce paketi değiştirebilirsiniz.'
+  ) + '</p>';
 }
 
 export function customer(
@@ -273,7 +368,8 @@ export function customer(
   fields?: URLSearchParams,
   error = '',
   invalid = '',
-  reviewed?: Candidate
+  reviewed?: Candidate,
+  unverified?: { candidate: unknown; fields: URLSearchParams }
 ) {
   const tr = t(c);
   if (staffDomain(store, user.id))
@@ -301,13 +397,15 @@ export function customer(
        WHERE a.owner=? ORDER BY a.state IN ('draft','submitted','changes','preparing') DESC,a.updated DESC,a.id LIMIT 25`,
       [store.now, store.now, store.now, user.id]
     );
-    const create = rows.every((x) => x.state === 'ready' || x.state === 'declined')
+    const allowed = choices(store);
+    const canStart = Object.keys(allowed).length > 0;
+    const create = canStart && rows.every((x) => x.state === 'ready' || x.state === 'declined')
       ? form(
           c,
           path,
           operation() +
-            select('plan', tr('Plan', 'Paket'), offers, user.plan ?? 'team') +
-            planLimits(c) +
+            select('plan', tr('Plan', 'Paket'), allowed, user.plan ?? 'team') +
+            planLimits(c,allowed) +
             '<p>' +
             tr(
               'Enter a discount coupon at payment. Without a full discount, pay by bank transfer or SWIFT.',
@@ -328,14 +426,7 @@ export function customer(
       c,
       user,
       tr('Applications', 'Başvurular'),
-      (!rows.length
-        ? '<p class="lead">' +
-          tr(
-            'Choose a plan to start. You’ll need your domain and the name of at least one service. You can change your plan before submitting.',
-            'Başlamak için bir paket seçin. Alan adınız ve en az bir hizmetin adı yeterli. Göndermeden önce paketi değiştirebilirsiniz.'
-          ) +
-          '</p>'
-        : '') +
+      applicationIntro(c, canStart, rows.length) +
         received.map((w) => link(c, path + '/workspace?id=' + w.id, w.host)).join('') +
         rows.map((x) => item(c, x)).join('') +
         (create && rows.length
@@ -347,8 +438,27 @@ export function customer(
     d: Candidate = JSON.parse(a.candidate);
   const purchase = order(store, id);
   const unpaid = !!purchase?.total && !purchase.confirmed;
+  if (unpaid && a.state !== 'declined' && store.now >= purchase.created + transferWindow)
+    return wrap(c, user, tr('Transfer deadline passed', 'Havale onayı süresi doldu'),
+      paymentStatus(c, store, purchase, true) + link(c, path, tr('Back to applications', 'Başvurulara dön')));
   let actions = '';
   if (a.state === 'draft') {
+    if (!purchase && !Object.keys(choices(store)).length) {
+      if (!error && !fields && !reviewed) return paymentPage(c, store, user, a);
+      return wrap(c, user, tr('Applications are paused', 'Başvurular duraklatıldı'),
+        '<p role="alert" tabindex="-1" autofocus>' + tr(
+          'Your changes were not saved. Copy your details before leaving. No payment is due.',
+          'Değişiklikleriniz kaydedilmedi. Sayfadan ayrılmadan önce bilgilerinizi kopyalayın. Ödeme yapmanız gerekmiyor.'
+        ) + '</p>' + (unverified
+          ? unsavedCopy(c, unverified.candidate, unverified.fields)
+          : unsavedCopy(c, reviewed ?? d, fields)) +
+        (reviewed && !unverified
+          ? '<label>' + tr('Service manifest (JSON)', 'Hizmet tanımı (JSON)') +
+            '<textarea id="unsaved-manifest" readonly rows="10">' +
+            esc(JSON.stringify(reviewed.manifest, null, 2)) + '</textarea></label>'
+          : '') +
+        link(c, path, tr('Back to applications', 'Başvurulara dön')));
+    }
     if (a.digest && !fields && !reviewed && !error && c.req.query('edit') !== '1')
       return paymentPage(c, store, user, a);
     else {
@@ -360,6 +470,7 @@ export function customer(
         progress(c, 1) +
           error +
           multipart(c, user, a, editor(c, store, a, download, fields, invalid, reviewed)) +
+          (unpaid ? withdrawForm(c, user, a) : '') +
           '<p class="apply-foot">' +
           tr(
             'Private preview. No live checks or email. Do not enter credentials or personal data.',
@@ -388,11 +499,11 @@ export function customer(
       '</summary>' +
       preview(c, d) +
       '</details>' +
-      form(c, path, revision(a) + button(tr('Edit application', 'Başvuruyu düzenle'), 'edit'), user);
+      form(c, path, revision(a) + button(tr('Edit application', 'Başvuruyu düzenle'), 'edit'), user) + (unpaid ? withdrawForm(c, user, a) : '');
   if (a.state === 'declined')
     actions =
       '<p>' +
-      esc(a.reason) +
+      (unpaid ? closedReason(c, a.reason) : esc(a.reason)) +
       ' · ' +
       tr('Contact support with your reference.', 'Başvuru numaranızla destek alın.') +
       '</p>';
@@ -478,13 +589,18 @@ export function workspace(c: Context, store: Store, user: Actor, id: string) {
       '</div>'
   );
 }
-export function queue(c: Context, store: Store, user: Actor) {
+export function queue(c: Context, store: Store, user: Actor, paused = false) {
   const tr = t(c);
   let html = transfers(c, store, user);
   check(html || user.roles.includes('sales') || user.roles.includes('review'), 403);
   if (html && user.roles.includes('review'))
     html =
       '<p><a href="#setup-review">' + tr('Jump to setup review', 'Kurulum incelemesine git') + ' ↓</a></p>' + html;
+  if (paused)
+    html = '<p role="alert" tabindex="-1" autofocus>' + tr(
+      'This plan is paused. No invitation was sent.',
+      'Bu paket için başvurular duraklatıldı. Davet gönderilmedi.'
+    ) + '</p>' + html;
   const invitation = c.req.query('sent');
   const issued =
     invitation &&
@@ -492,7 +608,8 @@ export function queue(c: Context, store: Store, user: Actor) {
       'SELECT plan,locale FROM admission_owner WHERE id=? AND issuer=? AND accepted IS NULL AND expires>?',
       [invitation, user.id, store.now]
     );
-  if (user.roles.includes('sales') && invitation && issued)
+  const allowed = choices(store);
+  if (user.roles.includes('sales') && invitation && issued && Object.hasOwn(allowed,issued.plan))
     html +=
       '<p role="status">' +
       tr('Invitation saved to the local inbox', 'Davet yerel kutuya kaydedildi') +
@@ -503,7 +620,7 @@ export function queue(c: Context, store: Store, user: Actor) {
       '&amp;lang=' +
       esc(issued.locale) +
       '</code>';
-  if (user.roles.includes('sales'))
+  if (user.roles.includes('sales') && Object.keys(allowed).length)
     html +=
       '<details class="work-more"><summary>' +
       tr('Invite an owner', 'Platform sahibi davet et') +
@@ -513,7 +630,7 @@ export function queue(c: Context, store: Store, user: Actor) {
         path,
         operation() +
           input('email', tr('Owner email', 'Sahibin e-postası'), '', 'type="email" required maxlength="254"') +
-          select('plan', tr('Plan', 'Paket'), offers, 'team') +
+          select('plan', tr('Plan', 'Paket'), allowed, 'team') +
           select('locale', tr('Language', 'Dil'), { en: 'English', tr: 'Türkçe' }) +
           button(tr('Invite owner', 'Sahibi davet et'), 'invite'),
         user

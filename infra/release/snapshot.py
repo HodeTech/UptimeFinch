@@ -38,7 +38,8 @@ def verify_schema(dest):
     expected = [(1, "finch-release"), (2, "managed-platforms"), (3, "correlated-delivery"),
                 (4, "publication-identity"), (5, "subscriber-consent"), (6, "subscriber-continuity"),
                 (7, "scoped-monitoring"), (8, "public-history"), (9, "monitoring-continuity"), (10, "page-appearance"), (11, "reviewed-publications"),
-                (12, "publication-recovery"), (13, "customer-operations"), (14, "customer-lifecycle"), (15, "commercial-agreements"), (16, "commercial-statements"), (17, "commercial-followup"), (18, "commercial-integrity"), (19, "monitoring-requests"), (20, "application-checkout")]
+                (12, "publication-recovery"), (13, "customer-operations"), (14, "customer-lifecycle"), (15, "commercial-agreements"), (16, "commercial-statements"), (17, "commercial-followup"), (18, "commercial-integrity"), (19, "monitoring-requests"), (20, "application-checkout"), (21, "hodeconnect-outbox"), (22, "hodeconnect-rest-v2"), (23, "mail-delivery-controls"), (24, "mail-reconciliation"),
+                (25, "mail-delivery-evidence"), (26, "scoped-audit")]
     if mapping and len(migrations) >= 12:
         raise ValueError("Mapping is for legacy versions 3 through 11 only")
     if len(migrations) < (3 if mapping else 12) or migrations != expected[:len(migrations)]:
@@ -69,6 +70,35 @@ def verify_schema(dest):
         required.update({"editorial_retirement", "editorial_private"})
         if not any(column[1] == "prior" for column in dest.execute("PRAGMA table_info(page_locale)")):
             raise ValueError("Missing locale recovery state")
+    if len(migrations) >= 21:
+        required.update({"hc_feed", "hc_outbox", "hc_event", "hc_stop"})
+    if len(migrations) >= 25:
+        required.update({"hc_profile", "hc_cursor", "hc_proof"})
+    for revision, table, columns in (
+        (21, "challenges", "digits"),
+        (22, "hc_outbox", "api keyHash intentKey edition locale policyRevision submission selection recipientRole recipientIndex initial updated cancelCheck checks result related"),
+        (22, "hc_feed", "backlog writeRetry writeFault writeFailures quotaRevision quotaMode"),
+        (23, "challenges", "connected"),
+        (23, "hc_feed", "controlRetry controlFault controlFailures"),
+        (24, "hc_feed", "cancelRetry cancelFailures cancelFault retentionDays syntheticDrops acceptedTotal deliveredTotal"),
+        (24, "hc_outbox", "everDelivered"),
+        (25, "hc_profile", "scope purpose acceptedTotal deliveredTotal syntheticDrops writeRetry writeFailures writeFault "
+                           "lookupRetry lookupFailures lookupFault identityEnd"),
+        (25, "hc_outbox", "classified"),
+        (25, "hc_event", "fingerprint"),
+        (25, "hc_cursor", "scope digest seen"),
+        (25, "hc_proof", "job scope generation due attempts state cancellationRequested providerAcceptedAt deliveredAt fault"),
+    ):
+        if len(migrations) >= revision and not set(columns.split()).issubset(
+            row[1] for row in dest.execute(f"PRAGMA table_info({table})")
+        ):
+            raise ValueError("Missing mail recovery state")
+    if len(migrations) >= 26:
+        required.add("event_state")
+        if not {"scope", "tenant", "page", "binding", "outcome"}.issubset(
+            row[1] for row in dest.execute("PRAGMA table_info(events)")
+        ):
+            raise ValueError("Missing event scope")
     if len(migrations) >= 20:
         required.update({"admission_legacy", "admission_order", "admission_settlement", "admission_period", "admission_discount"})
     if len(migrations) >= 19:

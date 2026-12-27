@@ -6,6 +6,14 @@ import { Telemetry } from '../src/release/telemetry.ts';
 import { gauges } from '../src/release/diagnostics.ts';
 import { deliver } from '../src/release/mail.ts';
 import { release } from './support/release.ts';
+
+test('nested provider operation names normalize every separator', (t) => {
+  const telemetry = new Telemetry('test', () => {});
+  t.after(() => telemetry.close());
+  telemetry.mail('accounts', 'status.event.lookup', 200, 5);
+  assert.match(telemetry.metrics(), /operation="hc_accounts_status_event_lookup"/u);
+});
+
 test('bounded operation labels, redacted diagnostics and correlated provider outcomes', async (t) => {
   const { store, signIn } = release(t),
     records: string[] = [];
@@ -43,6 +51,27 @@ test('bounded operation labels, redacted diagnostics and correlated provider out
   assert.equal((await view(agent.token)).status, 403);
   const report = await (await view(op.token)).text();
   assert.match(report, /mail_unconfirmed/u);
+  assert.doesNotMatch(report, /Review first/);
+  monitor.sample({
+    ...gauges(store),
+    open_coverage_cases: 1,
+    evaluation_delay_seconds: 61,
+    continuity_paused: 1,
+    shared_hold: 1,
+    writes_paused: 1,
+  });
+  const delayed = await (await view(op.token)).text();
+  assert.match(delayed, /Continuity is paused/);
+  assert.doesNotMatch(delayed, /Planned maintenance is active/);
+  assert.match(delayed, /Monitoring is behind schedule/);
+  const tr = await monitor.route(
+    'admin',
+    apps.admin,
+    new Request(origins.admin + '/diagnostics?lang=tr', {
+      headers: { cookie: op.token },
+    })
+  );
+  assert.match(await tr.text(), /Platform genelinde açık ölçüm incelemeleri/);
   await monitor.task('mail', () => 'idle');
   assert.equal(monitor.dashboard().rows.find((x) => x.name === 'mail')?.count, 1);
   const metrics = monitor.metrics();

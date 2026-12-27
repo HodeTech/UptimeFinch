@@ -1,3 +1,4 @@
+import { teamInvitation } from '../hodeconnect/operations.ts';
 import { AppError } from '../../lib/errors.ts';
 import { compareIdentifiers } from '../../domain/identifiers.ts';
 import { staffDomain } from '../accounts/enterprise.ts';
@@ -452,7 +453,8 @@ export function teamAction(store: Store, user: Actor, c: Command) {
       p.version + 1,
     ]);
     db.run('INSERT INTO team_receipt VALUES(?,?,?,?,?,?)', [user.id, c.operation, digest, id, c.action, store.now]);
-    store.event(user.id, 'team_' + c.action, id);
+    if (c.action === 'approve') teamInvitation(store, id);
+    store.event(user.id, 'team_' + c.action, id, 'team', 'team');
     return { id, replay: false };
   });
 }

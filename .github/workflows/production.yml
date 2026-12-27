@@ -33,7 +33,7 @@ jobs:
         with:
           node-version: '22.23.1'
           package-manager-cache: false
-      - run: npm ci --ignore-scripts && npm run test:month
+      - run: node scripts/check-registry.mjs && npm ci --ignore-scripts && npm run test:month
 
   build:
     name: Validate and package
@@ -54,9 +54,12 @@ jobs:
       - name: Verify application and isolated regression suites
         run: |
           set -euo pipefail
+          node scripts/check-registry.mjs
           npm ci --ignore-scripts
+          npm audit signatures --registry=https://registry.npmjs.org/
           npm run typecheck
           npm run lint
+          npm run mail:templates
           npm audit --audit-level=high
           npm run qualify:local
           npm run compare:local
@@ -80,6 +83,27 @@ jobs:
           node --test website/check.mjs
           UPTIMEFINCH_BROWSER="$(command -v google-chrome)" npm run check:release
           UPTIMEFINCH_BROWSER="$(command -v google-chrome)" npm run check:customer
+      - name: Verify synthetic writer grants with systemd LoadCredential
+        run: |
+          set -euo pipefail
+          [[ "$(systemctl show uf-writer.service --property=LoadState --value)" == not-found ]]
+          node_modules/.bin/esbuild scripts/check-writer-credentials.mjs --bundle --platform=node --format=esm \
+            --outfile="$RUNNER_TEMP/check-writer-credentials.mjs"
+          fixture=$(mktemp -d "$RUNNER_TEMP/grants.XXXXXXXX")
+          printf '%s' 'synthetic' > "$fixture/value"
+          printf '%s' '2030-01-01T00:00:00Z' > "$fixture/expires"
+          grants=()
+          for right in messages.write messages.read messages.cancel events.read; do
+            for suffix in token ca.pem client.pem client-key.pem expires; do
+              source=value
+              if [[ "$suffix" == expires ]]; then source=expires; fi
+              grants+=("--property=LoadCredential=hc-accounts-$right-$suffix:$fixture/$source")
+            done
+          done
+          sudo systemd-run --quiet --wait --pipe --collect --unit=uf-writer.service \
+            --uid="$(id -u)" --gid="$(id -g)" -p PrivateNetwork=yes -p NoNewPrivileges=yes \
+            -p ProtectSystem=strict -p RuntimeMaxSec=30s "${grants[@]}" \
+            "$(command -v node)" "$RUNNER_TEMP/check-writer-credentials.mjs"
       - name: Keep the mapped LCOV report for pull request verification
         if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -91,9 +115,14 @@ jobs:
       - name: Verify workflow and Linux units
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
-          (cd "$RUNNER_TEMP" && apt-get download prometheus && dpkg-deb -x prometheus_*.deb prom)
-          "$RUNNER_TEMP/prom/usr/bin/promtool" check rules infra/release/alerts.yml
+          # SHA-256 reviewed separately at https://prometheus.io/download/ (Linux amd64).
+          archive=prometheus-3.13.7.linux-amd64
+          curl -qfsSL --proto '=https' --proto-redir '=https' --retry 2 --max-time 180 \
+            "https://github.com/prometheus/prometheus/releases/download/v3.13.7/$archive.tar.gz" -o "$RUNNER_TEMP/prom.tgz"
+          echo "69b8fa6c5edd912da5f5ad1d8a89520c325cd859a0838b30bf98621e593dac89  $RUNNER_TEMP/prom.tgz" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/prom.tgz" -C "$RUNNER_TEMP" --strip-components=1 "$archive/promtool"
+          "$RUNNER_TEMP/promtool" check rules infra/release/alerts.yml
+          (cd infra/release && "$RUNNER_TEMP/promtool" test rules alerts.test.yml)
           shellcheck infra/release/*.sh infra/hetzner/*.sh
           curl -qfsSL --proto '=https' --proto-redir '=https' --retry 2 'https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz' -o "$RUNNER_TEMP/lint.tgz"
           echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/lint.tgz" | sha256sum --check --strict
@@ -109,10 +138,9 @@ jobs:
           systemd-analyze verify --man=no "$RUNNER_TEMP"/units/*
       - name: Import LCOV into the configured SonarQube Cloud project
         if: >-
-          github.event_name == 'pull_request' &&
+          github.event_name == 'push' &&
+          github.ref == 'refs/heads/Master' &&
           github.repository == 'HodeTech/UptimeFinch' &&
-          github.event.pull_request.head.repo.full_name == github.repository &&
-          github.head_ref == 'development' &&
           vars.SONAR_CI_ENABLED == 'true'
         uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
         env:

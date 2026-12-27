@@ -1,3 +1,4 @@
+import { allocatedUses } from './admissions/reservations.ts';
 import { accountActive } from './accounts/sessions.ts';
 import { AppError } from '../lib/errors.ts';
 import type { Hono, Context } from 'hono';
@@ -69,7 +70,7 @@ export function checkCampaign(
   );
   const totals = db.get<{ uses: number; people: number; mine: number }>(
     `SELECT count(*) uses,count(DISTINCT principal) people,count(CASE WHEN principal=? THEN 1 END) mine
-      FROM (SELECT principal FROM campaign_uses WHERE promotion=?
+      FROM (SELECT principal FROM ${allocatedUses} WHERE promotion=?
        UNION ALL SELECT principal FROM promotion_hold WHERE promotion=? AND expires>? AND domain<>?
        UNION ALL SELECT principal FROM admission_discount WHERE promotion=? AND expires>? AND application<>?)`,
     [user.id, p.id, p.id, now, domain, p.id, now, application]
@@ -221,7 +222,7 @@ function revoke(c: Context, store: Store, user: Actor, id: string) {
     );
     db.run('DELETE FROM promotion_hold WHERE promotion=?', [id]);
     db.run('UPDATE continuity_anchor SET revision=revision+1');
-    store.event(user.id, 'revoke', id);
+    store.event(user.id, 'revoke', id, 'commerce');
   });
   return c.redirect(url(c, '/promotions'), 303);
 }
@@ -282,7 +283,7 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
           ) +
           '</p>';
     const campaigns = db.all<Campaign & { uses: number; people: number }>(
-      'SELECT p.*,count(g.principal) uses,count(DISTINCT g.principal) people FROM promotions p LEFT JOIN campaign_uses g ON g.promotion=p.id WHERE p.id>? GROUP BY p.id ORDER BY p.id LIMIT 51',
+      `SELECT p.*,count(g.principal) uses,count(DISTINCT g.principal) people FROM promotions p LEFT JOIN ${allocatedUses} g ON g.promotion=p.id WHERE p.id>? GROUP BY p.id ORDER BY p.id LIMIT 51`,
       [cursor]
     );
     return c.html(
@@ -313,6 +314,7 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
     );
   });
   admin.post('/promotions', async (c) => {
+    account(c, store, 'admin');
     const f = await body(c),
       user = account(c, store, 'admin', f),
       action = field(f, 'action'),
@@ -371,7 +373,7 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
           per,
           user.id,
         ]);
-        store.event(user.id, 'issue', id);
+        store.event(user.id, 'issue', id, 'commerce');
         return undefined;
       });
       if (existing)
@@ -403,6 +405,7 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
     }
   });
   management.post('/redeem', async (c) => {
+    account(c, store, 'management');
     const f = await body(c, 2048),
       user = account(c, store, 'management', f),
       tr = t(c);
@@ -486,6 +489,7 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
             [r.domain, p.id, now]
           );
           const expires = Math.min(hold?.expires ?? at + 5 * minute, p.ends, user.issued + 10 * minute);
+          store.event(user.id, 'promotion_preview', p.id, 'commerce');
           db.run('INSERT OR REPLACE INTO promotion_hold VALUES(?,?,?,?,?)', [r.domain, p.id, user.id, stamp, expires]);
           return { r, p, grant, stamp, contract, expires };
         }
@@ -526,7 +530,7 @@ export function promotions(admin: Hono, management: Hono, store: Store) {
             r.domain,
           ]);
         }
-        store.event(user.id, 'redeem', p.id);
+        store.event(user.id, 'redeem', p.id, 'commerce');
         return null;
       });
       if (!result) return c.redirect(url(c, '/page?id=' + id + '&tab=term'), 303);

@@ -1,12 +1,50 @@
 import { parseStrictJson } from '../lib/strict-json.ts';
 
-const interval = 300_000;
-const duration = 72 * 3_600_000;
+export const interval = 300_000;
+export const duration = 72 * 3_600_000;
+const tolerance = 60_000;
 const MiB = 1024 ** 2;
 const GiB = 1024 * MiB;
 const fields = ['at', 'uptime', 'available', 'total', 'free', 'volume', 'cpu', 'wait', 'steal'] as const;
 const sharedFields = [...fields, 'idle', 'cores', 'swap'] as const;
 type Sample = Record<(typeof sharedFields)[number], number>;
+type Clock = Pick<Sample, 'at' | 'uptime'>;
+
+// Only controlled messages can be reported by the CLI. System errors can include private paths.
+export class CapacityError extends Error {}
+
+function clockDrift(start: Clock, next: Clock) {
+  return Math.abs(next.at - start.at - (next.uptime - start.uptime)) > 5000;
+}
+
+function cadence(first: Clock, prev: Clock, next: Clock, index: number) {
+  const gap = next.at - prev.at;
+  if (gap > interval + tolerance) return 'sample-gap';
+  if (gap < interval - tolerance) return 'insufficient-sample';
+  // Bound the error from the original schedule as well as each adjacent gap.
+  if (Math.abs(next.at - first.at - index * interval) > tolerance) return 'off-cadence';
+}
+
+export async function collectWindow<T extends Clock>(
+  sample: () => T,
+  wait: (ms: number) => Promise<void>,
+  emit: (row: T) => void
+) {
+  const first = sample();
+  emit(first);
+  let previous = first;
+  let index = 1;
+  while (Math.min(previous.at - first.at, previous.uptime - first.uptime) < duration) {
+    await wait(first.at + index * interval - previous.at);
+    const next = sample();
+    if (clockDrift(first, next) || clockDrift(previous, next)) throw new CapacityError('discontinuous clock');
+    const issue = cadence(first, previous, next, index);
+    if (issue) throw new CapacityError('Sampling interrupted (' + issue + ')');
+    emit(next);
+    previous = next;
+    index++;
+  }
+}
 
 function valid(s: Sample, now: number, production: boolean) {
   const required = production ? sharedFields : fields;
@@ -27,87 +65,116 @@ function valid(s: Sample, now: number, production: boolean) {
   );
 }
 
-function counterDelta(prev: Sample, s: Sample) {
-  const gap = s.at - prev.at;
+function counterDelta(prev: Sample, s: Sample, production: boolean) {
   const ticks = s.cpu - prev.cpu;
+  const wait = s.wait - prev.wait;
+  const steal = s.steal - prev.steal;
   if (
-    gap <= 0 ||
+    s.at <= prev.at ||
     ticks <= 0 ||
     s.uptime <= prev.uptime ||
-    s.wait < prev.wait ||
-    s.steal < prev.steal ||
-    s.wait - prev.wait + s.steal - prev.steal > ticks ||
+    wait < 0 ||
+    steal < 0 ||
+    wait + steal > ticks ||
     prev.volume !== s.volume ||
     prev.total !== s.total ||
-    Math.abs(s.uptime - prev.uptime - gap) > 5000
+    clockDrift(prev, s)
   )
-    throw new Error('discontinuous counters');
-  return { gap, ticks };
+    throw new CapacityError('discontinuous counters');
+  const idle = production ? s.idle - prev.idle : 0;
+  if (production && (s.cores !== prev.cores || idle < 0 || idle + wait + steal > ticks))
+    throw new CapacityError('invalid cpu counters');
+  return { ticks, wait: (100 * wait) / ticks, steal: (100 * steal) / ticks, idle: idle / ticks };
 }
 
 function parseSample(line: string, now: number, production: boolean) {
-  const sample = parseStrictJson(line, 1024, 2) as Sample;
-  if (!valid(sample, now, production)) throw new Error('invalid counter');
+  let sample: Sample;
+  try {
+    sample = parseStrictJson(line, 1024, 2) as Sample;
+  } catch {
+    throw new CapacityError('Invalid sample JSON');
+  }
+  if (!valid(sample, now, production)) throw new CapacityError('invalid counter');
   return sample;
 }
 
-// Linux host counters only. Do not put account names, request data or process lists into samples.
-function sampleRates(prev: Sample, s: Sample, holds: Set<string>) {
-  const { gap, ticks } = counterDelta(prev, s);
-  if (gap > interval + 60_000) holds.add('sample-gap');
-  if (gap < interval - 60_000 || ticks < 1000) {
-    holds.add('insufficient-sample');
-    return { wait: 0, steal: 0 };
-  }
-  return { wait: (100 * (s.wait - prev.wait)) / ticks, steal: (100 * (s.steal - prev.steal)) / ticks };
+interface WindowStats {
+  holds: Set<string>;
+  busy: number;
+  peakBusy: number;
+  peakWait: number;
+  peakSteal: number;
+  available: number;
+  free: number;
 }
-export function summarizeWindow(input: string, now: number, baseline: boolean, production = false) {
-  const rows = input.trim().split('\n');
-  if (!input.trim() || rows.length > 2000 || !Number.isSafeInteger(now)) throw new Error('invalid sample set');
-  let prev: Sample | undefined;
-  let first: number | undefined;
-  let available = Infinity,
-    free = Infinity,
-    peakWait = 0,
-    peakSteal = 0;
-  const minimumMemory = 2 * GiB + (baseline ? 640 * MiB : 0);
-  const diskReserve = baseline ? 10 * GiB : 0;
-  const holds = new Set<string>();
-  let busy = 0,
-    peakBusy = 0;
-  for (const line of rows) {
-    const s = parseSample(line, now, production);
-    if (production && s.swap > 0) holds.add('swap');
-    first ??= s.at;
-    if (prev) {
-      const rates = sampleRates(prev, s, holds);
-      peakWait = Math.max(peakWait, rates.wait);
-      peakSteal = Math.max(peakSteal, rates.steal);
-      if (production) {
-        const idle = (s.idle - prev.idle) / (s.cpu - prev.cpu);
-        if (s.cores !== prev.cores || idle < 0 || idle + (rates.wait + rates.steal) / 100 > 1.0000001)
-          throw new Error('invalid cpu counters');
-        peakBusy = Math.max(peakBusy, 100 * (1 - idle));
-        busy = idle < 0.3 ? busy + (s.at - prev.at) : 0;
-        if (busy >= 900000) holds.add('sustained-cpu');
-        if (baseline && idle * s.cores < 2) holds.add('cpu-reserve');
-      }
-    }
-    available = Math.min(available, s.available);
-    free = Math.min(free, s.free);
-    const memory = production ? s.total / 4 + (baseline ? 2 * GiB : 0) : minimumMemory;
-    const disk = production ? s.volume / 4 + (baseline ? 20 * GiB : 0) : s.volume / 5 + diskReserve;
-    if (s.available < memory) holds.add('memory');
-    if (s.free < disk) holds.add('disk');
+
+function recordCpu(stats: WindowStats, prev: Sample, s: Sample, issue: string | undefined, baseline: boolean, production: boolean) {
+  const { ticks, wait, steal, idle } = counterDelta(prev, s, production);
+  const { holds } = stats;
+  // A missing sample already accounts for the shift in subsequent timestamps.
+  if (issue && !(issue === 'off-cadence' && holds.has('sample-gap'))) holds.add(issue);
+  if (ticks < 1000) holds.add('insufficient-sample');
+  if (issue === 'sample-gap' || issue === 'insufficient-sample' || ticks < 1000) {
+    stats.busy = 0;
+    return;
+  }
+  stats.peakWait = Math.max(stats.peakWait, wait);
+  stats.peakSteal = Math.max(stats.peakSteal, steal);
+  if (!production) return;
+  stats.peakBusy = Math.max(stats.peakBusy, 100 * (1 - idle));
+  stats.busy = idle < 0.3 ? stats.busy + (s.uptime - prev.uptime) : 0;
+  if (stats.busy >= 900000) holds.add('sustained-cpu');
+  if (baseline && idle * s.cores < 2) holds.add('cpu-reserve');
+}
+
+function reserves(s: Sample, baseline: boolean, production: boolean) {
+  if (production)
+    return {
+      memory: s.total / 4 + (baseline ? 2 * GiB : 0),
+      disk: s.volume / 4 + (baseline ? 20 * GiB : 0),
+    };
+  return {
+    memory: 2 * GiB + (baseline ? 640 * MiB : 0),
+    disk: s.volume / 5 + (baseline ? 10 * GiB : 0),
+  };
+}
+
+function measureWindow(rows: string[], now: number, baseline: boolean, production: boolean) {
+  const first = parseSample(rows[0]!, now, production);
+  // counterDelta rejects changes in total memory and volume within a window.
+  const { memory, disk } = reserves(first, baseline, production);
+  const stats: WindowStats = {
+    holds: new Set(), available: Infinity, free: Infinity, peakWait: 0, peakSteal: 0, peakBusy: 0, busy: 0,
+  };
+  let prev = first;
+  for (const [index, line] of rows.entries()) {
+    const s = index === 0 ? first : parseSample(line, now, production);
+    if (production && s.swap > 0) stats.holds.add('swap');
+    if (production && clockDrift(first, s)) throw new CapacityError('discontinuous clock');
+    if (index > 0) recordCpu(stats, prev, s, cadence(first, prev, s, index), baseline, production);
+    stats.available = Math.min(stats.available, s.available);
+    stats.free = Math.min(stats.free, s.free);
+    if (s.available < memory) stats.holds.add('memory');
+    if (s.free < disk) stats.holds.add('disk');
     prev = s;
   }
-  if (!prev || first === undefined) throw new Error('missing counters');
-  if (prev.at - first < duration) holds.add('short-window');
-  if (production && !baseline && now - prev.at > interval + 60_000) holds.add('stale-window');
+  return { first, last: prev, stats };
+}
+
+// Linux host counters only. Do not put account names, request data or process lists into samples.
+function windowSummary(input: string, now: number, baseline: boolean, production: boolean, checkFreshness: boolean) {
+  const rows = input.trim().split('\n');
+  if (!input.trim() || rows.length > 2000 || !Number.isSafeInteger(now)) throw new CapacityError('invalid sample set');
+  const { first, last: prev, stats } = measureWindow(rows, now, baseline, production);
+  const { available, free, peakWait, peakSteal, peakBusy, holds } = stats;
+  const elapsed = production ? Math.min(prev.at - first.at, prev.uptime - first.uptime) : prev.at - first.at;
+  if (elapsed < duration) holds.add('short-window');
+  if (production && checkFreshness && now - prev.at > interval + tolerance) holds.add('stale-window');
   return {
     ...(production ? { peakBusy, cores: prev.cores } : {}),
     samples: rows.length,
-    first,
+    remainingMs: Math.max(0, duration - elapsed),
+    first: first.at,
     last: prev.at,
     total: prev.total,
     volume: prev.volume,
@@ -119,8 +186,13 @@ export function summarizeWindow(input: string, now: number, baseline: boolean, p
   };
 }
 
+export function summarizeWindow(input: string, now: number, baseline: boolean, production = false) {
+  return windowSummary(input, now, baseline, production, true);
+}
+
 export function compareCapacity(before: string, during: string, now: number, production = false) {
-  const baseline = summarizeWindow(before, now, true, production);
+  // A paired baseline is judged at the start of the trial, not at the end of both windows.
+  const baseline = windowSummary(before, now, true, production, false);
   const shared = summarizeWindow(during, now, false, production);
   if (
     baseline.last >= shared.first ||
@@ -128,7 +200,7 @@ export function compareCapacity(before: string, during: string, now: number, pro
     baseline.volume !== shared.volume ||
     baseline.cores !== shared.cores
   )
-    throw new Error('windows must be sequential on the same machine');
+    throw new CapacityError('windows must be sequential on the same machine');
   if (production && shared.first - baseline.last > 24 * 3_600_000) baseline.holds.push('baseline-gap');
   return {
     baseline,

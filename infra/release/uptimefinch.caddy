@@ -9,7 +9,7 @@
 		respond "Service unavailable" {err.status_code}
 	}
 	header {
-		Strict-Transport-Security "max-age=86400"
+		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin"
 		Permissions-Policy "camera=(), microphone=(), geolocation=()"
@@ -36,6 +36,7 @@
 	}
 }
 www.uptimefinch.com {
+	import uf_common
 	redir https://uptimefinch.com{uri} permanent
 }
 uptimefinch.com {
@@ -47,7 +48,9 @@ uptimefinch.com {
 	}
 	handle {
 		root * /opt/uptimefinch/current/site
-		header Content-Security-Policy "default-src 'self'; base-uri 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
+		@pages path / *.html
+		header @pages Cache-Control "no-store"
+		header Content-Security-Policy "default-src 'self'; base-uri 'none'; img-src 'self' data:; style-src 'self'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
 		file_server
 	}
 }
@@ -69,6 +72,7 @@ admin.uptimefinch.com {
 	}
 }
 management.uptimefinch.com {
+	log_skip
 	import uf_common
 	header X-Robots-Tag "noindex, nofollow"
 	@applications {
@@ -112,7 +116,8 @@ subscribe.uptimefinch.com {
 	import uf_guard
 	log_skip
 	header X-Robots-Tag "noindex, nofollow"
-	handle /return/* {
+	@returns path /return/* /status.css
+	handle @returns {
 		reverse_proxy unix//run/uf-reader/public.sock {
 			header_up Host {host}
 			header_up X-Real-IP {http.request.remote.host}

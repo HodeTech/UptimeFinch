@@ -1,3 +1,5 @@
+import { auditSchema, auditLocation, beginAudit, installAudit, pruneAudit, verifyAudit, type AuditScope, type AuditTarget, type AuditOutcome } from './audit.ts';
+import { expireTransfers } from './admissions/reservations.ts';
 import { integritySchema, validateIdentifiers } from './commerce/integrity.ts';
 import { paymentSchema } from './admissions/payment-schema.ts';
 import { financeSchema, followupSchema } from './commerce/finance-schema.ts';
@@ -38,14 +40,17 @@ import { commercial } from './schema.ts';
 import { networkKey } from '../web/network.ts';
 import type { Context, Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
-import { Database, type Migration } from '../db/database.ts';
+import { Database, schemaObjectsSql, type Migration } from '../db/database.ts';
 import { AppError } from '../lib/errors.ts';
-import { decryptText, encryptText, hmacSha256Hex, randomToken, safeEqualText, sha256Hex } from '../lib/crypto.ts';
+import { decryptText, encryptText, hmacSha256Hex, masterSecret, randomToken, safeEqualText, sha256Hex } from '../lib/crypto.ts';
 import { readForm } from '../web/http.ts';
 import { PLANS, type Plan } from '../domain/plans.ts';
 import { escapeHtml as esc } from '../web/html.ts';
 import { portalHead } from '../web/portal.ts';
 import { mountPortalAssets } from '../web/portal-assets.ts';
+
+import { mailSchema, restMailSchema, mailControlsSchema, mailRecoverySchema, mailEvidenceSchema } from './hodeconnect/schema.ts';
+import { validateRoutes, type Routes } from './hodeconnect/catalog.ts';
 
 export const origins = {
   site: 'https://uptimefinch.com',
@@ -88,6 +93,7 @@ export interface Staff {
   factor: string;
   roles: Duty[];
   monitorDomains?: string[];
+  alertLocale?: 'en' | 'tr';
   financeDomains?: string[];
   supportDomains?: string[];
   reviewDomains?: string[];
@@ -98,6 +104,8 @@ export function reviewDomains(store: Store, email: string) {
   return person?.roles.includes('review') ? (person.reviewDomains ?? []) : [];
 }
 export function productionSettings(settings: Settings & { mailKey?: string }) {
+  // A runtime override would diverge from the static website. Holds are build decisions.
+  check(!Object.hasOwn(settings, 'applicationHolds'));
   const shared = settings.profile === 'shared-cx33';
   if (import.meta.packagedPortal) check(shared === !!import.meta.sharedCX33);
   if (settings.profile !== undefined) {
@@ -129,6 +137,10 @@ export function productionSettings(settings: Settings & { mailKey?: string }) {
         )
     );
   const { staff, mailKey, from, subscribers: s } = settings;
+  if (settings.hodeConnect !== undefined) {
+    check(!shared);
+    validateRoutes(settings.hodeConnect, process.env.UF_DISPOSABLE === '1');
+  }
   if (settings.monitoring !== undefined) {
     const m = settings.monitoring;
     check(m && !m.observer && !shared);
@@ -162,7 +174,9 @@ export function productionSettings(settings: Settings & { mailKey?: string }) {
     );
   }
   check(
-    (shared || (typeof mailKey === 'string' && /^re_[A-Za-z0-9_-]{20,200}$/u.test(mailKey))) &&
+    (shared ||
+      (!mailKey && settings.hodeConnect?.accounts && settings.hodeConnect.operations) ||
+      (typeof mailKey === 'string' && /^re_[A-Za-z0-9_-]{20,200}$/u.test(mailKey))) &&
       from.endsWith('@uptimefinch.com')
   );
   check(
@@ -178,6 +192,7 @@ export function device(c: Context, person: Staff) {
 }
 export interface Settings {
   profile?: 'shared-cx33';
+  hodeConnect?: Routes;
   transfer?: { beneficiary: string; bank: string; iban: string; swift: string };
   operations?: boolean;
   accounts?: AccountSettings;
@@ -295,6 +310,12 @@ export const migrationsForRelease = [
   { version: 18, name: 'commercial-integrity', sql: integritySchema },
   { version: 19, name: 'monitoring-requests', sql: monitoringRequestSchema },
   { version: 20, name: 'application-checkout', sql: paymentSchema },
+  { version: 21, name: 'hodeconnect-outbox', sql: mailSchema },
+  { version: 22, name: 'hodeconnect-rest-v2', sql: restMailSchema },
+  { version: 23, name: 'mail-delivery-controls', sql: mailControlsSchema },
+  { version: 24, name: 'mail-reconciliation', sql: mailRecoverySchema },
+  { version: 25, name: 'mail-delivery-evidence', sql: mailEvidenceSchema },
+  { version: 26, name: 'scoped-audit', sql: auditSchema },
 ];
 export const schemaFingerprint = sha256Hex(JSON.stringify(migrationsForRelease));
 function validateInvitations(invitations: readonly Invitation[], staff: readonly Staff[]) {
@@ -318,8 +339,7 @@ function validateInvitations(invitations: readonly Invitation[], staff: readonly
     check(owner && owner.customer === row.customer && owner.platform === row.platform);
   }
 }
-export const releaseSchema =
-  "SELECT type,name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name";
+export const releaseSchema = schemaObjectsSql;
 export function checkSchema(db: Database, migrations: Migration[]) {
   const reference = new Database(':memory:', migrations, Date.now);
   try {
@@ -328,7 +348,16 @@ export function checkSchema(db: Database, migrations: Migration[]) {
     reference.close();
   }
 }
+function validateTransfer(config: Settings) {
+  if (!config.transfer) return;
+  const { beneficiary, bank, iban, swift } = config.transfer;
+  check(config.operations && clean(beneficiary, 120) && clean(bank, 120));
+  check(/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/u.test(iban) && /^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/u.test(swift));
+}
+
 export class Store {
+  /** In-memory rehearsal only. Deliberately absent from serialized settings. */
+  rehearsalHolds?: readonly Plan[];
   readonly db: Database;
   continuity?: import('./operations/continuity.ts').Continuity;
   invalidateProjection?: (host: string) => void;
@@ -340,12 +369,8 @@ export class Store {
     readonly clock: () => number = Date.now,
     migrations: Migration[] = []
   ) {
-    check(/^[A-Za-z0-9_-]{43,128}$/u.test(config.secret) && email(config.from) === config.from);
-    if (config.transfer) {
-      const { beneficiary, bank, iban, swift } = config.transfer;
-      check(config.operations && clean(beneficiary, 120) && clean(bank, 120));
-      check(/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/u.test(iban) && /^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/u.test(swift));
-    }
+    check(masterSecret(config.secret) && /^[A-Za-z0-9_-]{43,128}$/u.test(config.secret) && email(config.from) === config.from);
+    validateTransfer(config);
     const staff = config.staff;
     check(
       staff.length > 0 &&
@@ -357,6 +382,7 @@ export class Store {
       check(
         email(s.email) === s.email &&
           clean(s.name, 80) &&
+          (s.alertLocale === undefined || (['en','tr'].includes(s.alertLocale) && s.roles.includes('operations') && s.monitorDomains?.length)) &&
           /^[A-Z2-7]{32}$/u.test(s.factor) &&
           Array.isArray(s.roles) &&
           s.roles.length &&
@@ -397,7 +423,9 @@ export class Store {
     const expected = [...migrationsForRelease, ...migrations];
     this.db = new Database(
       file,
-      expected,
+      expected.map((entry) => entry.version === 26
+        ? { ...entry, afterApply: (db: Database) => beginAudit(db.raw, config.secret) }
+        : entry),
       clock,
       (db) => {
         check(!db.get("SELECT 1 FROM sqlite_schema WHERE name='recovery_hold'"), 503);
@@ -411,6 +439,7 @@ export class Store {
         );
         checkSchema(db, expected.slice(0, existing.length));
         validateIdentifiers(db.raw, existing.length);
+        if (existing.length >= 26) verifyAudit(db.raw, config.secret);
         if (existing.length >= 16)
           check(
             !db.get(`SELECT 1 FROM finance_entry WHERE NOT json_valid(totals) OR json_extract(totals,'$.state') IS NOT state
@@ -452,7 +481,15 @@ export class Store {
         supportAgent(this, { id: String(id), domain: String(domain), category: category as Category })?.id ?? null
     );
     this.db.raw.function('writer_ms', () => this.now);
+    installAudit(this.db.raw, config.secret);
     this.db.exec(`
+      CREATE TEMP TRIGGER event_immutable BEFORE UPDATE ON main.events BEGIN
+        SELECT RAISE(ABORT,'Immutable event');
+      END;
+      CREATE TEMP TRIGGER event_retention BEFORE DELETE ON main.events
+      WHEN OLD.seq>(SELECT floor FROM event_state) OR OLD.at IS NULL OR OLD.at>=writer_ms()-${400 * day} BEGIN
+        SELECT RAISE(ABORT,'Retained event');
+      END;
       CREATE TEMP TRIGGER private_hold BEFORE UPDATE OF state ON main.restricted_binding
       WHEN NEW.state='held' AND OLD.state<>'held' BEGIN
         SELECT withdraw_private(OLD.id);
@@ -498,17 +535,22 @@ export class Store {
   person(address: string) {
     return this.config.staff.find((s) => s.email === address);
   }
-  event(actor: string, action: string, entity: string) {
+  event(actor: string, action: string, entity: string, scope: AuditScope, target: AuditTarget = {}, outcome: AuditOutcome = 'recorded') {
     effect(action);
-    this.db.run('INSERT INTO events(actor,action,entity,at) VALUES(?,?,?,?)', [actor, action, entity, this.now]);
+    const location = auditLocation(this.db, this.config.secret, entity, target);
+    this.db.run('INSERT INTO events(actor,action,entity,at,scope,tenant,page,binding,outcome) VALUES(?,?,?,?,?,?,?,?,?)',
+      [actor, action, entity, this.now, scope, ...location, outcome]);
   }
   limit(scope: string, value: string, max: number, period = 15 * minute) {
-    const count = this.db.get<{ hits: number }>(
+    const count = this.db.get<{ hits: number; expires: number }>(
       `INSERT INTO budget VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET
- hits=CASE WHEN expires<=? THEN 1 ELSE hits+1 END, expires=CASE WHEN expires<=? THEN excluded.expires ELSE expires END RETURNING hits`,
+ hits=CASE WHEN expires<=? THEN 1 ELSE hits+1 END, expires=CASE WHEN expires<=? THEN excluded.expires ELSE expires END RETURNING hits,expires`,
       [this.hash(scope, value), this.now + period, this.now, this.now]
     );
-    check(count && count.hits <= max, 429);
+    if (!count || count.hits > max)
+      throw new AppError(429, 'throttled', 'Too many attempts', {
+        retryAfterSeconds: Math.max(1, Math.ceil(((count?.expires ?? this.now + period) - this.now) / 1000)),
+      });
   }
   enqueue(
     kind: string,
@@ -587,6 +629,7 @@ export class Store {
   }
   cleanup() {
     if (this.config.operations) {
+      expireTransfers(this);
       cleanupSupport(this);
       this.expireCustomerData();
     }
@@ -606,7 +649,7 @@ export class Store {
       'DELETE FROM admission_discount WHERE rowid IN (SELECT rowid FROM admission_discount WHERE expires<=? LIMIT 200)',
       [this.now]
     );
-    this.db.run('DELETE FROM events WHERE at<?', [this.now - 365 * day]);
+    pruneAudit(this.db, this.config.secret, this.now - 400 * day);
     this.db.run('DELETE FROM contacts WHERE closed<=?', [this.now - 90 * day]);
   }
 }
@@ -930,7 +973,7 @@ export function protect(app: Hono, surface: Surface, federation = false) {
     failure(e);
     const code = e instanceof AppError ? e.status : 503;
     const tr = t(c);
-    if (code === 429 && ['/billing', '/billing/statement'].includes(c.req.path)) c.header('Retry-After', '900');
+    if (e instanceof AppError && code === 429) c.header('Retry-After', String(e.retryAfterSeconds ?? 60));
     if (surface === 'management' && c.req.path.startsWith('/v1/pages/'))
       return c.json(
         {
@@ -962,6 +1005,9 @@ export function protect(app: Hono, surface: Surface, federation = false) {
       "default-src 'none'; img-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'" +
         (surface === 'management' && c.req.path === '/updates' ? "; connect-src 'self'" : '')
     );
+    c.header('Cross-Origin-Opener-Policy', 'same-origin');
+    c.header('Cross-Origin-Resource-Policy', 'same-origin');
+    c.header('X-Frame-Options', 'DENY');
     c.header('X-Content-Type-Options', 'nosniff');
     check((c.req.header('host') ?? new URL(c.req.url).host) === host, 403);
     check(['GET', 'HEAD', 'POST'].includes(c.req.method), 405);

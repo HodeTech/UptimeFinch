@@ -1,6 +1,6 @@
 # Billing, licenses and payment provider handoff
 
-**25 December 2026 · Development.** [Application checkout](../reference/contracts.md#application-checkout-v1) adds a first-month percentage coupon and manual bank transfer or SWIFT confirmation. It preserves the private funding agreement after placement. Card collection and provider events below remain future work.
+**25 December 2026 · Master `abb25c7`.** [Application checkout](../reference/contracts.md#application-checkout-v1) adds a first-month percentage coupon and manual bank transfer or SWIFT confirmation. It preserves the private funding agreement after placement. Card collection and provider events below remain future work.
 
 **23 December 2026 · [No-payment release](../decisions/19-zero-charge-agreements.md).** Private coupon redemption creates a zero-charge agreement. Payment operations below describe future integrations. Financial event exercises use only isolated synthetic records.
 

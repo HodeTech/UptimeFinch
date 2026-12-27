@@ -17,8 +17,10 @@ function dailyHistory(demo, track) {
     if (!visible) return;
     track.querySelector('.selected')?.classList.remove('selected');
     cell.classList.add('selected');
-    const left = cell.offsetLeft + (cell.offsetWidth - tip.offsetWidth) / 2;
-    tip.style.left = `${Math.max(0, Math.min(left, track.clientWidth - tip.offsetWidth))}px`;
+    const position = (i - Number(input.min)) / (days.length - 1 - Number(input.min));
+    if (position < .3) tip.dataset.align = 'start';
+    else if (position > .7) tip.dataset.align = 'end';
+    else tip.dataset.align = 'center';
   }
 
   function adjustRange() {

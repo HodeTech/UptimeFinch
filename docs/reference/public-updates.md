@@ -66,4 +66,6 @@ The [portal example](../../src/release/reader-data/api-example.ts) explains this
 
 ### Reader capacity
 
-The 8,000 active network entries retain their existing debt. A further 2,048 shared lanes bound overflow. A collision may tighten a limit. HTML and JSON have separate host and process budgets. Cached file and view weights share 64 MiB and expire after 60 idle seconds. These are serialized weights. Process memory and hosted latency still need measurement.
+The 8,000 active network entries retain their existing debt. A further 2,048 shared lanes bound overflow. A collision may tighten a limit. HTML and JSON have separate host and process budgets. The [reader](../../src/release/public.ts) coalesces simultaneous reads of one generation. Four cold decodes can run per reader. Each root and history file reserves its serialized bytes before reading, up to 20 MiB in flight across hosts. The process also spends from a 20 MiB burst budget replenished at 20 MiB per second. On saturation, wait at least one second after the 429 response before retrying. A cached generation can still serve requests after the usual authority, version and freshness checks.
+
+Cached files and rendered views share a separate 24 MiB budget and expire after 60 idle seconds. These limits measure serialized sizes. Check actual memory and latency on the approved host before opening.

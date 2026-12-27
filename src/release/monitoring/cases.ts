@@ -1,3 +1,4 @@
+import { impact as notifyImpact } from '../hodeconnect/intent.ts';
 import { endorse, endorsedBy } from '../operations/endorsement.ts';
 import { compareIdentifiers } from '../../domain/identifiers.ts';
 import { dependencyDeadlines, liveDisplay } from './history.ts';
@@ -79,6 +80,12 @@ function attach(store: Store, r: Registration, slot: number, symptom: Symptom, r
   reviewer=NULL,credential=NULL,reference=NULL,requested=NULL WHERE id=?`,
       [evidence, impact, slot, last.id]
     );
+    if (
+      symptom === 'impact' &&
+      (result.raw.state === 'down' || result.raw.state === 'degraded') &&
+      (last.lastSlot !== slot - minute || JSON.parse(last.impact).state !== result.raw.state)
+    )
+      notifyImpact(store, last.id, last.generation, result.raw.state, slot);
     return;
   }
   const reopen = last?.closed != null && last.disposition !== 'scope-ended' && now - last.closed <= windowMs;
@@ -105,7 +112,9 @@ function attach(store: Store, r: Registration, slot: number, symptom: Symptom, r
         [...key, now, now + windowMs, last?.id ?? null, evidence, evidence, slot, impact]
       )!;
   signal(store, r, reopen ? 'reopen' : 'open', current);
-  store.event('measurement', reopen ? 'case_reopen' : 'case_open', String(current.id));
+  if (symptom==='impact' && (result.raw.state==='down'||result.raw.state==='degraded'))
+    notifyImpact(store,current.id,current.generation,result.raw.state,slot);
+  store.event('measurement', reopen ? 'case_reopen' : 'case_open', String(current.id), 'monitoring', 'investigation');
 }
 
 // Only called in the observed minute transaction. History corrections cannot enter this path.
@@ -168,7 +177,7 @@ export function endScopes(store: Store) {
       item.id,
       item.generation,
     ]);
-    store.event('measurement', 'case_scope_ended', String(item.id));
+    store.event('measurement', 'case_scope_ended', String(item.id), 'monitoring', 'investigation');
   }
   return ended.length;
 }
@@ -183,7 +192,7 @@ function checkpoint(store: Store) {
   if (!item) return;
   signal(store, item, 'escalate-' + item.checkpoint, item);
   db.run('UPDATE investigation SET checkpoint=?,escalated=? WHERE id=?', [item.checkpoint + windowMs, now, item.id]);
-  store.event('duty', 'case_escalated', String(item.id));
+  store.event('duty', 'case_escalated', String(item.id), 'monitoring', 'investigation');
 }
 
 // Delivery is an atomic write to the scoped workforce inbox. Never involve visitor or account mail.
@@ -216,7 +225,7 @@ export function alertWork(store: Store) {
         now + Math.min(minute, 2000 * 2 ** Math.min(5, pending.attempts)),
         pending.id,
       ]);
-      if (!pending.attempts) store.event('duty', 'unstaffed', String(pending.id));
+      if (!pending.attempts) store.event('duty', 'unstaffed', String(pending.id), 'monitoring', 'investigation');
       return 'failed';
     }
     db.run('UPDATE staff_signal SET delivered=?,attempts=attempts+1,recipients=? WHERE id=?', [
@@ -340,7 +349,7 @@ function linkCase(store: Store, item: Detail, actor: Actor, reference: string) {
     store.now,
   ]);
   store.db.run('UPDATE investigation SET version=version+1 WHERE id=?', [item.id]);
-  store.event(actor.id, 'case_linked', String(item.id));
+  store.event(actor.id, 'case_linked', String(item.id), 'monitoring', 'investigation');
 }
 
 function transition(store: Store, actor: Actor, cmd: Command, item: Detail) {
@@ -349,26 +358,28 @@ function transition(store: Store, actor: Actor, cmd: Command, item: Detail) {
   const stage = reason ? 'closed' : cmd.action;
   check(reason || (!cmd.reference && (actions[item.state] as string[]).includes(stage)), 409);
   if (!reason && stage === 'closed') check(recovered(store, item), 409);
-  const move = !reason || dismissal(store, actor, item, cmd.reference);
-  if (move) {
-    const disposition = reason ? 'dismissed' : 'recovered';
-    db.run(
-      `UPDATE investigation SET state=?,owner=?,acknowledged=coalesce(acknowledged,?),checkpoint=?,closed=?,version=version+1,
-      reviewer=NULL,credential=NULL,reference=NULL,requested=NULL,disposition=? WHERE id=?`,
-      [
-        stage,
-        actor.id,
-        now,
-        now + windowMs,
-        stage === 'closed' ? now : null,
-        stage === 'closed' ? disposition : null,
-        item.id,
-      ]
-    );
-    signal(store, item, 'transition-' + item.version + '-' + stage, item);
+  if (reason && !dismissal(store, actor, item, cmd.reference)) {
+    store.event(actor.id, 'dismiss_request', String(cmd.id), 'monitoring', 'investigation');
+    return;
   }
-  const reviewEvent = move ? 'dismiss_review' : 'dismiss_request';
-  store.event(actor.id, reason ? reviewEvent : 'case_' + stage, String(cmd.id));
+  const disposition = reason ? 'dismissed' : 'recovered';
+  db.run(
+    `UPDATE investigation SET state=?,owner=?,acknowledged=coalesce(acknowledged,?),checkpoint=?,closed=?,version=version+1,
+    reviewer=NULL,credential=NULL,reference=NULL,requested=NULL,disposition=? WHERE id=?`,
+    [
+      stage,
+      actor.id,
+      now,
+      now + windowMs,
+      stage === 'closed' ? now : null,
+      stage === 'closed' ? disposition : null,
+      item.id,
+    ]
+  );
+  signal(store, item, 'transition-' + item.version + '-' + stage, item);
+  if (stage === 'closed' && disposition === 'recovered' && item.symptom === 'impact')
+    notifyImpact(store, item.id, item.generation, 'recovered', item.slot);
+  store.event(actor.id, reason ? 'dismiss_review' : 'case_' + stage, String(cmd.id), 'monitoring', 'investigation');
 }
 
 export function respond(store: Store, actor: Actor, cmd: Command) {
@@ -393,7 +404,7 @@ export function respond(store: Store, actor: Actor, cmd: Command) {
   if (cmd.action === 'draft') {
     check(!cmd.reference);
     db.run('UPDATE investigation SET draft=?,version=version+1 WHERE id=?', [clean(cmd.draft ?? '', 1000), item.id]);
-    store.event(actor.id, 'case_draft', String(item.id));
+    store.event(actor.id, 'case_draft', String(item.id), 'monitoring', 'investigation');
   } else {
     check(!cmd.draft);
     if (cmd.action === 'link') linkCase(store, item, actor, cmd.reference);

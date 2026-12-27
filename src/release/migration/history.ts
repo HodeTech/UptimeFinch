@@ -170,7 +170,7 @@ export function stage(store: Store, a: Access, actor: Actor, f: URLSearchParams)
       `INSERT INTO migration_item(batch,page,binding,source,position,external,service,published,error) VALUES(?,?,?,?,?,?,?,?,?)`,
       [id, a.page, a.binding, source, item.position, item.external, item.service, item.published, item.error]
     );
-  store.event(actor.id, invalid ? 'history_invalid' : 'history_stage', id);
+  store.event(actor.id, invalid ? 'history_invalid' : 'history_stage', id, 'migration', 'history');
   return id;
 }
 export function batchItems(store: Store, id: string) {
@@ -224,7 +224,7 @@ function apply(store: Store, a: Access, actor: Actor, b: Batch) {
   }
   db.run("UPDATE migration_batch SET reviewer=?,approved=?,state='applied' WHERE id=?", [actor.id, now, b.id]);
   touch(store, a.page, actor, 'history_publish');
-  store.event(actor.id, 'history_apply', b.id);
+  store.event(actor.id, 'history_apply', b.id, 'migration', 'history');
 }
 function reverse(store: Store, a: Access, actor: Actor, b: Batch) {
   if (b.state === 'reversed') return;
@@ -253,7 +253,7 @@ function reverse(store: Store, a: Access, actor: Actor, b: Batch) {
     withdrawReport(store, a.page, a.r.host, actor.id, operation, item.notice!);
   }
   db.run("UPDATE migration_batch SET state='reversed',reversed=? WHERE id=?", [store.now, b.id]);
-  store.event(actor.id, 'history_reverse', b.id);
+  store.event(actor.id, 'history_reverse', b.id, 'migration', 'history');
 }
 export function history(store: Store, a: Access, actor: Actor, f: URLSearchParams) {
   check(a.publisher, 403);

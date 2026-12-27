@@ -3,11 +3,13 @@ import { existsSync, readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import { plans, trialDays } from './offers.mjs';
+import { applicationPlans } from '../src/domain/application-intake.mjs';
 
 const dist = new URL('./dist/', import.meta.url);
+const available = plans.filter(({id}) => applicationPlans().includes(id));
 const pairs = [
   ['index','tr'], ['why','neden'], ['pricing','fiyatlar'],
-  ...plans.map(({id}) => [`setup-${id}`, `kurulum-${id}`]),
+  ...available.map(({id}) => [`setup-${id}`, `kurulum-${id}`]),
   ['faq','sss'], ['contact','iletisim'], ['brand','marka'],
 ];
 const read = name => readFileSync(new URL(name + '.html', dist), 'utf8');
@@ -66,7 +68,12 @@ function assertMonitoring(page) {
 test('Every plan has matching draft and capacity options in both languages', () => {
   for (const [prices, contact] of [['pricing','contact'],['fiyatlar','iletisim']]) {
     const html = read(prices);
-    for (const plan of plans) {
+    if (!available.length) {
+      assert.doesNotMatch(html, /id="compare"|id="estimate"|class="tier /);
+      assert.doesNotMatch(read(contact), /pilot|value="custom"/iu);
+      continue;
+    }
+    for (const plan of available) {
       const setup = (prices === 'pricing' ? 'setup-' : 'kurulum-') + plan.id;
       const preview = read(setup);
       assert.ok(html.includes(`href="${setup}.html"`));
@@ -79,13 +86,13 @@ test('Every plan has matching draft and capacity options in both languages', () 
       assert.ok(read(contact).includes(`<option value="${plan.id}">${plan.name}</option>`));
     }
     const longer = prices === 'pricing' ? 'Up to 365 days' : '365 güne kadar';
-    assert.equal(html.split(longer).length - 1, 2);
+    assert.equal(html.split(longer).length - 1, available.filter(p=>p.archive === 365).length);
     assert.match(html, /approved retention policy|saklama onayı gerekir/u);
     const inputs = [...html.matchAll(/<input required type="number" name="(\w+)"[^>]*data-caps="([\d,]+)"/g)];
     assert.deepEqual(inputs.map(m=>m[1]),['pages','seats','components','targets','series']);
     for (const [,key,limits] of inputs) {
       const values = limits.split(',').map(Number);
-      assert.deepEqual(values, plans.map(plan => plan[key]));
+      assert.deepEqual(values, available.map(plan => plan[key]));
       assert.deepEqual(values, values.toSorted((a,b)=>a-b));
     }
   }
@@ -96,8 +103,12 @@ test('One 15-day offer per platform across every plan and locale', () => {
     ['index','pricing','faq','setup-', /15[- ]days?\b/i],
     ['tr','fiyatlar','sss','kurulum-', /15 gün/],
   ]) {
+    if (!available.length) {
+      for (const file of [home, prices, faq]) assert.match(read(file), /paused|duraklatıldı/iu);
+      continue;
+    }
     assert.ok(read(home).match(/<div class="hero-actions">[\s\S]*?<\/div>/)[0].includes(`href="${prices}.html"`));
-    for (const file of [home, prices, faq, ...plans.map(p => setup + p.id)]) {
+    for (const file of [home, prices, faq, ...available.map(p => setup + p.id)]) {
       const html = read(file);
       assert.match(html, duration);
       // The certificate expiry warning has a separate 14-day window.
@@ -105,7 +116,7 @@ test('One 15-day offer per platform across every plan and locale', () => {
       assert.doesNotMatch(offers, /14[- ](day|gün)/i);
       assert.match(html, /no automatic charge|otomatik ödeme alınmaz/i);
     }
-    assert.equal(read(prices).match(/15 (days|gün)<\/td>/g)?.length, plans.length);
+    assert.equal(read(prices).match(/15 (days|gün)<\/td>/g)?.length, available.length);
   }
 });
 
@@ -124,13 +135,13 @@ test('Only the local journey offers sign-in and carries plan and language to sig
       assert.ok(page.includes('srcset="assets/brand/uptimefinch-symbol-full.svg"'));
       assert.doesNotMatch(read(file), /localhost|account-link|data-journey/);
       assert.doesNotMatch(page, /Once registration opens|Kayıt açıldığında|We’ll email you|e-posta göndereceğiz/);
-      if (['tr', 'index', 'faq', 'sss'].includes(file)) {
+      if (available.length && ['tr', 'index', 'faq', 'sss'].includes(file)) {
         assert.ok(page.includes(lang ? 'örnek bir e-posta adresiyle' : 'fictional .test address'));
       }
     });
   }
   for (const [lang, prices, prefix] of [['tr', 'fiyatlar', 'kurulum-'], ['en', 'pricing', 'setup-']]) {
-    for (const {id} of plans) {
+    for (const {id} of available) {
       const link = `href="http://localhost:8897/signup?plan=${id}&amp;lang=${lang}"`;
       assert.ok(local(prices).includes(link));
       assert.ok(local(prefix + id).includes(link));
@@ -147,12 +158,17 @@ function checkReleasePage(name, file, lang) {
     assert.match(page, /href="#publishing"/u);
     assert.match(page, /id="publishing"/u);
   }
-  if (['pricing','faq'].includes(name)) {
+  if (available.length && ['pricing','faq'].includes(name)) {
     assert.match(page, lang === 'tr' ? /müşteri ve platform için/iu : /per customer and platform/iu);
     assert.match(page, lang==='tr'? /Davetle katılım/u : /Invite-only access/u);
   }
   assert.doesNotMatch(page,/\/signup|verified subscriptions|doğrulanmış abonelik/iu);
   if (name === 'faq') assertMonitoring(page);
+  if (name === 'pricing' && !available.length) {
+    assert.doesNotMatch(page, /#compare|#finder|class="tier /);
+    assert.match(page, /Applications are paused|Başvurular duraklatıldı/u);
+    return;
+  }
   if (name === 'pricing') assert.match(page, /HTTP\/HTTPS/u);
   if (name === 'contact') {
     assert.match(page, /method="post" action="\/contact\?lang=/);
@@ -160,9 +176,9 @@ function checkReleasePage(name, file, lang) {
     assert.doesNotMatch(page, /type="file"|multipart/);
   }
   if (name === 'pricing') {
-    assert.deepEqual([...page.matchAll(/<div class="amount"><span>([^<]+)<\/span>/gu)].map(m => m[1]), ['$19', '$59', '$199+']);
-    assert.equal(page.match(/EN · TR · DE · FR · ES/g)?.length, plans.length);
-    for (const {id} of plans) {
+    assert.deepEqual([...page.matchAll(/<div class="amount"><span>([^<]+)<\/span>/gu)].map(m => m[1]), available.map(p=>'$'+p.price+(p.startingAt?'+':'')));
+    assert.equal(page.match(/EN · TR · DE · FR · ES/g)?.length, available.length);
+    for (const {id} of available) {
       const file=(lang==='tr'?'iletisim':'contact')+'-'+id+'.html';
       assert.ok(page.includes('href="'+file+'"'));
       assert.ok(page.includes(`href="https://management.uptimefinch.com/signin?plan=${id}&amp;lang=${lang}"`));
@@ -210,13 +226,17 @@ test('The applications build offers signup, accurate plan limits and connection 
   for (const [faq, pricing] of [['faq','pricing'], ['sss','fiyatlar']]) {
     const guide = readFileSync(new URL(faq+'.html',root),'utf8');
     assertMonitoring(guide);
-    assert.match(guide,/100%|%100/u);
-    assert.match(guide,/SWIFT/u);
+    const offered = applicationPlans();
+    if (offered.length) {
+      assert.match(guide,/100%|%100/u);
+      assert.match(guide,/SWIFT/u);
+    } else assert.doesNotMatch(guide,/SWIFT/u);
     assert.doesNotMatch(guide,/Invite-only access|Davetle katılım|fictional test account|örnek hesap/u);
     const html = readFileSync(new URL(pricing+'.html',root),'utf8');
     for (const plan of plans) {
+      assert.equal(html.includes('/signup?plan='+plan.id), offered.includes(plan.id));
+      if (!offered.includes(plan.id)) continue;
       assert.match(html,/SWIFT/u);
-      assert.ok(html.includes('/signup?plan='+plan.id));
       assert.ok(html.includes(plan.targets+' HTTP/HTTPS'));
       assert.ok(html.includes(plan.series+(faq==='faq'?' traffic series':' trafik serisi')));
     }
@@ -254,4 +274,61 @@ test('Shared maintenance offers no simulated data, collection, or ordering in ei
       if (target.hash) assert.ok(readFileSync(target,'utf8').includes(`id="${target.hash.slice(1)}"`), path);
     }
   }
+});
+
+function assertPlanLinks(contact, html, available) {
+  for (const { id } of plans) {
+    const offered = available.includes(id);
+    assert.equal(contact.includes('value="' + id + '"'), offered);
+    assert.equal(html.includes('/signup?plan=' + id), offered);
+    assert.equal(html.includes('id="' + id + '"'), offered);
+  }
+}
+
+test('application pricing, calculator and comparison stay aligned across offer holds and languages', async () => {
+  const { livePages, publishing, featured } = await import('./release.mjs');
+  const { contactPage } = await import('./pages.mjs');
+  for (const tr of [true, false]) {
+    const localize = (en, turkish) => (tr ? turkish : en);
+    for (let mask = 0; mask < 8; mask++) {
+      const held = plans.map(p=>p.id).filter((_, i) => mask & (1<<i));
+      const available = applicationPlans(held);
+      const urls = {
+        release: true,
+        applicationPlans: available,
+        signup: (id) => '/signup?plan=' + id,
+        signin: (id) => id ? '/signin?plan=' + id : '/signin',
+        invite: (id) => '/contact?plan=' + id,
+        contact: '/contact',
+        pricing: '/pricing',
+        faq: '/faq',
+      };
+      const html = livePages.pricing(localize, urls);
+      const guide = livePages.faq(localize, urls) + publishing(localize, urls) + featured(localize, urls);
+      const contact = contactPage(localize,urls);
+      if (!available.includes('scale')) assert.doesNotMatch(guide, /\bScale\b/);
+      if (!available.length) {
+        assert.doesNotMatch(guide, /SWIFT|#compare|plan comparison|paket karşılaştırmasında/iu);
+        assert.doesNotMatch(contact, /pilot|value="custom"/iu);
+      }
+      assertPlanLinks(contact, html, available);
+      if (available.length) {
+        assert.ok(
+          html.includes(
+            'data-caps="' +
+              plans
+                .filter((p) => available.includes(p.id))
+                .map((p) => p.pages)
+                .join(',') +
+              '"'
+          )
+        );
+        assert.ok(html.includes('href="/signup?plan=' + available[0] + '"'));
+      } else {
+        assert.doesNotMatch(html, /id="estimate"|\/signup\?/);
+        assert.match(html, /href="\/signin/);
+      }
+    }
+  }
+  assert.throws(() => applicationPlans(['unknown']));
 });

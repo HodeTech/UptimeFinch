@@ -517,6 +517,7 @@ export function migrationRoutes(management: Hono, _admin: Hono, store: Store) {
     return c.html(page(c, 'management', a.r.host, content, user));
   });
   management.post(path, async (c) => {
+    account(c, store, 'management');
     const f = await body(c, 160 * 1024),
       actor = account(c, store, 'management', f),
       id = field(f, 'id'),

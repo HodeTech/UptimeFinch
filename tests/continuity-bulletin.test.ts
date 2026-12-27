@@ -155,7 +155,12 @@ test('restore replays the exact approved chain without lowering the independent 
   assert.throws(() => replay({ ...initial, tr: 'başka' }));
   assert.equal(replay(initial).caughtUp, false);
   replay(next);
-  assert.equal(render(policy, fresh, scope.host, '/tr', () => 4250).status, 503);
+  const pending = render(policy, fresh, scope.host, '/tr', () => 4250);
+  assert.equal(pending.status, 503);
+  assert.match(pending.body, /href="\/bulletin\.css"/u);
+  assert.doesNotMatch(pending.body, /<style\b|\sstyle=/iu);
+  assert.equal(render(policy, fresh, 'unassigned.invalid', '/bulletin.css').status, 404);
+  assert.equal(render(policy, fresh, scope.host, '/bulletin.css').status, 200);
   assert.throws(() => replay({ ...last, updated: 4100 }));
   assert.equal(replay(last).caughtUp, true);
   assert.equal(render(policy, fresh, scope.host, '/tr', () => 4250).status, 410);

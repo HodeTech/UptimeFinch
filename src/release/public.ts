@@ -342,6 +342,12 @@ const readerCss = `
   footer{gap:.4rem 1rem;margin-top:1.5rem}
  }
 `;
+const statusCss = readerCss + historyCss +
+  Object.entries(colors).map(([name, color]) => 'body.palette-' + name + '{--accent:' + color + '}').join('') +
+  '.reader-error main{padding-top:12vh}.reader-error h1{margin:1.2rem 0}';
+export function statusStyles(c: Context) {
+  return c.body(statusCss, 200, { 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
+}
 const day = 86400000;
 function calendar(items: Notice[], l: Language, first: Notice | undefined) {
   if (!first || !items.length) return '';
@@ -583,7 +589,7 @@ export function renderSnapshot(
   else if (s.items.length) updates = `<a href="${home}#planned">${plannedLabel[l]}</a>`;
   const body = archive?.body ?? `<h1>${title}</h1>${renderReports(s, l, monitored, now)}`;
   return `<!doctype html><html lang="${l}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(s.title)} · ${esc(section)}</title>
-    <style>body{--accent:${colors[s.color]}}${readerCss}${s.data ? historyCss : ''}</style></head><body>
+    <link rel="stylesheet" href="/status.css"></head><body class="palette-${s.color}">
     <a class="skip" href="#main">${copy(l).skip}</a><header><div class="wrap"><strong class="identity">${identityMark(s)}<span>${esc(s.title)}</span></strong>
     <nav aria-label="${w[0]}"><a href="${home}#main"${archive ? '' : ' aria-current="page"'}>${h[0]}</a><a href="${home}#services">${h[1]}</a>${updates}${nav}${subscribe}</nav>
     ${s.languages.length > 1 ? `<nav aria-label="${{ en: 'Language', tr: 'Dil', fr: 'Langue', de: 'Sprache', es: 'Idioma' }[l]}">${languageLinks}</nav>` : ''}</div></header>
@@ -677,15 +683,17 @@ export function validSnapshot(snapshot: Snapshot, host: string) {
     )
   );
 }
-// The host inventory is bounded at 500. Cache at most one generation per
-// admitted host and 64 MiB of serialized roots, blocks and rendered HTML
-// combined. Parsed objects and in-flight reads consume additional memory.
-const cacheBytes = 64 * 1024 * 1024;
+// A full generation can contain a 4 MiB root and sixteen 1 MiB blocks.
+// Bound serialized work separately from cache residency and request counts.
+const generationBytes = 20 * 1024 * 1024;
+const cacheBytes = 24 * 1024 * 1024;
+class ReaderBusy extends Error {}
+class ProjectionChanged extends Error {}
 type Cached = { key: string; size: number; loading: Promise<Projection>; idle: NodeJS.Timeout };
 async function stamp(path: string) {
   const file = await stat(path, { bigint: true });
   if (!file.isFile() || file.size > 4 * 1024 * 1024) throw new Error('Invalid projection');
-  return [file.ino, file.ctimeNs, file.size].join('/');
+  return { key: [file.ino, file.ctimeNs, file.size].join('/'), size: Number(file.size) };
 }
 
 async function decodeSnapshot(
@@ -693,25 +701,27 @@ async function decodeSnapshot(
   host: string,
   path: string,
   stamp: string,
+  rootSize: number,
+  reserve: (bytes: number) => void,
   account: (bytes: number) => void
 ): Promise<Projection> {
+  reserve(rootSize);
   const text = await readFile(path, 'utf8');
-  if (Buffer.byteLength(text) > 4 * 1024 * 1024) throw new Error('Invalid projection');
+  if (Buffer.byteLength(text) !== rootSize) throw new ProjectionChanged();
   const root = JSON.parse(text) as Snapshot;
-  let size = Buffer.byteLength(text);
-  const blocks = await Promise.all(
-    pointers(root).map(async (hash) => {
-      const file = blockPath(directory, host, hash);
-      const meta = await stat(file);
-      if (!meta.isFile() || meta.size > blockLimit) throw new Error('Invalid history block');
-      const data = await readFile(file, 'utf8');
-      size += Buffer.byteLength(data);
-      return decodeBlock(data, hash, root);
-    })
-  );
+  const blocks = [];
+  // Read sequentially so a failed block never releases a sibling's reservation.
+  for (const hash of pointers(root)) {
+    const file = blockPath(directory, host, hash);
+    const meta = await stat(file);
+    if (!meta.isFile() || meta.size > blockLimit) throw new Error('Invalid history block');
+    reserve(meta.size);
+    const data = await readFile(file, 'utf8');
+    if (Buffer.byteLength(data) !== meta.size) throw new Error('History size changed');
+    blocks.push(decodeBlock(data, hash, root));
+  }
   const snapshot = hydrate(root, blocks);
   if (!validSnapshot(snapshot, host)) throw new Error('Invalid snapshot');
-  account(size);
   const views = new Map<string, Rendered>();
   function remember(key: string, view: Rendered) {
     account(Buffer.byteLength(view.html) - Buffer.byteLength(views.get(key)?.html ?? ''));
@@ -720,9 +730,10 @@ async function decodeSnapshot(
   return { stamp, snapshot, views, remember };
 }
 
-function snapshots(directory: string, capacity: number) {
+function snapshots(directory: string, capacity: number, clock: () => number) {
   const cache = new Map<string, Cached>();
-  let bytes = 0;
+  let bytes = 0, active = 0, pending = 0;
+  let credit = generationBytes, last = clock();
   function evict(host: string) {
     const entry = cache.get(host);
     if (!entry) return;
@@ -730,7 +741,7 @@ function snapshots(directory: string, capacity: number) {
     bytes -= entry.size;
     cache.delete(host);
   }
-  function load(host: string, path: string, key: string) {
+  function load(host: string, path: string, { key, size }: Awaited<ReturnType<typeof stamp>>) {
     const current = cache.get(host);
     if (current?.key === key) {
       current.idle.refresh();
@@ -739,15 +750,36 @@ function snapshots(directory: string, capacity: number) {
       return current;
     }
     evict(host);
+    if (active >= 4) throw new ReaderBusy();
+    active++;
+    let reserved = 0;
+    function reserve(amount: number) {
+      const now = Math.max(last, clock());
+      credit = Math.min(generationBytes, credit + ((now - last) / 1000) * generationBytes);
+      last = now;
+      if (amount > credit || pending + amount > generationBytes) throw new ReaderBusy();
+      credit -= amount;
+      pending += amount;
+      reserved += amount;
+    }
     function account(change: number) {
       if (cache.get(host) !== entry) return;
       bytes += change;
       entry.size += change;
       while (bytes > cacheBytes) evict(cache.keys().next().value!);
     }
-    // Release idle generations even when no later request observes an unlink.
+    // Eviction or replacement cannot release bytes still being read.
     const idle = setTimeout(() => evict(host), 60000).unref();
-    const entry: Cached = { key, size: 0, loading: decodeSnapshot(directory, host, path, key, account), idle };
+    const loading = decodeSnapshot(directory, host, path, key, size, reserve, account)
+      .then((value) => {
+        account(reserved);
+        return value;
+      })
+      .finally(() => {
+        pending -= reserved;
+        active--;
+      });
+    const entry: Cached = { key, size: 0, loading, idle };
     cache.set(host, entry);
     if (cache.size > capacity) evict(cache.keys().next().value!);
     return entry;
@@ -756,15 +788,15 @@ function snapshots(directory: string, capacity: number) {
     const path = directory + '/' + host + '.json';
     let entry = cache.get(host);
     try {
-      const key = await stamp(path);
-      entry = load(host, path, key);
+      const file = await stamp(path);
+      entry = load(host, path, file);
       const value = await entry.loading;
       // Withdrawal or replacement racing an async block read always wins.
-      if ((await stamp(path)) === key) return value;
+      if ((await stamp(path)).key === file.key) return value;
       if (!retry) throw new Error('Projection changed');
     } catch (error) {
       if (entry === cache.get(host)) evict(host);
-      if (!retry || (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      if (!retry || (!(error instanceof ProjectionChanged) && (error as NodeJS.ErrnoException).code !== 'ENOENT')) throw error;
     }
     // An old generation may have been pruned between the root and the
     // last block. Reload from the root once, never reuse partial data.
@@ -811,8 +843,8 @@ function htmlError(c: Context, l: Language, status: 400 | 403 | 404 | 429 | 503)
   c.header('Content-Language', l);
   const help = 'https://uptimefinch.com/' + (l === 'tr' ? 'iletisim.html' : 'contact.html');
   return c.html(
-    `<!doctype html><html lang="${l}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>UptimeFinch · ${label}</title><style>body{--accent:#1b5948}main{padding-top:12vh}h1{margin:1.2rem 0}${readerCss}</style></head>
-    <body><main><h1>${label}</h1><nav><a href="/?lang=${l}">↻ ${words[l][0]}</a><a href="${help}" rel="help noreferrer">UptimeFinch</a></nav></main></body></html>`,
+    `<!doctype html><html lang="${l}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>UptimeFinch · ${label}</title><link rel="stylesheet" href="/status.css"></head>
+    <body class="palette-forest reader-error"><main><h1>${label}</h1><nav><a href="/?lang=${l}">↻ ${words[l][0]}</a><a href="${help}" rel="help noreferrer">UptimeFinch</a></nav></main></body></html>`,
     status
   );
 }
@@ -898,7 +930,7 @@ function serve(
 export function reader(directory: string, clock = Date.now, hosts?: readonly string[], subscriberReady = () => true) {
   const app = new Hono();
   const limit = readBudget();
-  const load = snapshots(directory, hosts?.length ?? 32),
+  const load = snapshots(directory, hosts?.length ?? 32, clock),
     clients = budget(5, 35, 8000),
     htmlBudget = hostBudget(),
     jsonBudget = hostBudget();
@@ -907,12 +939,20 @@ export function reader(directory: string, clock = Date.now, hosts?: readonly str
     const images = c.req.path === '/' || c.req.path === '/history' ? "img-src 'self';" : '';
     c.header(
       'Content-Security-Policy',
-      `default-src 'none';${images}style-src 'unsafe-inline';frame-ancestors 'none';base-uri 'none';form-action ` +
+      `default-src 'none';${images}style-src 'self';frame-ancestors 'none';base-uri 'none';form-action ` +
         (c.req.path === '/history' ? "'self'" : "'none'")
     );
+    c.header('Cross-Origin-Opener-Policy', 'same-origin');
+    c.header('Cross-Origin-Resource-Policy', 'same-origin');
+    c.header('X-Frame-Options', 'DENY');
     c.header('X-Content-Type-Options', 'nosniff');
     c.header('Referrer-Policy', 'no-referrer');
     await next();
+  });
+  app.get('/status.css', (c) => {
+    const host = c.req.header('host') ?? new URL(c.req.url).host;
+    if (host !== 'subscribe.uptimefinch.com' && !admittedHost(host, hosts)) return c.notFound();
+    return admission(c, false, host) ?? statusStyles(c);
   });
   // The public hostname digest is a lookup hint only. Resolve it exclusively
   // against admission and a fresh snapshot, without any subscriber storage.
@@ -924,7 +964,7 @@ export function reader(directory: string, clock = Date.now, hosts?: readonly str
     if (!host || !admittedHost(host, hosts)) return c.notFound();
     let client;
     try {
-      client = networkKey(c.req.header('x-real-ip') ?? '127.0.0.1');
+      client = networkKey(c.req.header('x-real-ip') ?? '');
     } catch {
       return htmlError(c, languageFor(c), 403);
     }
@@ -941,6 +981,7 @@ export function reader(directory: string, clock = Date.now, hosts?: readonly str
         return c.redirect('https://' + snapshot.host + '/?lang=' + selected, 303);
       }
     } catch (e) {
+      if (e instanceof ReaderBusy) return readFailure(c, e, false);
       if ((e as NodeJS.ErrnoException).code !== 'ENOENT') failure(e);
     }
     return c.redirect('https://uptimefinch.com/' + (lang === 'tr' ? 'tr.html' : ''), 303);
@@ -949,7 +990,7 @@ export function reader(directory: string, clock = Date.now, hosts?: readonly str
     const now = clock();
     let client;
     try {
-      client = networkKey(c.req.header('x-real-ip') ?? '127.0.0.1');
+      client = networkKey(c.req.header('x-real-ip') ?? '');
     } catch {
       return json ? apiError(c, 403) : htmlError(c, languageFor(c), 403);
     }
@@ -983,11 +1024,16 @@ export function reader(directory: string, clock = Date.now, hosts?: readonly str
       c.header('Content-Type', 'image/png');
       return c.body(new Uint8Array(image));
     } catch (error) {
+      if (error instanceof ReaderBusy) return readFailure(c, error, false);
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') failure(error);
       return c.notFound();
     }
   });
   function readFailure(c: Context, error: unknown, json: boolean) {
+    if (error instanceof ReaderBusy) {
+      c.header('Retry-After', '1');
+      return json ? apiError(c, 429) : htmlError(c, languageFor(c), 429);
+    }
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
       if (!hosts) return json ? apiError(c, 404) : c.notFound();
     } else failure(error);

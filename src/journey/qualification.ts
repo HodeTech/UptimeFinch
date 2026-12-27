@@ -1,3 +1,5 @@
+import { applicationPlans } from '../domain/application-intake.mjs';
+import type { Plan } from '../domain/plans.ts';
 import { isContractId } from '../domain/contracts.ts';
 import { parseStrictJson } from '../lib/strict-json.ts';
 import { JOINT_CASES, EXTERNAL_OPENING_GATES } from '../services/release.ts';
@@ -5,33 +7,36 @@ import { ensure } from './identity.ts';
 
 const cases = (prefix: string, n: number) =>
   Array.from({ length: n }, (_, i) => prefix + String(i + 1).padStart(2, '0'));
+// Assign each observation once for the roadmap view. Independent reviews can still
+// require the same underlying receipts (for example provider migration).
+const preparation = [
+  ['runtime-comparison', 'region-cost'],
+  ['staging-impact', 'deployment-reversal', 'isolation-restore'],
+  ['custom-host', 'observers', 'transport', 'R01', 'R10'],
+  ['independent-bulletin', 'duty-coverage'],
+  ['operational-support', 'R03', 'R04', 'R06'],
+];
+const prerequisites = [[], [0], [], [], [1, 2, 3]];
+const hostedDependencies = Object.fromEntries(
+  preparation.flatMap((gates, i) => gates.map((gate) => [gate, prerequisites[i]!.flatMap((p) => preparation[p]!)]))
+);
 const stages = [
   [
     'hosted',
     [
+      ...preparation.flat(),
       ...cases('J', 14),
-      ...cases('R', 11),
+      ...cases('R', 11).filter((id) => !Object.hasOwn(hostedDependencies, id)),
       'owner-uat',
       'quality-import',
       'maintenance-triage',
-      'runtime-comparison',
       'ownership-transfer',
-      'transport',
       'remediation',
-      'custom-host',
       'workspace-usability',
       'incident-delivery',
-      'operational-support',
       'migration-exit',
-      'staging-impact',
-      'deployment-reversal',
-      'independent-bulletin',
       'assurance-review',
-      'duty-coverage',
-      'region-cost',
-      'isolation-restore',
       'identity-recovery',
-      'observers',
       'account-sender',
       'subscriber-sender',
       'privacy',
@@ -153,9 +158,42 @@ export function register(revision: string): Evidence[] {
     }))
   );
 }
+const steps = [
+  ...preparation,
+  stages[0][1].filter((gate) => !preparation.some((list) => list.includes(gate))),
+  ...stages.slice(1).map(([, gates]) => gates),
+];
+
+type Exception = { gate: string; reason: string; blockedByGate?: string };
+function roadmap(reports: { stage: Stage; exceptions: Exception[] }[]) {
+  // Public read and bulletin checks can run independently of the deployment rehearsal.
+  // F06-05 needs all three. F06-06 and later stages then follow in sequence.
+  const holds: (string | undefined)[] = [];
+  return steps.map((gates: readonly string[], index) => {
+    const report = reports[Math.max(0, index - preparation.length)]!;
+    const id = 'F06-' + String(index + 1).padStart(2, '0');
+    // Count only the observations that need new evidence. Dependency holds still
+    // propagate through blockedBy, and the full report retains their causes.
+    const outstanding = report.exceptions.filter((e) => e.reason !== 'prerequisite' && gates.includes(e.gate));
+    const inputs = prerequisites[index] ?? [index - 1];
+    const blockedBy = inputs.map((i) => holds[i]).find(Boolean);
+    holds.push(blockedBy ?? (outstanding.length ? id : undefined));
+    return {
+      id,
+      stage: report.stage,
+      total: gates.length,
+      outstanding: outstanding.length,
+      blockedBy,
+      next: outstanding.find((e) => !e.blockedByGate) ?? outstanding[0],
+      state: outstanding.length || blockedBy ? 'held' : 'awaiting independent verification',
+    };
+  });
+}
+
 // Offline review aide. References must still be opened and attested by the release owners.
 // This report is deliberately not an authority input to any hosted process.
-export function assess(revision: string, now: number, input: string) {
+export function assess(revision: string, now: number, input: string, rehearsalHolds?: readonly Plan[]) {
+  const offered = new Set<string>(applicationPlans(rehearsalHolds).map((id) => 'offer-' + id));
   ensure(/^[a-f0-9]{40}$/u.test(revision) && Number.isSafeInteger(now));
   const required = register(revision);
   const raw = parseStrictJson(input, 128 * 1024);
@@ -192,24 +230,15 @@ export function assess(revision: string, now: number, input: string) {
   let prior = 0;
   const reports = stages.map(([stage, gates]) => {
     const dependsOn: Record<string, string[]> = {
+      ...hostedDependencies,
       R12: stages[0][1].filter((gate) => gate !== 'R12'),
       'relavium-opening': [...JOINT_CASES, 'paired-revisions', 'scale-relavium'],
       'first-period': ['relavium-opening'],
       'learnstack-opening': ['R13', 'classroom-approval', 'scale-learnstack'],
       'education-period': ['learnstack-opening'],
       J15: ['R13', 'classroom-approval', 'scale-learnstack', 'learnstack-opening', 'education-period'],
-      checkout: ['seller', 'terms-tax', 'provider', 'price-revision'],
-      'verified-callbacks': ['checkout'],
-      'invoice-documents': ['checkout'],
-      renewal: ['verified-callbacks'],
-      settlement: ['verified-callbacks'],
-      'failed-collection': ['renewal'],
-      'retry-recovery': ['failed-collection'],
-      'refund-dispute': ['settlement'],
-      reconciliation: ['invoice-documents', 'settlement', 'refund-dispute', 'renewal', 'retry-recovery'],
-      'financial-restore': ['reconciliation', 'cancellation-rollback'],
-      'provider-migration': ['financial-restore'],
-      'cancellation-rollback': ['checkout'],
+      // Each sandbox receipt attests the preceding step, including retry before settlement.
+      ...Object.fromEntries(stages[3][1].slice(1).map((gate, i) => [gate, [stages[3][1][i]!]])),
       J16: ['pilot-authority'],
       'unit-economics': ['J16'],
       'trial-readback': ['offer-launch', 'offer-team', 'offer-scale', 'localized-terms', 'support-capacity'],
@@ -223,7 +252,10 @@ export function assess(revision: string, now: number, input: string) {
       ensure(inputs.every((input) => evaluated.has(input)));
       evaluated.add(gate);
       const prerequisite = inputs.find((input) => blocked.has(input));
-      const reason = evidenceIssue(gate, inputs, rows, now, prior);
+      const reason =
+        gate.startsWith('offer-') && !offered.has(gate)
+          ? 'offer paused'
+          : evidenceIssue(gate, inputs, rows, now, prior);
       if (!reason && !prerequisite) return [];
       const cause = prerequisite ? blocked.get(prerequisite)! : gate;
       blocked.set(gate, cause);
@@ -261,12 +293,14 @@ export function assess(revision: string, now: number, input: string) {
   return {
     revision,
     reports,
+    roadmap: roadmap(reports),
     checklist,
     offers: ['launch', 'team', 'scale'].map((plan) => ({
       plan,
-      evidence: reports.at(-1)!.exceptions.some((e) => e.gate === 'offer-' + plan)
-        ? 'held'
-        : 'awaiting independent verification',
+      evidence:
+        reports.at(-1)!.blockedBy || reports.at(-1)!.exceptions.some((e) => e.gate === 'offer-' + plan)
+          ? 'held'
+          : 'awaiting independent verification',
       rollout: reports.at(-1)!.state,
       sales: 'held',
     })),

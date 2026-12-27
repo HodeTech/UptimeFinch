@@ -154,6 +154,8 @@ test('authorized masking removes corrections and translations from cached notice
   assert.equal(f.view().status.expires, at(1));
   assert.throws(() => f.editorial.mask(f.publisher.session, f.scope, 'incident', 1, 'redaction'), { status: 403 });
   f.editorial.mask(f.reviewer.session, f.scope, 'incident', 1, 'redaction');
+  assert.equal(f.db.get<{ status: string }>("SELECT status FROM reports WHERE key='incident'")?.status, 'closed');
+  assert.throws(() => f.submit(4, { ...incident, stage: 'identified' }), /privacy withdrawal/u);
   assert.equal(f.db.get<{ n: number }>('SELECT count(*) AS n FROM updates WHERE masked_at IS NOT NULL')?.n, 3);
   assert.equal(f.db.get<{ n: number }>("SELECT count(*) AS n FROM audit_events WHERE action='editorial.mask'")?.n, 1);
   const masks = JSON.parse(readFileSync(path.join(f.config.snapshotDir, f.envId, f.pageId, 'masks.json'), 'utf8')) as [string, number][];
@@ -315,4 +317,13 @@ test('staff can preview and publish translated maintenance with the original imp
   assert.equal(translated.lang, 'tr');
   assert.equal(translated.impact, 'degraded');
   assert.equal(translated.until, at(4));
+});
+
+test('a correction preserves the next check unless a new, future commitment is announced', async (t) => {
+  const f = await fixture(t);
+  f.submit(0, incident);
+  const change = { ...incident, action: 'correct', sourceRevision: 1, reason: 'correction', next: at(4) };
+  assert.throws(() => f.submit(1, change), { status: 422 });
+  assert.throws(() => f.submit(1, { ...change, next: at(-2), notify: true }), { status: 422 });
+  assert.equal(f.submit(1, { ...change, notify: true }).revision, 2);
 });

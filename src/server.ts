@@ -1,3 +1,5 @@
+import { referenceStyles } from './web/styles.ts';
+import { maintenanceRead } from './web/portal-assets.ts';
 import { existsSync } from 'node:fs';
 import { servePlacement } from './services/placement.ts';
 import path from 'node:path';
@@ -46,13 +48,15 @@ jobs?.unref();
 const server = serve({
   port: config.port, hostname: config.bindHost,
   fetch: (request, environment) => {
-    if (installing() && !(request.method === 'GET' && new URL(request.url).pathname === '/staff/login')) {
+    if (installing() && !maintenanceRead(request, staffHost)) {
       return new Response(null, { status: 503, headers: { 'Retry-After': '60', 'Cache-Control': 'no-store' } });
     }
     const host = (request.headers.get('host') ?? new URL(request.url).host).toLowerCase();
     if (staffApp && host === staffHost) return staffApp.fetch(request, environment);
     if (ingestApp && hostnameFromHostHeader(host) === writerConfig?.serviceHost) return ingestApp.fetch(request, environment);
     const hostname = hostnameFromHostHeader(host);
+    if (bulletinOnly && hostname && ['GET', 'HEAD'].includes(request.method) &&
+        new URL(request.url).pathname === '/reference.css' && bulletin.copy(hostname)) return referenceStyles();
     const fallback = hostname && new URL(request.url).pathname === '/' ? bulletin.read(hostname) : undefined;
     if (bulletinOnly) return fallback ?? new Response(null, { status: 404 });
     return fallback ?? publicApp.fetch(request, environment);

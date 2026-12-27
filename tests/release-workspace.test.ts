@@ -10,7 +10,8 @@ import { bucket, gateway, load, traffic, vote } from './release-evaluate-fixture
 import { cleanHistory, evaluateOne, validateEvaluation } from '../src/release/monitoring/evaluate.ts';
 import { currentTarget } from '../src/release/monitoring/sources-policy.ts';
 import { day, minute } from '../src/release/core.ts';
-import { locales, reader } from '../src/release/public.ts';
+import { reader } from './support/reader.ts';
+import { locales } from '../src/release/public.ts';
 import { getPage, publishOne, refreshOne, validate } from '../src/release/publication.ts';
 import { gauges } from '../src/release/diagnostics.ts';
 import { deliver } from '../src/release/mail.ts';

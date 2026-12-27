@@ -1,3 +1,6 @@
+import { edition } from '../src/release/hodeconnect/content.ts';
+import { operationsMail } from './support/hodeconnect.ts';
+import { eligible as mailEligible } from '../src/release/hodeconnect/intent.ts';
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { compareIdentifiers } from '../src/domain/identifiers.ts';
@@ -110,6 +113,25 @@ test('Support starts with the form, then lists the author’s subjects and actio
   const staff = await (await first.get('/support')).text();
   assert.ok(staff.includes(id) && !staff.includes('issue') && !staff.includes(opening.message));
   assert.doesNotMatch(staff, /#new-case/u);
+});
+test('Only a current customer-visible reply notifies the case owner through HodeConnect', async (t) => {
+  const { store, first, customer, open, send } = await setup(t);
+  const mail = operationsMail(store);
+  const id = await open();
+  assert.equal((await send(first, 'claim', { id, version: '1', purpose: 'service' })).status, 303);
+  const audience = value(await (await first.get('/support?id=' + id)).text(), 'audience');
+  const message = 'Customer-visible reply stays inside the portal';
+  assert.equal((await send(first, 'reply', { id, version: '2', audience, message })).status, 303);
+  assert.equal((await send(first, 'note', { id, version: '3', note: 'Internal note' })).status, 303);
+  assert.deepEqual(mail().map((j) => j.edition), [edition('support-reply')]);
+  const job = mail()[0]!;
+  assert.ok(mailEligible(store, job));
+  assert.equal(job.locale, 'tr-TR');
+  const body = store.open('hc-body/' + job.id, job.payload);
+  assert.ok(!body.includes(message) && !body.includes(opening.subject));
+  assert.equal((await send(customer, 'reply', { id, version: '2', message: 'Thank you' })).status, 303);
+  assert.equal(mailEligible(store, job), false);
+  assert.equal(mail().length, 1);
 });
 test('Assistance has separate visibility, stale handoffs fail and customer transcript grants redeem once', async (t) => {
   const { store, db, customer, first, second, open, send, row } = await setup(t);

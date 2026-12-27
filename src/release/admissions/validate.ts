@@ -1,3 +1,4 @@
+import { allocatedUses } from './reservations.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { hmacSha256Hex } from '../../lib/crypto.ts';
 import { check, minute } from '../core.ts';
@@ -97,9 +98,9 @@ function validateOrders(db: DatabaseSync, hash: (purpose: string, input: string)
      WHERE (s.total IS NOT NULL AND (s.total<>o.total OR s.confirmed<o.created
        OR (SELECT portal FROM principals WHERE id=s.actor) IS NOT 'admin' OR t.claimed<s.confirmed))
      OR (o.total>0 AND s.application IS NULL AND (t.state NOT IN ('queued','replaced','held') OR t.reviewer IS NOT NULL))`,
-    `SELECT 1 FROM campaign_uses g JOIN promotions p ON p.id=g.promotion GROUP BY p.id
+    `SELECT 1 FROM ${allocatedUses} g JOIN promotions p ON p.id=g.promotion GROUP BY p.id
      HAVING count(*)>p.maxUses OR count(DISTINCT g.principal)>p.maxPeople`,
-    `SELECT 1 FROM campaign_uses g JOIN promotions p ON p.id=g.promotion GROUP BY p.id,g.principal HAVING count(*)>p.perPerson`,
+    `SELECT 1 FROM ${allocatedUses} g JOIN promotions p ON p.id=g.promotion GROUP BY p.id,g.principal HAVING count(*)>p.perPerson`,
     `SELECT 1 FROM admission_discount d JOIN admission_application a ON d.application=a.id
       JOIN promotions p ON d.promotion=p.id WHERE d.principal<>a.owner OR d.version<>a.version OR a.state<>'draft'
       OR p.kind<>'percent' OR d.expires>p.ends OR p.plan<>a.plan`,

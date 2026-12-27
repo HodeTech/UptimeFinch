@@ -1,3 +1,6 @@
+import { edition } from '../src/release/hodeconnect/content.ts';
+import { operationsMail } from './support/hodeconnect.ts';
+import { eligible as mailEligible } from '../src/release/hodeconnect/intent.ts';
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { Hono } from 'hono';
@@ -153,6 +156,21 @@ function fixture(t: TestContext) {
     authorize,
   };
 }
+
+test('HodeConnect sends one invitation only after both approvals and stops on acceptance', async (t) => {
+  const { store, accepted, change, proposal } = fixture(t);
+  const mail = operationsMail(store);
+  const id = await accepted('owner', proposal('deputy', ['admin', 'custodian']));
+  await accepted('one', change(id, 'approve'));
+  assert.equal(mail().length, 0);
+  const approval = change(id, 'approve');
+  await accepted('two', approval);
+  await accepted('two', approval);
+  assert.deepEqual(mail().map((j) => j.edition), [edition('team-invite')]);
+  assert.ok(mailEligible(store, mail()[0]!));
+  await accepted('deputy', change(id, 'accept'));
+  assert.equal(mailEligible(store, mail()[0]!), false);
+});
 
 test('Launch reservations serialize by pool, expire, decline and accept once under independent review', async (t) => {
   const { db, store, create, http, post, proposal, accepted, change, request, approve, advance, login } = fixture(t);

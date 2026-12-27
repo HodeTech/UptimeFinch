@@ -39,6 +39,7 @@ export function release(t: TestContext, operations = false, file = ':memory:') {
     },
     () => now
   );
+  store.rehearsalHolds = []; // Rehearse every offer independently of the reviewed build policy.
   t.after(() => store.db.close());
   const apps = portals(store);
   function request(

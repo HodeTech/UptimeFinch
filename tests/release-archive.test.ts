@@ -595,6 +595,8 @@ test('v8 fences and an interrupted switch preserve individual first exposure tim
 
 test('a populated v9 checkpoint reconciles a pending v3 withdrawal and holds removed languages on upgrade', (t) => {
   const { store } = release(t);
+  const ownerInvite = store.config.customers?.find((row) => row.domain === 'example.com' && row.access === 'owner');
+  if (ownerInvite) ownerInvite.email = 'a@one.test';
   const dir = mkdtempSync(tmpdir() + '/uf-upgrade-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = dir + '/platform.sqlite';

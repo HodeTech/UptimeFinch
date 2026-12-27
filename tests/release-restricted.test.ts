@@ -87,6 +87,7 @@ interface Options {
   authenticated?: number;
   sessionEnd?: number;
   context?: string;
+  status?: string;
 }
 function signed(b: Pick<Binding, 'issuer' | 'id'>, request: string, options: Options) {
   const {
@@ -111,7 +112,7 @@ function signed(b: Pick<Binding, 'issuer' | 'id'>, request: string, options: Opt
  <saml:AttributeStatement><saml:Attribute Name="ufRole"><saml:AttributeValue>${role}</saml:AttributeValue></saml:Attribute><saml:Attribute Name="email"><saml:AttributeValue>same@synthetic.test</saml:AttributeValue></saml:Attribute></saml:AttributeStatement></saml:Assertion>`;
   const response = `<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="_${randomToken()}" Version="2.0" IssueInstant="${at}" InResponseTo="${correlation}" Destination="${destination}">
  <saml:Issuer xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">${issuer}</saml:Issuer>
- <samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status>
+ ${options.status === '' ? '' : `<samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:${options.status ?? 'Success'}"/></samlp:Status>`}
  ${sign(xml, 'Assertion', key)}</samlp:Response>`;
   return Buffer.from(sign(response, 'Response', key)).toString('base64');
 }
@@ -257,6 +258,7 @@ test('signed response scope, destination, role and correlation stay tenant speci
   const b = await j.approve(await j.propose());
   await j.grant(b);
   for (const mismatch of [
+    { status: 'Responder' }, { status: '' },
     { issuer: 'https://two.invalid/idp' },
     { destination: origin + '/other' },
     { recipient: origin + '/other' },
@@ -674,7 +676,14 @@ test('replacement grants require a new sign-in and a fresh export vote even for 
   assert.equal((await j.request('/page/' + b.id, first.cookie)).status, 403);
   assert.equal((await j.request(download, now.cookie, { csrf: now.csrf })).status, 403);
   const tr = await j.request('/page/' + b.id + '?lang=tr', now.cookie);
-  assert.match(await tr.text(), /Eki indir/u);
+  const html = await tr.text();
+  assert.match(html, /Eki indir/u);
+  assert.doesNotMatch(html, /<style\b|\sstyle=/iu);
+  assert.match(html, /href="\/restricted\.css"/u);
+  assert.match(tr.headers.get('content-security-policy')!, /style-src 'self'/u);
+  const css = await j.request('/restricted.css');
+  assert.match(css.headers.get('content-type')!, /text\/css/u);
+  assert.match(await css.text(), /:focus-visible/u);
   assert.equal((await post(j.reviewer, 'hold', ref(b))).status, 303);
   assert.equal((await j.request('/page/' + b.id, now.cookie)).status, 403);
 });
@@ -682,6 +691,7 @@ test('qualification opt-in, explicit Scale entitlement, isolated metadata and fr
   const pilot = release(t);
   assert.equal((await pilot.request('management', '/restricted')).status, 404);
   assert.equal((await restrictedReader(pilot.store).request(origin + '/signin/unavailable')).status, 403);
+  assert.equal((await restrictedReader(pilot.store).request(origin + '/restricted.css')).status, 403);
   const j = await setup(t);
   const fields = j.proposal();
   assert.equal((await post(j.owner, 'propose', { ...fields, entry: 'https://one.example.com/signin' })).status, 422);
@@ -810,7 +820,7 @@ test('Scale staff SAML requires independent migration, MFA and a current custome
         body: new URLSearchParams({ RelayState: target.searchParams.get('RelayState')!, SAMLResponse: response }),
       });
   }
-  for (const opts of [{ role: 'viewer' }, { context: 'password' }, { subject: 'other' }, { recipient: acs }]) {
+  for (const opts of [{ status: 'Responder' }, { status: '' }, { role: 'viewer' }, { context: 'password' }, { subject: 'other' }, { recipient: acs }]) {
     const post = await start(opts);
     assert.equal((await post()).status, 403);
   }

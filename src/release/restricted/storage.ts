@@ -121,4 +121,11 @@ export function reconcileRestricted(store: Store) {
     store.db.transaction(() => {
       for (const { id } of stale) quarantine(store, id);
     });
+  // Remove sealed content whose platform binding never committed. Held binding
+  // evidence is retained because every restricted_binding row remains present.
+  const bound = new Set(store.db.all<{ id: string }>('SELECT id FROM restricted_binding').map(({ id }) => id));
+  db.transaction(() => {
+    for (const { binding } of db.all<{ binding: string }>('SELECT binding FROM asset'))
+      if (!bound.has(binding)) db.run('DELETE FROM asset WHERE binding=?', [binding]);
+  });
 }

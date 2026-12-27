@@ -31,7 +31,9 @@ for name in ("uf-withdrawal.service", "uf-reader.service", "uf-writer.service", 
 host = Path("host")
 database = Path("platform.sqlite")
 manifest = host / "inventory.json"
-inventory_version = 5
+inventory_version = 6
+signature = host / "inventory.sig"
+verification_key = Path("/etc/uptimefinch/backup-verification.pem")
 files["uptimefinch.slice"] = Path("/etc/systemd/system/uptimefinch.slice")
 custody = ("continuity.sqlite", "restricted.sqlite")
 
@@ -41,6 +43,21 @@ def digest(path):
         raise ValueError("Expected a regular host file")
     with path.open("rb") as src:
         return hashlib.file_digest(src, "sha256").hexdigest()
+
+
+def trusted(path):
+    meta = path.lstat()
+    if not stat.S_ISREG(meta.st_mode) or meta.st_uid or meta.st_nlink != 1 or meta.st_mode & 0o022:
+        raise ValueError("Expected an independently installed root-owned trust anchor")
+    return path
+
+
+def authenticate():
+    if signature.is_symlink() or not signature.is_file() or signature.stat().st_size != 64:
+        raise ValueError("Missing inventory signature")
+    subprocess.run(["/usr/bin/openssl", "pkeyutl", "-verify", "-rawin", "-pubin",
+                    "-inkey", trusted(verification_key), "-in", manifest, "-sigfile", signature],
+                   stdout=subprocess.DEVNULL, check=True, timeout=10)
 
 
 def verify_bundle(root):
@@ -107,13 +124,21 @@ if host.is_symlink() or not host.is_dir():
 if sys.argv[1] == "verify":
     if manifest.is_symlink() or not manifest.is_file():
         raise ValueError("Missing host recovery inventory")
+    if manifest.stat().st_size > 65536:
+        raise ValueError("Oversized inventory")
     saved = json.loads(manifest.read_text())
     if saved.get("version") == 1:
         raise SystemExit("Host inventory v1 predates withdrawal. Use the trusted matching pre-upgrade recovery tools in isolation.")
     if saved.get("version") == 2:
         raise SystemExit("Host inventory v2 lacks the journal fingerprint. Verify in isolation with matching trusted tools.")
-    if saved.get("version") == 4:
-        inventory_version = 4
+    if saved.get("version") == 6:
+        authenticate()
+    elif saved.get("version") in (3, 4, 5):
+        # An unsigned historical capture needs a pre-existing out-of-band receipt.
+        pin = trusted(Path("/etc/uptimefinch/control/legacy-inventory.sha256"))
+        if pin.read_bytes() != (digest(manifest) + "\n").encode():
+            raise ValueError("Unverified legacy inventory")
+        inventory_version = saved["version"]
     if saved.get("version") == 3:
         # v3 may contain unrelated sites. Verify only inside isolated recovery.
         inventory_version = 3
@@ -126,6 +151,8 @@ if inventory_version >= 4 and os.path.lexists(host / "Caddyfile"):
 expected_names = set(files) | set(private)
 if sys.argv[1] == "verify":
     expected_names.add(manifest.name)
+    if inventory_version == 6:
+        expected_names.add(signature.name)
 if any(os.path.lexists(host / name) for name in custody):
     expected_names.update(custody)
 if {entry.name for entry in host.iterdir()} != expected_names:
@@ -157,6 +184,10 @@ if generated != (host / approved_name).read_bytes():
 if sys.argv[1] == "capture":
     # Catch mispaired keys or a concurrent incompatible rollout before advancing backup freshness.
     env = {"CREDENTIALS_DIRECTORY": str(host.resolve())}
-    if os.environ.get("UF_DISPOSABLE") == "1":
-        env["UF_DISPOSABLE"] = "1"
     subprocess.run(["/opt/uptimefinch/node", release / "validate.mjs"], env=env, check=True, timeout=300)
+    key = credentials / "backup-signing.pem"
+    if key.is_symlink() or not key.is_file() or key.stat().st_mode & 0o077:
+        raise ValueError("Expected a private signing credential")
+    subprocess.run(["/usr/bin/openssl", "pkeyutl", "-sign", "-rawin", "-inkey", key,
+                    "-in", manifest, "-out", signature], check=True, timeout=10)
+    authenticate()

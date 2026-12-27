@@ -174,7 +174,12 @@ test('v12 retires stale v11 claims and backfills only unpublished copy for expir
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = dir + '/old';
   const db = new Database(file, migrationsForRelease.slice(0, 11), store.clock);
-  const old: Store = Object.create(store, { db: { value: db } });
+  // Exercise the original v11 event layout before the scoped-audit migration.
+  const old: Store = Object.create(store, {
+    db: { value: db },
+    event: { value: (actor: string, action: string, entity: string) =>
+      db.run('INSERT INTO events(actor,action,entity,at) VALUES(?,?,?,?)', [actor, action, entity, store.now]) },
+  });
   const actor: Actor = {
     id: 'operator', email: 'owner@one.test', portal: 'management', plan: 'launch',
     issued: store.now, expires: store.now + day, roles: [], csrf: '',

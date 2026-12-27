@@ -1,16 +1,43 @@
 groups:
   - name: uptimefinch
     rules:
+      # Give each configured exporter its own expectation, even on an empty scrape.
+      - record: uptimefinch:target
+        expr: group by (instance, job) (up{job="uptimefinch"} or uptimefinch_service_up)
       - alert: UptimeFinchMissing
-        expr: absent(uptimefinch_service_up) or uptimefinch_service_up == 0 or time() - node_textfile_mtime_seconds{file=~".*uptimefinch.prom"} > 120
+        expr: |
+          absent(uptimefinch:target) or
+          (uptimefinch:target unless on(instance,job)
+            (count by (instance,job) (min by (instance,job,component) (uptimefinch_service_up{component=~"reader|writer|withdrawal"}) == 1) == 3
+             and on(instance,job) (time() - min by (instance,job) (node_textfile_mtime_seconds{file=~"(.*/)?uptimefinch[.]prom"}) <= 120)
+             and on(instance,job) (max by (instance,job) (node_textfile_mtime_seconds{file=~"(.*/)?uptimefinch[.]prom"}) <= time())))
+          or on(instance,job) (up{job="uptimefinch"} == 0)
         for: 2m
         labels: {severity: critical}
+      - alert: UptimeFinchMailIntegration
+        expr: uptimefinch_writer_hodeconnect_attention > 0
+        for: 30s
+        labels: {severity: critical}
+        annotations: {summary: "Check mail authorization, queue, event progress and unresolved cancellations"}
+      - alert: UptimeFinchMailIntegration
+        expr: (uptimefinch_writer_hodeconnect_warning > 0) unless on(instance,job) (uptimefinch_writer_hodeconnect_attention > 0)
+        for: 1m
+        labels: {severity: warning}
+        annotations: {summary: "Review mail drain, credential lifetime, unmatched events and delivery evidence"}
       - alert: UptimeFinchBackupLate
-        expr: time() - uptimefinch_last_backup_seconds > 3300 or uptimefinch_last_backup_seconds > time() or absent(uptimefinch_last_backup_seconds)
+        expr: |
+          absent(uptimefinch:target) or
+          (uptimefinch:target unless on(instance,job) uptimefinch_last_backup_seconds)
+          or time() - uptimefinch_last_backup_seconds >= 3300 or uptimefinch_last_backup_seconds > time()
+          or uptimefinch_last_backup_seconds <= 0
         for: 1m
         labels: {severity: critical}
       - alert: UptimeFinchRecoveryUnverified
-        expr: time() - uptimefinch_verified_checkpoint_seconds > 3600 or absent(uptimefinch_verified_checkpoint_seconds)
+        expr: |
+          absent(uptimefinch:target) or
+          (uptimefinch:target unless on(instance,job) uptimefinch_verified_checkpoint_seconds)
+          or time() - uptimefinch_verified_checkpoint_seconds >= 3600 or uptimefinch_verified_checkpoint_seconds > time()
+          or uptimefinch_verified_checkpoint_seconds <= 0
         labels: {severity: critical}
       - alert: UptimeFinchContinuityPaused
         expr: uptimefinch_writer_continuity_paused > 0
@@ -18,6 +45,38 @@ groups:
         labels: {severity: critical}
       - alert: UptimeFinchMaintenanceHeld
         expr: uptimefinch_writer_maintenance_held > 0
+        for: 1m
+        labels: {severity: warning}
+      - alert: UptimeFinchMeasurementGap
+        expr: uptimefinch_writer_evaluation_delay_seconds >= 60 or uptimefinch_writer_missing_probe_series > 0 or uptimefinch_writer_missing_traffic_series > 0
+        for: 1m
+        labels: {severity: warning}
+      - alert: UptimeFinchHostCountersMissing
+        expr: |
+          (up{job="uptimefinch"} == 1) unless on(instance,job)
+            (node_cpu_seconds_total{job="uptimefinch",mode="idle"}
+             and on(instance,job) (node_memory_MemAvailable_bytes and node_memory_MemTotal_bytes)
+             and on(instance,job) (node_memory_SwapFree_bytes and node_memory_SwapTotal_bytes)
+             and on(instance,job) (node_filesystem_avail_bytes{mountpoint=~"/|/var|/var/lib|/var/lib/uf-.*"} and node_filesystem_size_bytes))
+        for: 2m
+        labels: {severity: warning}
+      - alert: UptimeFinchCpuPressure
+        expr: avg by (job,instance) (rate(node_cpu_seconds_total{job="uptimefinch",mode="idle"}[5m])) < 0.30
+        for: 15m
+        labels: {severity: warning}
+      - alert: UptimeFinchMemoryPressure
+        expr: |
+          node_memory_MemAvailable_bytes{job="uptimefinch"} < node_memory_MemTotal_bytes / 4
+          or node_memory_SwapFree_bytes{job="uptimefinch"} < node_memory_SwapTotal_bytes
+        for: 1m
+        labels: {severity: warning}
+      - alert: UptimeFinchStoragePressure
+        expr: |
+          group by (job,instance,mountpoint) (
+            node_filesystem_avail_bytes{job="uptimefinch",mountpoint=~"/|/var|/var/lib|/var/lib/uf-.*"} < node_filesystem_size_bytes / 4
+            or node_filesystem_device_error{job="uptimefinch",mountpoint=~"/|/var|/var/lib|/var/lib/uf-.*"} > 0
+            or ((uptimefinch_expected_filesystem{job="uptimefinch"} == 1) unless on(job,instance,mountpoint)
+               (node_filesystem_avail_bytes >= node_filesystem_size_bytes / 4)))
         for: 1m
         labels: {severity: warning}
       - alert: UptimeFinchObservationRetention
@@ -37,13 +96,13 @@ groups:
         for: 10m
         labels: {severity: critical}
       - alert: UptimeFinchStalePublication
-        expr: (uptimefinch_writer_publication_backlog > 0 or uptimefinch_writer_dns_stale > 0) and on(instance,job) uptimefinch_writer_writes_paused == 0
+        expr: uptimefinch_writer_publication_backlog > 0 or uptimefinch_writer_dns_stale > 0
         for: 2m
         labels: {severity: critical}
       - alert: UptimeFinchApplicationErrors
         expr: time() - max by (instance, job) ({__name__=~"uptimefinch_(writer|reader|withdrawal)_last_error_seconds"}) < 300
         labels: {severity: warning}
       - alert: UptimeFinchReaderSlow
-        expr: histogram_quantile(0.95, sum by (le) (rate(uptimefinch_reader_duration_seconds_bucket{operation="reader_home_read"}[5m]))) > 0.20
+        expr: histogram_quantile(0.95, sum by (job, instance, le) (rate(uptimefinch_reader_duration_seconds_bucket{operation="reader_home_read"}[5m]))) > 0.20
         for: 5m
         labels: {severity: warning}

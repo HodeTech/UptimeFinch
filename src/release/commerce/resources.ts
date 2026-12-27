@@ -183,7 +183,7 @@ export function resourceCommand(store: Store, user: Actor, scope: Access, f: URL
     );
     db.run('INSERT INTO request_basis VALUES(?,?,?,?)', [key, row.version, row.plan, row.benefit]);
   }
-  store.event(user.id, cost ? 'cost_recorded' : 'term_requested', key);
+  store.event(user.id, cost ? 'cost_recorded' : 'term_requested', key, 'commerce');
 }
 export function resources(c: Context, store: Store, user: Actor, scope: Access, draft?: URLSearchParams) {
   const { row, finance, billing } = scope,

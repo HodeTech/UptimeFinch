@@ -176,14 +176,17 @@ export class Journal {
     return this.db.transaction(() => {
       const generation = this.lookup(action, digest);
       check(generation, 404);
-      const kind = action;
-      this.db.run('INSERT OR IGNORE INTO revocation(receipt,generation,action,at) VALUES(?,?,?,?)', [
-        randomToken(18),
+      const write = this.db.run(
+        `INSERT INTO revocation(receipt,generation,action,at) VALUES(?,?,?,?)
+         ON CONFLICT(generation,action) DO NOTHING`,
+        [randomToken(18), generation, action, this.clock()]
+      );
+      const receipt = this.db.get<Withdrawal>('SELECT * FROM revocation WHERE generation=? AND action=?', [
         generation,
-        kind,
-        this.clock(),
+        action,
       ]);
-      return this.db.get<Withdrawal>('SELECT * FROM revocation WHERE generation=? AND action=?', [generation, kind])!;
+      check(receipt, 503);
+      return { ...receipt, repeated: !write.changes };
     });
   }
   blocked(target: string) {

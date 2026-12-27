@@ -281,10 +281,11 @@ export function apply(file: string, policy: Authority, copy: Signed, clock = Dat
 }
 function document(tr: boolean, title: string, content: string) {
   const lang = tr ? 'tr' : 'en';
-  return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>body{font:1.15rem/1.6 system-ui;margin:7vh auto;padding:0 1rem;max-width:38rem;color:#102e28;background:#fffef8;overflow-wrap:anywhere}h1{line-height:1.15}a{color:#005945;padding:.5rem 0;display:inline-block}time{font-variant-numeric:tabular-nums}</style></head><body><main><a lang="${tr ? 'en' : 'tr'}" href="${tr ? '/' : '/tr'}">${tr ? 'English' : 'Türkçe'}</a><h1>${title}</h1>${content}</main></body></html>`;
+  return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><link rel="stylesheet" href="/bulletin.css"></head><body><main><a lang="${tr ? 'en' : 'tr'}" href="${tr ? '/' : '/tr'}">${tr ? 'English' : 'Türkçe'}</a><h1>${title}</h1>${content}</main></body></html>`;
 }
 const escape = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 export function render(policy: Authority, file: string, host: string, path: string, clock = Date.now) {
+  if (host === policy.host && path === '/bulletin.css') return { status: 200, body: 'body{font:1.15rem/1.6 system-ui;margin:7vh auto;padding:0 1rem;max-width:38rem;color:#102e28;background:#fffef8;overflow-wrap:anywhere}h1{line-height:1.15}a{color:#005945;padding:.5rem 0;display:inline-block}time{font-variant-numeric:tabular-nums}' };
   if (host !== policy.host || !['/', '/tr'].includes(path)) return { status: 404, body: '' };
   const tr = path === '/tr';
   const t = (en: string, turkish: string) => (tr ? turkish : en);

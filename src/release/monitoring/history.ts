@@ -77,14 +77,16 @@ export function liveDisplay(
   page: string,
   binding: number,
   now = store.now,
-  until?: ReadonlyMap<string, number>
+  until?: ReadonlyMap<string, number>,
+  reclassified?: Map<string, string>
 ) {
   const cursor = store.db.get<{ generation: number; watermark: number | null; display: string }>(
     'SELECT generation,watermark,display FROM m1_cursor JOIN page_identity USING(page,binding) WHERE page=? AND binding=?',
     [page, binding]
   );
   if (!cursor) return { generation: 0, watermark: null, items: [] as LiveItem[] };
-  if (cursor.watermark === null) return { generation: cursor.generation, watermark: null, items: [] as LiveItem[] };
+  if (cursor.watermark === null)
+    return { generation: cursor.generation, watermark: null, items: [] as LiveItem[] };
   const allowed = currentTargets(store, page, binding, now);
   const slot = cursor.watermark - MINUTE_MS;
   const records = registrations(store, page, binding, slot);
@@ -110,11 +112,10 @@ export function liveDisplay(
 
   // Reclassify only the still-authorized inputs from the observed edition.
   // One lost vote is a gap, not a reason to erase another runner's failure.
-  const graph = store.db.get<{ graph: string }>('SELECT graph FROM m1_slot WHERE page=? AND binding=? AND slot=?', [
-    page,
-    binding,
-    slot,
-  ]);
+  const graph = store.db.get<{ graph: string }>(
+    'SELECT graph FROM m1_slot WHERE page=? AND binding=? AND slot=?',
+    [page, binding, slot]
+  );
   const events = graph
     ? decisionEvents(store, page, binding, slot).filter((e) => {
         const record = records.find((r) => r.source.series === e.series);
@@ -125,10 +126,12 @@ export function liveDisplay(
       })
     : [];
   const remaining = graph
-    ? evaluateObservedSlot(new Map(), validateGraph(JSON.parse(graph.graph) as GraphNode[]), events, slot).components
+    ? evaluateObservedSlot(new Map(), validateGraph(JSON.parse(graph.graph) as GraphNode[]), events, slot)
+        .components
     : undefined;
   result.items = displayed.map((item) => {
     const raw = remaining?.get(item.key)?.raw;
+    reclassified?.set(item.key, raw?.state ?? 'unknown');
     if (raw?.state === 'operational') return item;
     const state = raw?.state === 'down' ? item.state : (raw?.state ?? 'unknown');
     return {

@@ -1,6 +1,30 @@
 # Draft · delayed or uncertain notifications
 
-**For the delivery operator.** Can the next email safely leave? Require a current grant, consent and a known prior outcome. Requires a delivery ledger, provider event access and an isolated sink. The [release package](../reference/delivery.md#release-package) supports intercepted qualification only. External subscriber mail remains held. Follow the [HodeMail handoff](../integrations/hodemail.md) for the paused migration. Never forward unresolved Resend jobs to HodeMail.
+**For the delivery operator.** Can the next email safely leave? Require a current grant, consent and a known prior outcome. Requires a delivery ledger, provider event access and an isolated sink. The [release package](../reference/delivery.md#release-package) supports intercepted qualification only. External subscriber mail remains held. Follow the [HodeConnect handoff](../integrations/hodeconnect.md) for the staged migration. Never forward unresolved Resend jobs to HodeConnect.
+
+For a transactional `UptimeFinchMailIntegration` alert, inspect the affected profile on the private diagnostics screen. Check pending age, unresolved submissions, poll age and identity expiry. For an immediate pause, set the platform `hold`. Keep the independent reader and withdrawal unit running where trustworthy. Preserve the original credentials for authorized reads and cancellation. Follow the [scope recovery sequence](../integrations/hodeconnect.md#qualification-and-reversal) before reopening. Keep the independent subscriber workflow below available.
+
+### Reading M4f outcomes
+
+Compare the profile's acceptance and delivery totals with its own pending queue. Check scope-wide poll age, policy and quota separately. A positive quota revision can be off. A warning mode reports usage without enforcement. On a 429 or 503 honor the advertised wait. For missing content permission compare the published type and decimal edition with the sealed intent. Restore the authorized catalog or let the notice expire. Never edit or re-key an uncertain notice.
+
+An admission receipt is evidence of HodeConnect acceptance. The separate delivery read may return either provider acceptance or delivery time, both, or neither, even without a revision change. A cancellation request in dispatch can still result in delivery. Keep unknown outcomes under review. Confirm status and evidence with the original scope and preserve the independent receipt inventory. Never infer billing from these counters.
+
+For shared profiles inspect the event owner's grants first. Reconcile the whole scope before changing ownership. One stopped recipient can affect every member. Keep access, retention and support review boundaries aligned with [ADR-24](../decisions/24-hodeconnect-m4f.md).
+
+### Pausing a transactional profile
+
+The platform `hold` pauses processing, including cancellation. Use [read-only recovery](../integrations/hodeconnect.md#qualification-and-reversal) for separately authorized reads under hold. The shared maintenance installation stays closed.
+
+**Drain requests cancellation.** Once processing resumes, the worker marks every pending and in-flight job on that profile for cancellation, including eligible notices. It may stop a pending job and erase its payload. Restoring `send` cannot recover that work. An in-flight message may still arrive.
+
+1. Before changing the mode, Messaging and the rollback owner record the profile, policy, last receipt and counts by state. Obtain and record a disposition for all affected notices, explicitly approving cancellations. Retain the hold if approval or inventory is incomplete.
+2. In the approved window set that profile to `mode=drain` in the protected configuration. Preserve the scope and grants and restart under release controls. Authorize lifting the platform hold separately, accounting for other profiles and writes.
+3. Verify new admissions stop and affected account entry shows a localized pause. Track cancellations and status reads on the original route. After `too_late` check delivery evidence and status. If the request was unrecorded and the message becomes cancellable again, retry cancellation only. Never replay or reroute stopped jobs. The write identity is still checked for expiry.
+
+Investigate warnings after one minute and critical alarms after 30 seconds. Check poll freshness, oldest age, outstanding receipts, expiring identities, hard stops, drift and quota. Record only opaque references. Compare cumulative counts to the independent period ledger. Resolve original jobs before any switch. A separately reviewed resume requires fresh policy and identity checks, complete suppression evidence, a new poll, no unresolved work, two named operators and approval to restore `send`. Restart and observe the scoped operation. Keep the prior sender available for its own pending work.
+
+### Subscriber incident steps
 
 1. Scope the alert to product, update and channel. Compare due age, outbox progress, quota, hard bounces, complaints and feedback freshness. Check the public timeline. Escalate sustained failure to the communications owner for a delivery-delay notice.
 2. Pause affected consumers if suppression, receipt or recipient scope is uncertain. Keep revocation open. Record leased IDs and counts privately. A queue timeout alone is insufficient reason to send again.

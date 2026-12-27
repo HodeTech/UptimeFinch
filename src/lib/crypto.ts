@@ -10,6 +10,12 @@ import {
 } from 'node:crypto';
 import { promisify } from 'node:util';
 
+// Reject obvious placeholders. Entropy still depends on random provisioning.
+export function masterSecret(value: unknown): value is string {
+  return typeof value === 'string' && /^[A-Za-z0-9_+/-]{43,128}={0,2}$/u.test(value) &&
+    new Set(value).size >= 12 && !/^(.{1,32})\1+={0,2}$/u.test(value);
+}
+
 export function randomToken(bytes = 32): string {
   return randomBytes(bytes).toString('base64url');
 }
@@ -33,9 +39,9 @@ export function safeEqualText(left: string, right: string): boolean {
   return timingSafeEqual(a, b);
 }
 
-const PASSWORD_N = 16_384;
+const PASSWORD_N = 32_768;
 const PASSWORD_R = 8;
-const PASSWORD_P = 1;
+const PASSWORD_P = 3;
 const PASSWORD_KEY_LENGTH = 64;
 
 const derivePassword = promisify(scrypt) as (password: string, salt: Buffer, length: number, options: {
@@ -63,7 +69,8 @@ export async function verifyPassword(password: string, stored: string): Promise<
   const n = Number(parts[1]);
   const r = Number(parts[2]);
   const p = Number(parts[3]);
-  if (n !== PASSWORD_N || r !== PASSWORD_R || p !== PASSWORD_P) return false;
+  const legacy = n === 16_384 && r === 8 && p === 1;
+  if (!legacy && (n !== PASSWORD_N || r !== PASSWORD_R || p !== PASSWORD_P)) return false;
   try {
     const salt = Buffer.from(parts[4] ?? '', 'base64url');
     const expected = Buffer.from(parts[5] ?? '', 'base64url');

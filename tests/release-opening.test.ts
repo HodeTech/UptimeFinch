@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { cpSync, readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { applicationSite } from './support/application-site.ts';
+import { existsSync, readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { applicationPlans } from '../src/domain/application-intake.mjs';
 import { release } from './support/release.ts';
 import { fixture, reviewers, nonce, hidden, type User } from './support/admissions.ts';
 import { origins, day, Store, migrationsForRelease } from '../src/release/core.ts';
@@ -19,24 +20,40 @@ import { publishOne, refreshOne } from '../src/release/publication.ts';
 test('The isolated signup build preserves the chosen plan and language for every pricing card and the finder', (t) => {
   const cwd = mkdtempSync(join(tmpdir(), 'uf-signup-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  cpSync(new URL('../website/', import.meta.url), join(cwd, 'website'), {
-    recursive: true,
-    filter: (source) => !source.endsWith('/dist'),
-  });
-  cpSync(new URL('../src/domain/catalog.json', import.meta.url), join(cwd, 'src/domain/catalog.json'));
-  cpSync(new URL('../src/domain/catalog.mjs', import.meta.url), join(cwd, 'src/domain/catalog.mjs'));
-  execFileSync(process.execPath, ['website/build.mjs', '--release', '--applications'], { cwd });
+  const build = applicationSite(cwd);
+  const offered = applicationPlans();
+  const destination = build();
   for (const [file, locale] of [
     ['pricing', 'en'],
     ['fiyatlar', 'tr'],
   ]) {
-    const html = readFileSync(join(cwd, 'artifacts/applications-site/' + file + '.html'), 'utf8');
-    for (const plan of ['launch', 'team', 'scale']) {
+    const html = readFileSync(join(destination, file + '.html'), 'utf8');
+    for (const plan of offered) {
       const href = origins.management + '/signup?plan=' + plan + '&amp;lang=' + locale;
-      assert.equal(html.split(href).length, plan === 'launch' ? 3 : 2);
+      assert.equal(html.split(href).length, plan === offered[0] ? 3 : 2);
       assert.ok(html.includes('href="' + href + '" class="button outline"'));
     }
-    assert.ok(html.includes('data-journey'));
+    assert.equal(html.includes('data-journey'), !!offered.length);
+    assert.equal(html.split('/signup?plan=').length - 1, offered.length ? offered.length + 1 : 0);
+  }
+  // Rebuild in place to catch stale setup and contact destinations in both languages.
+  const ids = applicationPlans([]);
+  for (const mode of ['applications', 'release', 'preview'] as const) {
+    for (const holds of [[], ...ids.map((id) => [id]), ids]) {
+      const output = build(holds, mode);
+      for (const file of ['index', 'tr', 'pricing', 'fiyatlar', 'contact', 'iletisim', 'faq', 'sss']) {
+        const page = readFileSync(join(output, file + '.html'), 'utf8');
+        for (const id of holds)
+          assert.doesNotMatch(page, new RegExp('plan=' + id + '|value="' + id + '"|(?:setup|kurulum|contact|iletisim)-' + id + '[.]html'));
+        if (holds.length === ids.length) {
+          assert.doesNotMatch(page, /SWIFT|\/signup\?|#compare|plan comparison|paket karşılaştırmasında|value="custom"/iu);
+          if (file === 'contact' || file === 'iletisim') assert.doesNotMatch(page, /pilot/iu);
+        }
+      }
+      for (const name of mode === 'preview' ? ['setup', 'kurulum'] : ['contact', 'iletisim'])
+        for (const id of ids)
+          assert.equal(existsSync(join(output, name + '-' + id + '.html')), !holds.includes(id));
+    }
   }
 });
 

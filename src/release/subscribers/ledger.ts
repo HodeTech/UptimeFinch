@@ -97,6 +97,8 @@ export function claim(store: Store) {
     [randomToken(), now + minute, job.id]
   )!;
 }
+// Acceptance binds usage and feedback to a provider-issued message ID and its acceptance time.
+// HodeConnect M4f exposes proof timing but its submission/message IDs cannot supply this receipt.
 export type Result =
   | { result: 'accepted'; message: string; at: number }
   | { result: 'temporary'; retryAfter?: number }
@@ -132,7 +134,7 @@ export function accept(store: Store, job: Intent, message: string, at: number) {
       period(at),
       job.started,
     ]);
-    store.event('sender', 'adjustment_reconciled', job.id);
+    store.event('sender', 'adjustment_reconciled', job.id, 'subscriber');
   }
   check(
     store.db.run('UPDATE usage_entry SET period=?,accepted=?,receipt=? WHERE intent=? AND accepted IS NULL', [

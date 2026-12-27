@@ -1,3 +1,7 @@
+import { verifyAudit } from './audit.ts';
+import { privateFile } from '../lib/private-file.ts';
+import { knownEdition } from './hodeconnect/content.ts';
+import type { Profile } from './hodeconnect/catalog.ts';
 import { ledgerSchema } from './operations/continuity.ts';
 import { privateSchema, withdrawalStamp } from './restricted/storage.ts';
 import { validateDecisions } from './operations/deadlines.ts';
@@ -7,8 +11,8 @@ import { validateMigration } from './migration/schema.ts';
 import { validateCosts } from './commerce/resources.ts';
 import { validateBook } from './commerce/book.ts';
 import { validateCommerce } from './commerce/schema.ts';
-import { validateTerms } from './operations/terms.ts';
-import { validateTeam } from './team/schema.ts';
+import { validateOwnership, validateTerms } from './operations/terms.ts';
+import { validateMembers, validateTeam } from './team/schema.ts';
 import { validateAccounts } from './accounts/schema.ts';
 import { validateAdmissions } from './admissions/validate.ts';
 import { Database, verifyMigrations } from '../db/database.ts';
@@ -40,7 +44,7 @@ import {
 
 const dir = process.env.CREDENTIALS_DIRECTORY ?? process.env.UF_CONFIG ?? '/etc/uptimefinch';
 check(dir.startsWith('/'));
-const config = parseStrictJson(readFileSync(dir + '/production.json', 'utf8'), 131072, 10) as Settings & {
+const config = parseStrictJson(new TextDecoder('utf-8', { fatal: true }).decode(privateFile(dir + '/production.json', 131072)), 131072, 10) as Settings & {
   mailKey: string;
 };
 productionSettings(config);
@@ -56,6 +60,30 @@ const restorePolicy = config.monitoring
   : undefined;
 if (restorePolicy) validateMonitoringSettings(config, restorePolicy.hosts);
 const key = new Store(':memory:', config);
+function validateClassification(value: unknown, edition: unknown, revision: number) {
+  if (value === undefined) return; // Unclassified, already sealed retries remain valid.
+  check(revision >= 25 && value && typeof value === 'object' && Object.keys(value).length === 2);
+  check('key' in value && typeof value.key === 'string' && 'version' in value && typeof value.version === 'string');
+  // knownEdition below checks both the template catalog and its owning profile.
+  check(/^[1-9]\d{0,8}$/u.test(value.version) && value.key + '/' + value.version === edition);
+}
+function validateMailEvidence(database: DatabaseSync) {
+  check(!database.prepare('SELECT 1 FROM hc_outbox WHERE classified=1 AND (api<>2 OR edition IS NULL)').get());
+  check(!database.prepare(`SELECT 1 FROM hc_profile WHERE purpose NOT IN ('accounts','alerts','billing','operations')
+    OR acceptedTotal<0 OR deliveredTotal<0 OR syntheticDrops<0 OR writeRetry<0 OR writeFailures<0
+    OR lookupRetry<0 OR lookupFailures<0`).get());
+  check(!database.prepare(`SELECT 1 FROM hc_event WHERE fingerprint IS NOT NULL
+    AND (typeof(fingerprint)<>'text' OR length(fingerprint)<>64 OR fingerprint GLOB '*[^0-9a-f]*')`).get());
+  check(!database.prepare(`SELECT 1 FROM hc_cursor WHERE length(digest)<>64 OR digest GLOB '*[^0-9a-f]*'
+    OR typeof(seen)<>'integer' OR seen<0`).get());
+  check(!database.prepare(`SELECT 1 FROM hc_proof p LEFT JOIN hc_outbox j ON j.id=p.job JOIN hc_feed f ON f.scope=p.scope
+    WHERE j.id IS NULL OR j.scope<>p.scope OR j.api<>2 OR j.message IS NULL OR p.generation<>f.generation
+    OR typeof(p.attempts)<>'integer' OR p.attempts<0 OR typeof(p.due) NOT IN ('integer','null')
+    OR p.due<0 OR (p.state='cancelled' AND NOT p.cancellationRequested) OR (j.reason='review_closed' AND p.due IS NOT NULL)
+    OR typeof(p.providerAcceptedAt) NOT IN ('integer','null') OR typeof(p.deliveredAt) NOT IN ('integer','null')
+    OR p.state NOT IN ('scheduled','queued','retry_wait','dispatching','unknown','submitted','delayed',
+      'delivered','bounced','complained','suppressed','failed','expired','cancelled')`).get());
+}
 function companion(name: string, schema: typeof ledgerSchema, inspect: (copy: DatabaseSync) => void) {
   const path = dir + '/' + name + '.sqlite';
   check(lstatSync(path).isFile());
@@ -125,6 +153,11 @@ try {
   } finally {
     if (prefix) reference.close();
   }
+  check(!db.prepare(`SELECT 1 FROM events WHERE typeof(at)<>'integer' OR typeof(actor)<>'text'
+    OR typeof(action)<>'text' OR action='' OR typeof(entity)<>'text' LIMIT 1`).get());
+  if (revision >= 26) verifyAudit(db, config.secret);
+  validateMembers(db);
+  validateOwnership(db, config);
   if (revision >= 19) validateRequestStore(db);
   if (revision >= 15) validateCommerce(db);
   if (revision >= 16) {
@@ -296,6 +329,74 @@ try {
       const address = key.open(scope + String(row.id), String(row.sealed));
       check(key.hash('address/' + String(row.page), address.toLowerCase()) === row.lookup);
     }
+  if (revision >= 21) {
+    check(
+      !db
+        .prepare(
+          `SELECT 1 FROM hc_outbox WHERE (state='pending')<>(payload IS NOT NULL)
+      OR (message IS NOT NULL AND payload IS NOT NULL) OR (lookup AND attempts=0)
+      OR (uncertain AND firstTry IS NULL) OR expires<=created OR purpose NOT IN ('accounts','alerts','billing','operations')`
+        )
+        .get()
+    );
+    for (const row of db.prepare('SELECT * FROM hc_outbox WHERE authority IS NOT NULL OR payload IS NOT NULL').iterate()) {
+      const auth = JSON.parse(key.open('hc-auth/' + row.id, String(row.authority)));
+      check(auth.kind === row.purpose);
+      if (row.payload) {
+        const sealed = JSON.parse(key.open('hc-body/' + row.id, String(row.payload)));
+        const data = JSON.parse(sealed.body);
+        validateClassification(data.classification, row.edition, revision);
+        if (revision >= 25) check(row.classified === Number(data.classification !== undefined));
+        check(
+          data.sender.profile === row.purpose &&
+            data.reference === row.id &&
+            Date.parse(data.expiresAt) === row.expires &&
+            /^[\w-]{32}$/u.test(sealed.key)
+        );
+        if (revision === 21) {
+          const { organization, project, application, environment } = data.sender;
+          check(
+            [organization, project, application, environment].join('/') === row.scope &&
+              key.hash('hc-recipient', data.to.address) === row.recipient
+          );
+        } else
+          check(
+            row.api === 2 &&
+              data.template === undefined &&
+              data.unsubscribe === undefined &&
+              data.to.length === 1 &&
+              data.content.locale === row.locale &&
+              key.hash('hc-recipient', data.to[0].address) === row.recipient &&
+              key.hash('hc-key', sealed.key) === row.keyHash
+          );
+      }
+    }
+  }
+  if (revision >= 22) {
+    check(
+      !db
+        .prepare(
+          `SELECT 1 FROM hc_outbox WHERE (api=1 AND (state NOT IN('stopped','review') OR payload IS NOT NULL OR authority IS NOT NULL)) OR
+      (api=2 AND (state NOT IN ('pending','review','stopped','scheduled','queued','retry_wait','dispatching','unknown','submitted','delayed','delivered','bounced','complained','suppressed','failed','expired','cancelled')
+      OR attempts<0 OR checks<0 OR epoch<0 OR revision<0 OR cancel NOT IN (0,1) OR uncertain NOT IN (0,1)
+      OR (attempts=0)<>(firstTry IS NULL) OR (message IS NOT NULL AND (attempts=0 OR intentKey IS NOT NULL OR uncertain=1))
+      OR (uncertain=1 AND intentKey IS NULL) OR length(keyHash)<>64 OR keyHash GLOB '*[^0-9a-f]*' OR keyHash IS NULL OR policyRevision IS NULL OR edition IS NULL OR locale IS NULL OR locale NOT IN('en-US','tr-TR')
+      OR (state='pending' AND intentKey IS NULL) OR (submission IS NULL)<>(message IS NULL) OR (message IS NOT NULL AND (recipientRole IS NOT 'to'
+      OR recipientIndex IS NOT 0 OR initial IS NULL OR admitted IS NULL OR selection IS NULL))))`
+        )
+        .get()
+    );
+    for (const row of db.prepare('SELECT DISTINCT purpose,edition FROM hc_outbox WHERE api=2').iterate())
+      check(knownEdition(row.edition, row.purpose as Profile));
+    if (revision >= 23)
+      check(!db.prepare(`SELECT 1 FROM challenges WHERE digits=6 AND (connected<>1 OR register=1 OR ticket='recovery')
+       OR connected=1 AND digits=8 AND register IS NOT 1 AND ticket IS NOT 'recovery'`).get());
+    for (const row of db
+      .prepare('SELECT id,keyHash,intentKey FROM hc_outbox WHERE intentKey IS NOT NULL')
+      .iterate())
+      check(key.hash('hc-key', key.open('hc-key/' + row.id, String(row.intentKey))) === row.keyHash);
+  }
+  if (revision >= 25) validateMailEvidence(db);
   check(!db.prepare('SELECT count(*) FROM events HAVING count(*)<>max(seq)-min(seq)+1').get());
   for (const [scope, sql] of [
     ['factor/', "SELECT id,factor AS sealed FROM principals WHERE portal='management'"],

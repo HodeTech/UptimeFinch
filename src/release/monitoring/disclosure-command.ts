@@ -197,7 +197,8 @@ export function decideDisclosure(store: Store, user: Actor, page: string, f: URL
         enable: !g.enabled,
         reason: g.enabled ? 'withdraw_daily_metrics' : 'reviewed_daily_metrics',
         evidence: a.evidence,
-      })
+      }),
+      'monitoring', { page, binding: a.binding }
     );
     if (g.first) {
       if (g.enabled) store.db.get('SELECT withdraw_projection(?)', [s.r.host]);

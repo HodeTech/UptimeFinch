@@ -474,6 +474,7 @@ export function sourceRoutes(management: Hono, admin: Hono, store: Store) {
       return c.html(view(c, store, user, sourceScope(store, id, user, false, true)));
     });
     app.post('/sources', async (c) => {
+      account(c, store, surface);
       const f = await body(c, 200 * 1024);
       const user = account(c, store, surface, f),
         id = field(f, 'id'),

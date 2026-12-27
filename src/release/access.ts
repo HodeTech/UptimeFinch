@@ -1,4 +1,5 @@
-import { acceptOwner, pendingOwner } from './admissions/entry.ts';
+import { allowedAddress, signIn } from './hodeconnect/intent.ts';
+import { acceptOwner, accepting, intakePlans, pendingOwner } from './admissions/entry.ts';
 import { issue, localAllowed, locked } from './accounts/sessions.ts';
 import { recoveryProof, finishRecovery, canRecover } from './accounts/recovery.ts';
 import { AppError } from '../lib/errors.ts';
@@ -35,6 +36,8 @@ import {
 
 type Portal = 'admin' | 'management';
 interface Challenge {
+  digits: 6 | 8;
+  connected: number;
   portal: Portal;
   email: string;
   plan: Plan | null;
@@ -46,24 +49,32 @@ interface Challenge {
   enrollment: string | null;
 }
 const binding = '__Host-uf-verification';
+const startCookie = '__Host-uf-access';
+function prepareAccess(c: Context) {
+  if (c.get('connectedMail')) setCookie(c, startCookie, randomToken(), { ...locked, maxAge: 600 });
+}
 declare module 'hono' {
   interface ContextVariableMap {
+    connectedMail?: boolean;
     qualifyingAccounts?: boolean;
     issuerAccess?: boolean;
     enterpriseAccess?: boolean;
   }
 }
 
-export function chooser(c: Context) {
+export function chooser(c: Context, store?: Store) {
   const tr = t(c);
   const current = c.req.query('compare');
-  const expanded = current && Object.hasOwn(PLANS, current) ? current : 'team';
+  const enabled = intakePlans(store);
+  if (!enabled.length) return '<p>' + tr('Applications are paused.', 'Başvurular duraklatıldı.') + '</p>' +
+    link(c, '/signin', tr('Sign in', 'Giriş yapın'));
+  const expanded = enabled.find((key) => key === current) ?? enabled.find((key) => key === 'team') ?? enabled[0];
   const audiences = {
     launch: tr('A single product and a small team', 'Tek ürün ve küçük bir ekip'),
     team: tr('Several products in one workspace', 'Birden çok ürünü yöneten ekipler'),
     scale: tr('Operations across many services', 'Çok sayıda hizmeti olan platformlar'),
   };
-  const options = (Object.keys(PLANS) as Plan[]).map((key) => {
+  const options = enabled.map((key) => {
     const p = PLANS[key];
     const capacity = [
       [p.pages, tr('Status pages', 'Durum sayfası')],
@@ -104,6 +115,7 @@ function accessHelp(c: Context, portal: Portal) {
   return `<details><summary>${tr('Trouble signing in?', 'Giriş yapamıyor musunuz?')}</summary><p>${tr('Check spam and sync your phone clock. Never share your code.', 'Spam klasörünü ve telefonunuzun saatini kontrol edin. Kodunuzu paylaşmayın.')} ${support}</p></details>`;
 }
 interface EmailRetry {
+  testOnly?: boolean;
   status: 429 | 422;
   fields: URLSearchParams;
 }
@@ -120,13 +132,16 @@ function emailField(c: Context, retry?: EmailRetry) {
 function emailProblem(c: Context, retry?: EmailRetry) {
   if (!retry) return '';
   const tr = t(c);
-  const message = retry.status === 422
-    ? tr('Enter a valid work email.', 'Geçerli bir iş e-postası girin.')
-    : tr('Too many attempts. Wait before trying again.', 'Çok fazla deneme yaptınız. Tekrar denemeden önce bekleyin.');
+  let message = tr('Enter a valid work email.', 'Geçerli bir iş e-postası girin.');
+  if (retry.testOnly)
+    message = tr('This environment accepts designated test addresses only.', 'Bu ortam yalnızca belirlenmiş test adreslerini kabul eder.');
+  else if (retry.status === 429)
+    message = tr('Too many attempts. Wait before trying again.', 'Çok fazla deneme yaptınız. Tekrar denemeden önce bekleyin.');
   return `<p id="access-error" role="alert" tabindex="-1" autofocus>${message}</p>`;
 }
 function recoveryScreen(c: Context, portal: Portal, retry?: EmailRetry) {
   const tr = t(c);
+  prepareAccess(c);
   const locale = tr('tr', 'en');
   return c.html(
     page(
@@ -158,6 +173,7 @@ function start(
 ) {
   const tr = t(c);
   const staff = portal === 'admin';
+  prepareAccess(c);
   const customerHeading = offer
     ? tr('Create your account', 'Hesabınızı oluşturun')
     : tr('Welcome back', 'Tekrar hoş geldiniz');
@@ -251,7 +267,19 @@ function verifyScreen(c: Context, portal: Portal, row: Challenge, key?: string, 
     'If the address is eligible, a code will arrive shortly. It expires in 10 minutes.',
     'Adres uygunsa kodunuz kısa süre içinde ulaşır. Kod 10 dakika geçerlidir.'
   );
-  if (c.get('qualifyingAccounts') && !row.enrollment) {
+  if (row.connected && !row.enrollment) {
+    help =
+      (row.digits === 6
+        ? tr('If eligible, you will receive a six-digit code.', 'Adres uygunsa altı haneli bir kod alacaksınız.')
+        : tr(
+            'If eligible, you will receive an eight-digit code.',
+            'Adres uygunsa sekiz haneli bir kod alacaksınız.'
+          )) +
+      tr(
+        ' The latest code is valid for up to 10 minutes. You have five attempts. Wait 60 seconds before requesting another code.',
+        ' Son kod en fazla 10 dakika geçerlidir. Beş deneme hakkınız var. Yeni kod istemeden önce 60 saniye bekleyin.'
+      );
+  } else if (c.get('qualifyingAccounts') && !row.enrollment) {
     const [user, domain] = row.email.split('@');
     const destination = escapeHtml(user!.slice(0, 1) + '…@' + domain);
     help =
@@ -279,7 +307,7 @@ function verifyScreen(c: Context, portal: Portal, row: Challenge, key?: string, 
       'Google Authenticator’daki ekip hesabınızın altı haneli kodunu girin. İlk kurulum için yöneticinizin ayrıca ilettiği kurulum anahtarını girin veya QR kodunu okutun. Kod elinize ulaşmadıysa yöneticinizden cihaz kaydı isteyin.'
     );
   }
-  const digits = row.enrollment ? 6 : 8;
+  const digits = row.enrollment ? 6 : row.digits;
   const title = row.enrollment
     ? tr('Two-step verification', 'İki adımlı doğrulama')
     : tr('Check your email', 'E-postanızı kontrol edin');
@@ -306,7 +334,7 @@ function verifyScreen(c: Context, portal: Portal, row: Challenge, key?: string, 
   const content =
     `<p class="eyebrow">${row.enrollment ? tr('Step 2 of 2 · Authenticator', 'Adım 2 / 2 · Authenticator') : tr('Step 1 of 2 · Email', 'Adım 1 / 2 · E-posta')}</p>${alert}<div>${help}</div>` +
     form(c, verificationPath(row), fields) +
-    (c.get('qualifyingAccounts') && !row.enrollment
+    ((c.get('qualifyingAccounts') || c.get('connectedMail')) && !row.enrollment
       ? form(c, '/access', button(tr('Request another code', 'Yeni kod iste'), 'resend', true))
       : '') +
     link(c, restartPath(row), tr('Start again', 'Tekrar başla')) +
@@ -356,10 +384,55 @@ function verifyEmail(
   if (nonce) setCookie(c, binding, nonce, { ...locked, maxAge: Math.ceil((row.expires - store.now) / 1000) });
   return verifyScreen(c, row.portal, row, secret);
 }
+function challengeKind(row: Challenge) {
+  if (row.ticket === 'recovery') return 'recover-access';
+  return row.register ? 'verify-account' : 'sign-in-code';
+}
+
+function deliverChallenge(c: Context, store: Store, row: Challenge, digest: string, code: string) {
+  const { db } = store;
+  const { portal, email: to, connected } = row;
+  const staff = portal === 'admin';
+  try {
+    db.transaction(() => {
+      if (store.config.operations || connected) store.limit('access-resend-' + portal, to, 1, minute);
+      store.limit('access-recipient-' + portal, to, 5);
+      store.limit('access-mail-' + portal, 'mail', staff ? 20 : 100, minute);
+    });
+  } catch (e) {
+    if (!(e instanceof AppError) || e.status !== 429) throw e;
+    db.run("UPDATE challenges SET proof='' WHERE digest=?", [digest]);
+    return;
+  }
+  if (store.config.operations || connected || store.config.hodeConnect?.accounts)
+    db.run('DELETE FROM challenges WHERE portal=? AND email=? AND digest<>?', [portal, to, digest]);
+  if (connected) {
+    const sent = signIn(store, {
+      digest, portal, to, code, lang: lang(c), expires: row.expires, codeKind: challengeKind(row),
+    });
+    if (!sent) db.run("UPDATE challenges SET proof='' WHERE digest=?", [digest]);
+    return;
+  }
+  store.enqueue(
+    'access',
+    to,
+    digest,
+    'UptimeFinch · ' + (staff ? 'Admin' : 'Management'),
+    code +
+      '\n\n' +
+      t(c)(
+        'Single-use verification code. Expires in 10 minutes. Never share it.',
+        'Tek kullanımlık doğrulama kodu 10 dakika geçerlidir. Kimseyle paylaşmayın.'
+      ),
+    row.expires
+  );
+}
+
 export function access(app: Hono, store: Store, portal: Portal) {
   const { db } = store;
   const staff = portal === 'admin';
   app.use('*', async (c, next) => {
+    c.set('connectedMail', !!store.config.hodeConnect?.accounts);
     c.set('qualifyingAccounts', store.config.operations === true);
     c.set('enterpriseAccess', portal === 'management' && store.config.operations === true && !!store.config.enterprise);
     c.set('issuerAccess', store.config.operations === true && !!store.config.accounts?.[portal]);
@@ -369,18 +442,29 @@ export function access(app: Hono, store: Store, portal: Portal) {
   app.get('/signin', (c) => {
     const key = c.req.query('plan');
     check((c.req.queries('plan')?.length ?? 0) <= 1, 400);
-    return start(c, portal, undefined, !staff && key ? plan(key) : undefined);
+    const selected = !staff && key ? plan(key) : undefined;
+    return start(c, portal, undefined, selected && accepting(store, selected) ? selected : undefined);
   });
+  const unavailablePlan = (c: Context) => {
+    const alternate = lang(c) === 'tr' ? 'en' : 'tr';
+    return c.html(page(c, portal,
+      t(c)('This plan is paused for new applications', 'Bu paket yeni başvurulara kapalı'),
+      chooser(c, store), undefined, true,
+      `<a lang="${alternate}" hreflang="${alternate}" href="/signup?lang=${alternate}">${t(c)('Türkçe','English')}</a>`
+    ), 409);
+  };
   if (!staff)
     app.get('/signup', (c) => {
       const values = c.req.queries('plan');
       if (values?.length !== 1 || !Object.hasOwn(PLANS, values[0]!))
-        return c.html(page(c, portal, t(c)('Choose a plan', 'Paketinizi seçin'), chooser(c)));
-      return start(c, portal, plan(values[0]!));
+        return c.html(page(c, portal, t(c)('Choose a plan', 'Paketinizi seçin'), chooser(c, store)));
+      const selected = plan(values[0]!);
+      if (!accepting(store, selected)) return unavailablePlan(c);
+      return start(c, portal, selected);
     });
   app.post('/access', async (c) => {
     let f = await body(c, 1024);
-    if (store.config.operations && field(f, 'action') === 'resend') {
+    if ((store.config.operations || store.config.hodeConnect?.accounts) && field(f, 'action') === 'resend') {
       const previous = db.get<Challenge>(
         'SELECT * FROM challenges WHERE digest=? AND portal=? AND enrollment IS NULL AND expires>?',
         [sha256Hex(getCookie(c, binding) ?? ''), portal, store.now]
@@ -395,11 +479,15 @@ export function access(app: Hono, store: Store, portal: Portal) {
       });
     }
     const offer = field(f, 'plan');
-    const intent = field(f, 'intent');
+    const requested = field(f, 'intent');
     const recover = field(f, 'recover') === '1';
-    if (recover) check(store.config.operations && !offer && !intent, 403);
-    if (intent) check(!staff && !offer && plan(intent));
-    if (offer) check(!staff && plan(offer));
+    if (recover) check(store.config.operations && !offer && !requested, 403);
+    if (requested) check(!staff && !offer);
+    const intent = requested && accepting(store, plan(requested)) ? requested : '';
+    if (offer) {
+      check(!staff);
+      if (!accepting(store, plan(offer))) return unavailablePlan(c);
+    }
     let to: string;
     try {
       store.limit('access-ip', ip(c), 15);
@@ -412,15 +500,73 @@ export function access(app: Hono, store: Store, portal: Portal) {
         fields: f,
       });
     }
-    const nonce = randomToken(),
+    const accountRoute = store.config.hodeConnect?.accounts;
+    if (accountRoute?.mode === 'drain') {
+      c.header('Retry-After', '60');
+      return c.text(
+        t(c)('Sign-in is paused. Try again later.', 'Giriş duraklatıldı. Lütfen daha sonra tekrar deneyin.'),
+        503
+      );
+    }
+    if (accountRoute && !allowedAddress(store, accountRoute.scope, to, 'accounts')) {
+      const retry: EmailRetry = { status: 422, fields: f, testOnly: true };
+      if (recover) return recoveryScreen(c, portal, retry);
+      return start(c, portal, offer ? plan(offer) : undefined, intent ? plan(intent) : undefined, retry);
+    }
+    const connected = accountRoute?.mode === 'send';
+    const login = connected && !offer && !recover;
+    const staffTicket = staff && !recover ? field(f, 'ticket') : '';
+    const validTicket = /^[\w-]{24}$/u.test(staffTicket) ? staffTicket : '';
+    const ticket = recover ? 'recovery' : validTicket;
+    const bound = getCookie(c, binding);
+    const seed = getCookie(c, startCookie);
+    // Both responses to a double submit must bind the same proof. Never share it across browsers.
+    const attempt =
+      connected && seed && /^[\w-]{43}$/u.test(seed)
+        ? store.hash('access-attempt', JSON.stringify([seed, bound, portal, to, offer, intent, ticket]))
+        : undefined;
+    if (connected) {
+      const previous = db.get<Challenge>(
+        'SELECT * FROM challenges WHERE digest=? AND portal=? AND email=? AND enrollment IS NULL AND expires>?',
+        [sha256Hex(bound ?? ''), portal, to, store.now + 9 * minute]
+      );
+      if (previous) {
+        if (
+          previous.plan === (offer || intent || null) &&
+          previous.ticket === ticket &&
+          previous.register === Number(!!offer)
+        )
+          return verifyScreen(c, portal, previous);
+        c.header('Retry-After', String(Math.ceil((previous.expires - store.now - 9 * minute) / 1000)));
+        if (recover) return recoveryScreen(c, portal, { status: 429, fields: f });
+        return start(c, portal, offer ? plan(offer) : undefined, intent ? plan(intent) : undefined, {
+          status: 429,
+          fields: f,
+        });
+      }
+      if (attempt) {
+        const duplicate = db.get<Challenge>('SELECT * FROM challenges WHERE digest=? AND portal=?', [
+          sha256Hex(attempt),
+          portal,
+        ]);
+        if (duplicate) {
+          check(!duplicate.enrollment && duplicate.expires > store.now, 401);
+          setCookie(c, binding, attempt, { ...locked, maxAge: Math.ceil((duplicate.expires - store.now) / 1000) });
+          return verifyScreen(c, portal, duplicate);
+        }
+      }
+    }
+    const nonce = attempt ?? randomToken(),
       digest = sha256Hex(nonce),
-      code = String(randomInt(10000000, 100000000));
+      code = login ? String(randomInt(1000000)).padStart(6, '0') : String(randomInt(10000000, 100000000));
     const row: Challenge = {
+      digits: login ? 6 : 8,
+      connected: Number(connected),
       portal,
       email: to,
       plan: offer || intent ? plan(offer || intent) : null,
       register: Number(!!offer),
-      ticket: recover ? 'recovery' : staff && /^[\w-]{24}$/u.test(field(f, 'ticket')) ? field(f, 'ticket') : '',
+      ticket,
       proof: store.hash(digest, code),
       attempts: 0,
       expires: store.now + 10 * minute,
@@ -438,42 +584,27 @@ export function access(app: Hono, store: Store, portal: Portal) {
         ? !!person && device(c, person)
         : customer && !store.config.staff.some((s) => mailbox(s.email) === mailbox(to)));
     db.transaction(() => {
-      if (!store.config.operations)
+      if (!store.config.operations && !connected)
         db.run('DELETE FROM challenges WHERE digest=?', [sha256Hex(getCookie(c, binding) ?? '')]);
       db.run(
-        'INSERT INTO challenges(digest,portal,email,plan,register,ticket,proof,expires) VALUES (?,?,?,?,?,?,?,?)',
-        [digest, portal, to, row.plan, row.register, row.ticket, allowed ? row.proof : '', row.expires]
-      );
-      if (allowed) {
-        try {
-          db.transaction(() => {
-            if (store.config.operations) store.limit('access-resend-' + portal, to, 1, minute);
-            store.limit('access-recipient-' + portal, to, 5);
-            store.limit('access-mail-' + portal, 'mail', staff ? 20 : 100, minute);
-          });
-        } catch (e) {
-          if (!(e instanceof AppError) || e.status !== 429) throw e;
-          db.run("UPDATE challenges SET proof='' WHERE digest=?", [digest]);
-          return;
-        }
-        if (store.config.operations)
-          db.run('DELETE FROM challenges WHERE portal=? AND email=? AND digest<>?', [portal, to, digest]);
-        store.enqueue(
-          'access',
-          to,
+        'INSERT INTO challenges(digest,portal,email,plan,register,ticket,proof,expires,digits,connected) VALUES (?,?,?,?,?,?,?,?,?,?)',
+        [
           digest,
-          'UptimeFinch · ' + (staff ? 'Admin' : 'Management'),
-          code +
-            '\n\n' +
-            t(c)(
-              'Single-use verification code. Expires in 10 minutes. Never share it.',
-              'Tek kullanımlık doğrulama kodu 10 dakika geçerlidir. Kimseyle paylaşmayın.'
-            ),
-          row.expires
-        );
-      }
+          portal,
+          to,
+          row.plan,
+          row.register,
+          row.ticket,
+          allowed ? row.proof : '',
+          row.expires,
+          row.digits,
+          row.connected,
+        ]
+      );
+      if (allowed) deliverChallenge(c, store, row, digest, code);
     });
     setCookie(c, binding, nonce, { ...locked, maxAge: 600 });
+    if (attempt) setCookie(c, startCookie, '', { ...locked, maxAge: 0 });
     return verifyScreen(c, portal, row);
   });
   app.get('/verify', (c) => {
@@ -482,7 +613,7 @@ export function access(app: Hono, store: Store, portal: Portal) {
       'SELECT * FROM challenges WHERE digest=? AND portal=? AND attempts<7 AND expires>?',
       [digest, portal, store.now]
     );
-    check(row && (!store.config.operations || row.attempts < 5), 401);
+    check(row && (!(store.config.operations || (row.connected && !row.enrollment)) || row.attempts < 5), 401);
     return verifyScreen(
       c,
       portal,
@@ -504,9 +635,14 @@ export function access(app: Hono, store: Store, portal: Portal) {
       'SELECT * FROM principals WHERE portal=? AND email=?',
       [portal, row.email]
     );
-    if (store.config.operations) {
+    if (store.config.operations || (row.connected && !row.enrollment)) {
       check(row.attempts <= 5, 401);
       store.limit('account-proof-' + portal, row.email, 20);
+    }
+    if (row.plan && !accepting(store, row.plan)) {
+      if (!existing && row.register) return unavailablePlan(c);
+      // A hold can arrive between the email challenge and the second factor.
+      row.plan = null;
     }
     if (!row.enrollment) return verifyEmail(c, store, row, digest, code, existing?.id, field(f, 'recovery'));
     const reset = row.ticket === 'recovery';
@@ -550,7 +686,7 @@ export function access(app: Hono, store: Store, portal: Portal) {
         application = !staff && (!!row.plan || pendingOwner(store, row.email));
         if (application) acceptOwner(store, id, row.email, row.plan, lang(c));
         issue(c, store, id, row.plan);
-        store.event(id, 'login', id);
+        store.event(id, 'login', id, 'account');
         return;
       }
       db.run('DELETE FROM sessions WHERE principal=?', [id]);
@@ -562,7 +698,7 @@ export function access(app: Hono, store: Store, portal: Portal) {
         store.now + 30 * minute,
         existing ? null : row.plan,
       ]);
-      store.event(id, 'login', id);
+      store.event(id, 'login', id, 'account');
     });
     setCookie(c, binding, '', { ...locked, maxAge: 0 });
     if (!store.config.operations) setCookie(c, cookie, token, { ...locked, maxAge: 1800 });
@@ -578,7 +714,7 @@ export function access(app: Hono, store: Store, portal: Portal) {
       db.transaction(() => {
         db.run('DELETE FROM sessions WHERE principal=?', [actor.id]);
         db.run('DELETE FROM challenges WHERE portal=? AND email=?', [portal, actor.email]);
-        store.event(actor.id, 'sign_out', actor.id);
+        store.event(actor.id, 'sign_out', actor.id, 'account');
       });
     else db.run('DELETE FROM sessions WHERE principal=?', [actor.id]);
     setCookie(c, cookie, '', { ...locked, maxAge: 0 });

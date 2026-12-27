@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import { privateFile } from '../lib/private-file.ts';
 import { connect, createServer } from 'node:net';
 import { readFileSync, readdirSync, chmodSync, rmSync, lstatSync, realpathSync } from 'node:fs';
 import { once } from 'node:events';
@@ -17,15 +19,15 @@ export const runDir = required('RUNTIME_DIRECTORY'),
 export const publicDirectory = () => required('UF_PUBLIC');
 export function held() {
   try {
-    return readdirSync(required('UF_CONTROL')).some((flag) => ['hold', 'deploying', 'reprove'].includes(flag));
+    return readdirSync(required('UF_CONTROL')).some((flag) => ['hold', 'deploying', 'reprove', 'mail-reconcile'].includes(flag));
   } catch {
     return true;
   }
 }
-export function recovering() {
+export function recovering(mail = false) {
   try {
     const flags = readdirSync(required('UF_CONTROL'));
-    return flags.includes('hold') && flags.includes('reprove') && !flags.includes('deploying');
+    return (!mail || flags.includes('mail-reconcile')) && flags.includes('hold') && flags.includes('reprove') && !flags.includes('deploying');
   } catch {
     return false;
   }
@@ -34,7 +36,9 @@ export const revision = readFileSync(new URL('./REVISION', import.meta.url), 'ut
 if (!/^[\da-f]{40}$/u.test(revision)) throw new Error('Invalid revision');
 export const metrics = new Telemetry(revision);
 export function config(file: string) {
-  return parseStrictJson(readFileSync(configDir + '/' + file, 'utf8'), 131072, 10);
+  const path = configDir + '/' + file;
+  const data = file === 'production.json' ? privateFile(path, 131072) : readFileSync(path);
+  return parseStrictJson(new TextDecoder('utf-8', { fatal: true }).decode(data), 131072, 10);
 }
 export const hosts = config('hosts.json') as string[];
 if (
@@ -92,6 +96,12 @@ export async function bind(name: string, fetch: (req: Request) => Response | Pro
   server.listen(socket);
   await once(server, 'listening');
   chmodSync(socket, name === 'monitor' || name === 'observations' || name === 'restricted' ? 0o600 : 0o660);
+  if (name === 'monitor' && process.env.UF_MONITOR_ACL === '1') {
+    // Give the collector traversal and monitor access only, outside both proxy groups.
+    for (const [path, rights] of [[runDir, '--x'], [socket, 'rw-']] as const) {
+      execFileSync('/usr/bin/setfacl', ['-m', 'u:uf-metrics:' + rights, '--', path], { timeout: 3000 });
+    }
+  }
   servers.push(server);
 }
 export async function monitor(healthy: () => boolean, subscriberReady?: () => boolean) {

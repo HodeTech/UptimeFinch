@@ -2,19 +2,33 @@
 
 [Current plan](current.md) · [Open acceptance](current.md#acceptance-register) · [Feature inventory](../reviews/product-capabilities-tr.md)
 
-**Through 25 December 2026, Istanbul.** This is the completion record. Each section identifies the environment and evidence. Local implementation, a private deployment and an accepted commercial release are separate outcomes. For future entries add the date, phase task ID, result, revision, two reviews, verification scope and link to the evidence. Record the implementation once even if several acceptance decisions use it.
+**Through 27 December 2026, Istanbul.** This is the completion record. Each section identifies the environment and evidence. Local implementation, a private deployment and an accepted commercial release are separate outcomes. For future entries add the date, phase task ID, result, revision, two reviews, verification scope and link to the evidence. Record the implementation once even if several acceptance decisions use it.
 
-## Application checkout and workforce navigation · 25 December 2026, Istanbul
+## F06-06 · Local security maintenance · 27 December 2026 UTC
 
-**Local development only.** [Checkout v1](../reference/contracts.md#application-checkout-v1) adds first-month coupons and scoped manual transfer approval before technical review. [Eleven workforce destinations and verification](../reviews/portal-experience.md#application-checkout-and-workforce-menus) · [v20 rehearsal](../runbooks/cx33-production.md#application-checkout-rehearsal). No hosted opening or bank transaction.
+- [x] Qualify the dedicated metrics account, signed inventory v6 and scoped platform v26 audit records in isolation. Serve external styles, verify registry signatures and pin the Promtool archive independently. [Evidence and remaining gates](../evidence/security-maintenance.md#second-rehearsal) · [ADR-25](../decisions/25-audit-and-backup-trust.md).
 
-## Service monitoring and portals · 25 December 2026, Istanbul
+## HodeConnect REST v2 · 27 December 2026, Istanbul
 
-[Local monitoring](../evidence/service-monitoring.md), the [website, applications, team and platform workspaces](../reviews/portal-experience.md) and [review corrections](../evidence/pr-8-remediation.md) are on development. This changes neither the merged task count nor the external acceptance register.
+- [x] Replace the retired transport, add four scoped profiles and 13 bilingual transactional messages. Two independent review rounds, a paired synthetic exercise and [local evidence](../evidence/hodeconnect.md) · `ae1f18f` → `d2c7f81` → `5865133` → `49ecb69` → `db7e233`. Private qualification, subscriber sending and hosted rollout remain open.
 
-## Phase 06 · 24 December 2026, Istanbul
+## Phase 06 follow-up · 26 December 2026, Istanbul
 
-**Local preparation on development.** From `fdedd86`, [ADR-20](../decisions/20-shared-cx33-preparation.md) and [two deliveries with four independent reviews](../evidence/phase06-preparation.md#scope-and-reviews) prepared the clean held profile through `9bf38fd` and independent publication, recovery, load and evidence tools through `adc4c42`. [F06-01 through F06-11](../evidence/phase06-preparation.md#remaining-decisions) retain their specific hosted or owner outcomes. No deployment, customer onboarding, provider or paid operation occurred.
+[Local execution and acceptance record](../evidence/phase06-execution.md) on `development`. A subsequent read-only inspection started exploratory sampling. Both qualified host windows remain open. The 11 external outcomes remain open.
+
+- [x] Add continuous capacity sampling, host and source alarms and bilingual diagnostics with two review rounds · `a3a40be` → `b3783f1` → `01ab6c9` / `c825311`.
+- [x] Check prerequisites and plan availability, preserve existing orders and unsaved input, and exercise compiled holds in two review rounds · `48d66e2` → `318ceab` → `77bf2d9` / `b82c6da`.
+
+## PR 8 · Phase 06 preparation, monitoring and applications · 25 December 2026, Istanbul
+
+**Complete and merged.** [PR 8](../evidence/pr-8-remediation.md#merge-and-verification) merged `71cf3f5` into Master at `abb25c7`. The [two deliveries and four independent reviews](../evidence/phase06-preparation.md#scope-and-reviews) started from `fdedd86` on 24 December in Istanbul.
+
+- [x] Prepare a clean, held shared CX33 profile, portals and recovery under [ADR-20](../decisions/20-shared-cx33-preparation.md) · `74f8554` → `546c6b0` → `9bf38fd`.
+- [x] Add independent bulletin, load and acceptance checks · `93ba9e4` → `8b34dac` → `adc4c42`.
+- [x] Connect [service monitoring](../evidence/service-monitoring.md) to service setup, status history and [website, team and platform workspaces](../reviews/portal-experience.md).
+- [x] Add [first-month coupons and manual transfer approval](../reference/contracts.md#application-checkout-v1), [eleven workforce destinations](../reviews/portal-experience.md#application-checkout-and-workforce-menus) and [v20 recovery checks](../runbooks/cx33-production.md#application-checkout-rehearsal).
+
+[F06-01 through F06-11](../evidence/phase06-preparation.md#remaining-decisions) require their own hosted evidence and owner decisions. No deployment, customer onboarding, bank transaction or provider activation occurred.
 
 ## Phase 05 · 23 December 2026
 
@@ -29,14 +43,14 @@
 
 ## Phase 04 · 23 December 2026
 
-**Complete and merged · F04-01 through F04-08.** [PR 6](../evidence/phase04-operations.md#merge-and-verification) merged `d6776c3` into Master at `e1bb87d`. [Evidence and limits](../evidence/phase04-operations.md) · [ADR-18](../decisions/18-customer-operations.md). The checks used synthetic issuers, customers and staff. The last recorded private pilot revision is `87787ee`.
+**Complete and merged · F04-01 through F04-08.** [PR 6](../evidence/phase04-operations.md#merge-and-verification) merged `d6776c3` into Master at `e1bb87d`. [Evidence and limits](../evidence/phase04-operations.md) · [ADR-18](../decisions/18-customer-operations.md). The checks used synthetic issuers, customers and staff. Earlier pilot records referenced `87787ee`. See the [placement follow-up](../evidence/phase06-execution.md#external-evidence-and-next-actions).
 
 | Tasks | Verified outcome | Implementation and two review fixes |
 | --- | --- | --- |
 | F04-01–04 | Realm-bound accounts, assisted and self-service applications, private placement, team grants and ownership transfer | `4fd60d8` → `6f64599` → `877999f` |
 | F04-05–08 | Separate Scale staff and reader SAML, deadlines, cases, history, exports and fenced retirement | `f968613` → `2208c50` → `f8a3b24` |
 
-All 14 review threads closed. The [review fixes](../evidence/pr-6-remediation.md) and final [merge checks](../evidence/phase04-operations.md#merge-and-verification) cover interrupted activation, withdrawal, scoped queues and the legacy upgrade path. All 713 tests passed. [F05-01](phase05-billing-and-commercial-operations.md#f05-01--approve-and-version-the-catalog) was the next planned task at handoff. R15 and hosted acceptance remain open. The [email hold](../integrations/hodemail.md) continues.
+All 14 review threads closed. The [review fixes](../evidence/pr-6-remediation.md) and final [merge checks](../evidence/phase04-operations.md#merge-and-verification) cover interrupted activation, withdrawal, scoped queues and the legacy upgrade path. All 713 tests passed. [F05-01](phase05-billing-and-commercial-operations.md#f05-01--approve-and-version-the-catalog) was the next planned task at handoff. R15 and hosted acceptance remain open. The [email hold](../integrations/hodeconnect.md) continues.
 
 ## Phase 03 · 22 December 2026
 
@@ -84,7 +98,7 @@ The initial two-tenant run recorded two challenges, two applicable notices and o
 | Delivered | Result and scope | Evidence |
 | --- | --- | --- |
 | S5–S6 · 21 Dec | Merged in PR 3. Restored full-scene artwork, finder and comparison, preserved offer across enrollment, improved guide, setup, portal navigation, concurrent reports and accessible history. Approval state follows the current reviewer and revision. | [S5](../evidence/master-release.md#s5--post-merge-experience-review--2026-12-21) through `a3f2283`. [S6](../evidence/master-release.md#s6--pricing-portals-and-service-history--2026-12-21) `c8ba6cf` → `f33d6af` → `cb73af1`. 271 tests, 13 website tests, 42 automated accessibility scans and 156 layout checks locally. |
-| PR 2 · 21 Dec | Merged into Master `87787ee`. Last recorded private CX33 installation. | [Review findings, both rounds and boundaries](../evidence/pr-2-remediation.md) · [Delivery record](../evidence/master-release.md) |
+| PR 2 · 21 Dec | Merged into Master `87787ee`. Deployment requires independent confirmation. | [Review findings, both rounds and boundaries](../evidence/pr-2-remediation.md) · [Delivery record](../evidence/master-release.md) |
 | S4 · 21 Dec | Reviewed complete Sonar report, resolved reported quality issues and improved package checks. The recorded quality gate at `d523a5c` applies to that revision. | [S4 assessment](../evidence/master-release.md#s4--full-sonarcloud-review-on-pr-2) |
 | S3 | Packaged reader and writer, Caddy and service configuration, controlled Master deployment workflow, diagnostics, alert rules, backup, recovery quarantine and rollback rehearsed locally. | [S3 evidence](../evidence/master-release.md#s3-working-record) |
 | S2 | Guided and strict JSON setup, DNS review, two approvals, domain-bound trial, roles, translations, manual announcements, corrections, page options, campaign grants and independent reader process. | [S2 evidence](../evidence/master-release.md#s2-working-record) |

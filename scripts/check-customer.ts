@@ -1,4 +1,9 @@
 import { browserPath } from './ui-browser.ts';
+import { applicationSite } from '../tests/support/application-site.ts';
+import { applicationPlans } from '../src/domain/application-intake.mjs';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright-core';
 import axe from 'axe-core';
@@ -75,6 +80,7 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
       reducedMotion: 'reduce',
     });
     let customer = app.user;
+    let expectRecovery = false;
     await context.route('**/*', async (route) => {
       const req = route.request(),
         u = new URL(req.url());
@@ -100,7 +106,7 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
           },
         });
       }
-      if (res.status !== 200 && !(['/billing', '/promotions'].includes(u.pathname) && res.status === 201))
+      if (res.status !== 200 && !(expectRecovery && u.pathname === '/applications' && res.status === 422) && !(['/billing', '/promotions'].includes(u.pathname) && res.status === 201))
         errors.push(u.pathname + ' ' + res.status);
       if (res.status === 303) return route.abort();
       return route.fulfill({
@@ -315,9 +321,59 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
       await page.locator('button[value=translateReview]').click();
       await page.waitForSelector('html[lang=' + locale + ']');
     }
-    await page.locator('button[value=revise]').press('Enter');
-    await page.waitForLoadState('load');
-    assert.equal(await endpoint.inputValue(), address);
+    if (scripts) {
+      expectRecovery = true;
+      env.store.rehearsalHolds = ['scale'];
+      await page.locator('button[value=revise]').press('Enter');
+      await page.locator('#application-error:focus').waitFor();
+      await check('');
+      assert.equal(await choice.getAttribute('aria-invalid'), 'true');
+      assert.equal(await choice.inputValue(), '');
+      assert.ok(await page.locator('button[value=add]').isDisabled());
+      await page.locator('#application-error a').press('Enter');
+      assert.equal(await page.locator('#app-plan:focus').count(), 1);
+      await choice.selectOption('team');
+      assert.equal(await choice.getAttribute('aria-invalid'), null);
+      assert.equal(await choice.getAttribute('aria-describedby'), 'plan-hint');
+      assert.ok(await page.locator('button[value=add]').isEnabled());
+      await goToServices.click();
+      assert.equal(await endpoint.inputValue(), address);
+      await page.locator('button[value=preview]:visible').press('Enter');
+      await page.locator('button[value=revise]').waitFor();
+      env.store.rehearsalHolds = [];
+      expectRecovery = false;
+    }
+    if (scripts && locale === 'en') {
+      expectRecovery = true;
+      env.store.rehearsalHolds = ['launch','team','scale'];
+      await page.locator('button[value=revise]').press('Enter');
+      const copy = page.locator('#unsaved-copy');
+      await copy.waitFor();
+      await check('');
+      assert.equal(await page.locator('[role=alert]:focus').count(), 1);
+      await page.keyboard.press('Tab');
+      assert.equal(await page.locator('#unsaved-copy:focus').count(), 1);
+      await copy.press('ControlOrMeta+a');
+      const selected = await copy.evaluate((element) => {
+        const area = element as unknown as {
+          ownerDocument: { activeElement: unknown };
+          readOnly: boolean;
+          value: string;
+          selectionStart: number;
+          selectionEnd: number;
+        };
+        return [area.ownerDocument.activeElement === area, area.readOnly, area.selectionStart, area.selectionEnd];
+      });
+      assert.deepEqual(selected, [true, true, 0, (await copy.inputValue()).length]);
+      const details = await copy.inputValue();
+      assert.ok(details.includes('Recherche') && details.includes(address));
+      env.store.rehearsalHolds = [];
+      expectRecovery = false;
+    } else {
+      await page.locator('button[value=revise]').press('Enter');
+      await page.waitForLoadState('load');
+      assert.equal(await endpoint.inputValue(), address);
+    }
     if (!scripts) {
       const buyer = await fixture(env, 'coupon@example.test', 'scale', 'coupon.example.com');
       customer = buyer.user;
@@ -392,6 +448,51 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
     assert.match((await start.getAttribute('href'))!, /^\/sso\/start\?domain=example\.com&lang=(en|tr)$/u);
     env.advance(-elapsed);
     await context.close();
+  }
+  assert.deepEqual(errors, []);
+});
+
+test('all eight application hold combinations use the available columns at 320px in both languages', async (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'uf-pricing-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const build = applicationSite(cwd);
+  const browser = await chromium.launch({ executablePath: browserPath() });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 320, height: 800 } });
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.name));
+  let root = '';
+  await page.route('**/*', (route) => {
+    const url = new URL(route.request().url());
+    return url.origin === origins.site ? route.fulfill({ path: join(root, url.pathname) }) : route.abort();
+  });
+  const ids = applicationPlans([]);
+  for (let mask = 0; mask < 8; mask++) {
+    const held = ids.filter((_, i) => mask & (1 << i));
+    const available = applicationPlans(held);
+    root = build(held);
+    for (const [pricing, contact, locale] of [['pricing', 'contact', 'en'], ['fiyatlar', 'iletisim', 'tr']] as const) {
+      await page.goto(origins.site + '/' + pricing + '.html');
+      await page.evaluate('document.fonts.ready');
+      assert.equal(await page.locator('#compare').count(), Number(available.length > 0));
+      assert.equal(await page.locator('.tier').count(), available.length);
+      if (available.length) {
+        const row = page.locator('#compare tbody tr').first();
+        const cells = row.locator('td');
+        assert.equal(await cells.count(), available.length);
+        const width = (await row.boundingBox())!.width / available.length;
+        const widths = await cells.evaluateAll((columns) => columns.map((column) => column.getBoundingClientRect().width));
+        assert.ok(widths.every((value) => Math.abs(value - width) < 1));
+        const href = await page.getAttribute('#estimate a.button', 'href');
+        assert.equal(href, origins.management + '/signup?plan=' + available[0] + '&lang=' + locale);
+        await page.fill('#estimate [name=pages]', '100');
+        assert.equal(await page.getAttribute('#estimate a.button', 'href'), contact + '.html?plan=custom');
+      }
+      assert.ok(await page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'));
+      await page.goto(origins.site + '/' + contact + '.html?plan=custom&topic=pilot');
+      assert.equal(await page.inputValue('#plan'), available.length ? 'custom' : '');
+      assert.equal(await page.inputValue('#subject'), available.length ? 'pilot' : 'general');
+    }
   }
   assert.deepEqual(errors, []);
 });

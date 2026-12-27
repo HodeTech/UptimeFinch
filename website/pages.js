@@ -150,7 +150,7 @@
     const params = new URLSearchParams(location.search);
     const requested = params.get('plan');
     const select = contact.querySelector('#plan');
-    if (requested && [...select.options].some(option => option.value === requested)) {
+    if (requested && select.options && [...select.options].some(option => option.value === requested)) {
       select.value = requested;
       contact.querySelector('#subject').value = 'plans';
     }

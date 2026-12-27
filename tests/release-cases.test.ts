@@ -4,6 +4,7 @@ import { seedMonitor } from './support/monitors.ts';
 import { release } from './support/release.ts';
 import { arrangement, gateway, traffic, load, bucket, vote } from './release-evaluate-fixture.ts';
 import { alertWork } from '../src/release/monitoring/cases.ts';
+import { gauges } from '../src/release/diagnostics.ts';
 import { minute } from '../src/release/core.ts';
 import type { RawState } from '../src/domain/m1/types.ts';
 
@@ -26,6 +27,87 @@ async function rehearsal(t: Parameters<typeof release>[0]) {
   }
   return { ...f, staff, second, sample };
 }
+test('diagnostics isolate delayed evaluation from missing measurements and parked bindings', async (t) => {
+  const { store, sample } = await rehearsal(t);
+  sample('unknown');
+  assert.equal(gauges(store).open_coverage_cases, 0);
+  sample('unknown');
+  assert.equal(gauges(store).open_coverage_cases, 1);
+  store.db.run('UPDATE m1_cursor SET due=?', [store.now - 61000]);
+  assert.equal(gauges(store).evaluation_delay_seconds, 61);
+  store.db.run('UPDATE m1_cursor SET due=?,nextSlot=nextSlot-180000,watermark=NULL', [store.now + 5000]);
+  assert.equal(gauges(store).evaluation_delay_seconds, 120);
+  store.db.run('UPDATE m1_cursor SET due=NULL');
+  assert.equal(gauges(store).evaluation_delay_seconds, 0);
+  assert.equal(gauges(store).open_coverage_cases, 1);
+});
+
+test('regional gaps follow the latest active minute independently of the coverage review queue', async (t) => {
+  const { store, register, start, run } = await arrangement(t);
+  const entry = register(gateway);
+  load(store, [vote(entry, start, 'a')]);
+  run(start + 120001);
+  assert.equal(gauges(store).missing_probe_series, 1);
+  assert.equal(gauges(store).open_coverage_cases, 0);
+  load(store, [vote(entry, start + minute, 'a'), vote(entry, start + minute, 'b')]);
+  run(start + 180001);
+  assert.equal(gauges(store).missing_probe_series, 0);
+});
+
+test('diagnostics use the source at the measured slot across a registration change', async (t) => {
+  const { store, register, start, run, keys } = await arrangement(t);
+  register(gateway);
+  register(traffic('checkout'), { key: keys[1] });
+  const from = start + minute;
+  const replacement = register(traffic('new-stream'), { from });
+  const probe = register({ ...gateway, series: 'new-probe' }, { key: keys[1], from });
+  run(start + 120001);
+  const missing = () => {
+    const values = gauges(store);
+    return [values.missing_probe_series, values.missing_traffic_series];
+  };
+  assert.deepEqual(missing(), [1, 1]);
+  load(store, [bucket(replacement, from, 20), vote(probe, from, 'a'), vote(probe, from, 'b')]);
+  run(start + 180001);
+  assert.deepEqual(missing(), [0, 0]);
+});
+
+test('inherited missing regions do not count a complete downstream probe twice', async (t) => {
+  const { store, register, keys, start, run } = await arrangement(t, ['Gateway', 'Checkout']);
+  const parent = register(gateway);
+  const child = register(
+    { ...gateway, series: 'child', targetRevision: 'child-one', url: 'https://api.example.com/child' },
+    { key: keys[1], dependsOn: [parent.key] }
+  );
+  load(store, [vote(parent, start, 'a'), vote(child, start, 'a'), vote(child, start, 'b')]);
+  run(start + 120001);
+  assert.equal(gauges(store).missing_probe_series, 1);
+});
+
+test('absent and incomplete traffic buckets are visible until a complete bucket or suspension', async (t) => {
+  const { store, register, start, run } = await arrangement(t);
+  const entry = register(traffic('checkout'));
+  run(start + 120001);
+  assert.equal(gauges(store).missing_traffic_series, 1);
+  load(store, [bucket(entry, start + minute, 0, 0, minute, 1, false)]);
+  run(start + 180001);
+  assert.equal(gauges(store).missing_traffic_series, 1);
+  store.db.run('UPDATE source_registration SET suspended=1');
+  assert.equal(gauges(store).missing_traffic_series, 0);
+});
+
+test('complete low traffic warrants review without implying a missing regional check', async (t) => {
+  const { store, register, start, run } = await arrangement(t);
+  const entry = register(traffic('checkout'));
+  for (const slot of [start, start + minute]) {
+    load(store, [bucket(entry, slot, 19)]);
+    run(slot + 120001);
+  }
+  assert.equal(gauges(store).open_coverage_cases, 1);
+  assert.equal(gauges(store).missing_probe_series, 0);
+  assert.equal(gauges(store).missing_traffic_series, 0);
+});
+
 test('one investigation per symptom, escalation is private and clean checks only permit review', async (t) => {
   const { store, sample, staff } = await rehearsal(t);
   const before = store.db.get('SELECT count(*) FROM letters');

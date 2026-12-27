@@ -81,6 +81,11 @@
       removeControl(row, entries.length === 1);
     }
     const limit = caps[fields.plan.value];
+    if (!Number.isInteger(limit)) {
+      add.disabled = true;
+      count.textContent = t('Choose a plan first.', 'Önce bir paket seçin.');
+      return;
+    }
     add.disabled = n >= limit || entries.length >= 50;
     count.textContent = n + ' / ' + limit + t(' services', ' hizmet');
     if (n === 0) count.textContent = t('Keep at least one service.', 'En az bir hizmet bırakın.');
@@ -150,7 +155,13 @@
     domain.setCustomValidity('');
     const marked = form.querySelector('[aria-invalid=true]');
     if (marked && marked !== event.target) return;
-    marked?.removeAttribute('aria-invalid');
+    if (marked) {
+      marked.removeAttribute('aria-invalid');
+      const hints = marked.getAttribute('aria-describedby')?.split(' ')
+        .filter((id) => id !== 'application-error' && id !== 'connection-error');
+      if (hints?.length) marked.setAttribute('aria-describedby', hints.join(' '));
+      else marked.removeAttribute('aria-describedby');
+    }
     const error = document.getElementById('application-error');
     if (error) error.hidden = true;
   };

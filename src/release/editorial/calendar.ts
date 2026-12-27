@@ -125,7 +125,7 @@ export function runCalendar(store: Store): boolean {
         report,
         revision,
       ]);
-      store.event('calendar', 'maintenance_held', page);
+      store.event('calendar', 'maintenance_held', page, 'editorial');
     }
     return true;
   });

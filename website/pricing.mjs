@@ -1,7 +1,7 @@
 import { monitoringAccess, monitoringLimits } from './monitoring.mjs';
 import { icon } from './icons.mjs';
 import { intro, closing } from './pages.mjs';
-import { languages, plans, trialDays } from './offers.mjs';
+import { languages, plans as catalogPlans, trialDays } from './offers.mjs';
 
 function formatPrice(t, plan) {
   const amount = '$' + plan.price;
@@ -32,8 +32,9 @@ function highlights(t, urls) {
       t('Private pages with verified access', 'Doğrulanmış erişimle özel sayfalar')],
   ];
   return `<div class="tiers">
-    ${plans.map((plan, i) => {
+    ${catalogPlans.map((plan, i) => {
       const {id, name, pages, seats, price, startingAt} = plan;
+      if (urls.applicationPlans && !urls.applicationPlans.includes(id)) return '';
       const [audience, first, second] = copy[i];
       const features = [
         t(`${languages.length} status page languages`, `Durum sayfasında ${languages.length} dil`),
@@ -50,9 +51,9 @@ function highlights(t, urls) {
     }).join('')}</div>`;
 }
 
-function estimator(t, urls, fields) {
+function estimator(t, urls, fields, plans) {
   const action = urls.release ? t('Request an invite', 'Davet iste') : t('Preview setup', 'Kurulumu incele');
-  const destination = urls.release ? urls.invite('launch') : urls.launch;
+  const destination = urls.release ? urls.invite(plans[0].id) : urls[plans[0].id];
 
   const input = ([key, label, min, value]) => `<label>${label}
     <input required type="number" name="${key}" inputmode="numeric" value="${value}" min="${min}" step="1" data-label="${label}" data-caps="${plans.map(plan=>plan[key]).join(',')}"></label>`;
@@ -66,10 +67,10 @@ function estimator(t, urls, fields) {
       <div class="split">${fields.map(input).join('')}</div>
       <div class="suggestion" aria-live="polite" aria-atomic="true">
         ${plans.map((plan,i) => `<p ${i?'hidden':''}><strong>${plan.name}</strong>${formatPrice(t, plan)} ${t('/ month', '/ ay')}</p>`).join('')}
-        <p hidden><strong>${t('Custom quote', 'Özel teklif')}</strong>${t('Your needs exceed Scale capacity.', 'İhtiyacınız Scale kapasitesini aşıyor.')}</p>
+        <p hidden><strong>${t('Custom quote', 'Özel teklif')}</strong>${t('Your needs exceed the plans shown here.', 'İhtiyacınız listedeki paketlerin kapasitesini aşıyor.')}</p>
         <p hidden id="estimate-error">${t('Use whole numbers. Enter at least 1 page, member and service. Enter 0 for checks or traffic you don’t need.', 'Sayfa, üye ve hizmet için en az 1 girin. İhtiyacınız olmayan kontrol veya trafik için 0 yazın. Tam sayı kullanın.')}</p>
-        <a class="button" data-action="${action}" ${urls.signup ? 'data-journey ' : ''}data-custom="${urls.contact}?plan=custom" href="${urls.signup ? urls.signup('launch') : destination}">${urls.signup ? t('Apply for a trial','Denemeye başvur') : action}</a>
-        ${urls.release ? `<a class="invited" href="${urls.signin('launch')}">${t('Sign in', 'Giriş yap')}</a>` : ''}
+        <a class="button" data-action="${action}" ${urls.signup ? 'data-journey ' : ''}data-custom="${urls.contact}?plan=custom" href="${urls.signup ? urls.signup(plans[0].id) : destination}">${urls.signup ? t('Apply for a trial','Denemeye başvur') : action}</a>
+        ${urls.release ? `<a class="invited" href="${urls.signin(plans[0].id)}">${t('Sign in', 'Giriş yap')}</a>` : ''}
         <span class="reason" hidden></span>
       </div>
       <button class="plain reset" type="reset">${t('Reset', 'Sıfırla')}</button>
@@ -77,7 +78,7 @@ function estimator(t, urls, fields) {
   </section>`;
 }
 
-export function pilotTools(t, urls, trial) {
+export function pilotTools(t, urls, trial, plans = catalogPlans) {
   const fields = dimensions(t);
   const days = n => t(`${n} days`,`${n} gün`);
   const included = enabled => enabled ? t('Yes','Var') : t('No','Yok');
@@ -97,23 +98,30 @@ export function pilotTools(t, urls, trial) {
   const terms = `<div class="terms"><div><h3>${t('What counts?', 'Nasıl hesaplanır?')}</h3>
      <p>${t('Each page has one verified address within your platform domain. Count services on your largest page. A target is a URL checked every minute. A traffic series carries your product’s request totals. Extending the archive beyond 90 days requires an approved retention policy.', 'Her sayfanın platform alan adınız altında doğrulanmış bir adresi olur. En çok hizmet içeren sayfanızı esas alın. Hedef, her dakika kontrol edilen adrestir. Trafik serisi, ürününüzün gönderdiği toplu istek sayılarını içerir. Arşivi 90 günden uzun tutmak için saklama onayı gerekir.')}</p></div>
      <div><h3>${t('When does the trial start?', 'Deneme ne zaman başlar?')}</h3><p>${trial}</p></div></div>`;
-  return (urls.shared ? '' : estimator(t, urls, fields)) + comparisonTable(t,rows,summary+' '+monitoringAccess(t, urls),terms);
+  return (urls.shared ? '' : estimator(t, urls, fields, plans)) + comparisonTable(t,rows,summary+' '+monitoringAccess(t, urls),terms,plans);
 }
 
-function comparisonTable(t, rows, summary, terms) {
-  return `<section class="comparison" id="compare">
+function comparisonTable(t, rows, summary, terms, plans) {
+  const feature = (cell, plan) =>
+    `<td${plan.id === 'team' ? ' class="team-limit"' : ''}><span aria-hidden="true">${plan.name}</span>${cell}</td>`;
+  return `<section class="comparison" id="compare" data-plans="${plans.length}">
     <h2>${t('Compare <em>plans.</em>', 'Paketleri <em>karşılaştırın.</em>')}</h2>
     <p>${summary}</p>
     <table>
       <caption class="sr">${t('Plan comparison', 'Paket karşılaştırması')}</caption>
       <thead><tr><th scope="col">${t('Features and limits','Özellikler ve sınırlar')}</th>${plans.map(p=>`<th scope="col">${p.name}</th>`).join('')}</tr></thead>
-      <tbody>${rows.map(([title,...cells])=>`<tr><th scope="row">${title}</th>${cells.map((cell,i)=>`<td><span aria-hidden="true">${plans[i].name}</span>${cell}</td>`).join('')}</tr>`).join('')}</tbody>
+      <tbody>${rows.map(([title,...cells])=>`<tr><th scope="row">${title}</th>${cells.map((cell, i) => feature(cell, plans[i])).join('')}</tr>`).join('')}</tbody>
     </table>
     ${terms}
   </section>`;
 }
 
 export function pricing(t, urls) {
+  const available = catalogPlans.filter(p=>!urls.applicationPlans || urls.applicationPlans.includes(p.id));
+  if (!available.length) return `<main id="main">${intro(
+    t('Applications are paused', 'Başvurular duraklatıldı'),
+    t('New applications and trials are unavailable.', 'Yeni başvurular ve denemeler geçici olarak kapalı.'))}
+    ${closing(t, urls, false)}</main>`;
   return `<main id="main">
     ${intro(t('Plans &amp; <em>pricing.</em>', 'Paketler ve <em>fiyatlar.</em>'),
       t('Proposed monthly prices per platform domain in USD, before tax. Live checks and subscriber email are paused in this preview.', 'Önerilen aylık fiyatlar platform alan adı başına ABD doları cinsindendir. Vergiler hariçtir. Bu önizlemede canlı kontrol ve abone e-postaları kapalıdır.'),
@@ -124,7 +132,7 @@ export function pricing(t, urls) {
         <p>${urls.local ? t('Use test data only. Your trial starts once your workspace is ready. No automatic charge.', 'Yalnızca test verisi kullanın. Tek seferlik denemeniz çalışma alanı hazır olunca başlar. Otomatik ödeme alınmaz.') : t('Each customer can try a platform once. The clock starts when your workspace is approved and activated. No automatic charge.', 'Her müşteri aynı platform için bir kez deneyebilir. Süre, çalışma alanınız onaylanıp etkinleştirildiğinde başlar. Otomatik ödeme alınmaz.')}</p>
       </div>
       ${highlights(t, urls)}
-      ${pilotTools(t, urls, t('Your trial starts when the approved workspace is ready.', 'Deneme süreniz, onaylanan çalışma alanı hazır olduğunda başlar.'))}
+      ${pilotTools(t, urls, t('Your trial starts when the approved workspace is ready.', 'Deneme süreniz, onaylanan çalışma alanı hazır olduğunda başlar.'), available)}
     </div>
     ${closing(t, urls, false)}
   </main>`;

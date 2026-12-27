@@ -9,7 +9,7 @@ umask 077
 }
 for file in production.json hosts.json backup.env backup.password; do
   path=/etc/uptimefinch/$file
-  [[ -f $path && ! -L $path && $(stat -c '%u:%a' "$path") == 0:600 ]]
+  [[ -f $path && ! -L $path && $(stat -c '%u:%a:%h' "$path") == 0:600:1 ]]
 done
 cd /var/lib/uf-checkpoint
 scratch=$(mktemp -d .pending.XXXXXXXX)

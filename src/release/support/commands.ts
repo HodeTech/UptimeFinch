@@ -1,3 +1,4 @@
+import { supportNotice } from '../hodeconnect/operations.ts';
 import { randomToken, sha256Hex } from '../../lib/crypto.ts';
 import { accountActive, freshActor, freshUntil } from '../accounts/sessions.ts';
 import { check, clean, field, minute, type Actor, type Store } from '../core.ts';
@@ -251,7 +252,10 @@ function respond(store: Store, user: Actor, r: Ticket, x: Reply) {
       r.id,
     ]
   );
-  if (staff) db.run('INSERT INTO support_notice VALUES(?,?,?,?)', [r.id, ordinal, r.customer, now]);
+  if (staff) {
+    db.run('INSERT INTO support_notice VALUES(?,?,?,?)', [r.id, ordinal, r.customer, now]);
+    supportNotice(store, r, ordinal);
+  }
 }
 function exportCase(store: Store, user: Actor, r: Ticket, after: number, grant?: string) {
   check(user.portal === 'management' && r.customer === user.id, 403);
@@ -356,7 +360,7 @@ export function supportAction(store: Store, user: Actor, fields: URLSearchParams
       id = r.id;
     }
     db.run('INSERT INTO support_command VALUES(?,?,?,?,?,?)', [user.id, operation, digest, id, x.action, store.now]);
-    store.event(user.id, 'support_' + x.action, id);
+    store.event(user.id, 'support_' + x.action, id, 'support', 'support');
     return { id: x.action === 'release' || x.action === 'handoff' ? '' : id, data, exportAfter };
   });
 }

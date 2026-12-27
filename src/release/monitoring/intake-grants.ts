@@ -97,7 +97,7 @@ export function grantedThrough(
     if (g.from > through) break;
     through = Math.max(through, Math.min(g.expires, g.revoked ?? Infinity));
   }
-  return through;
+  return through > since ? through : 0;
 }
 
 // An approved publication may refresh the reader, never the evidence clock.

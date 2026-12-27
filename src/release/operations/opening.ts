@@ -124,7 +124,7 @@ function bind(store: Store, item: Ready, user: Actor) {
   }
   if (record.owner === user.id) carryRequests(store, id, user.id, pending);
   applyPageRoles(store, domain, id);
-  store.event(user.id, 'public_opening', id);
+  store.event(user.id, 'public_opening', id, 'operations', { page: id });
 }
 
 function opened(store: Store, item: Ready) {
@@ -246,7 +246,7 @@ export function openingRoutes(management: Hono, store: Store) {
         store.now,
         id,
       ]);
-      store.event(actor.id, 'renew_ownership', id);
+      store.event(actor.id, 'renew_ownership', id, 'operations', { page: id });
     });
     return c.redirect(url(c, '/page?id=' + id), 303);
   });
@@ -324,6 +324,7 @@ export function openingRoutes(management: Hono, store: Store) {
     );
   });
   management.post('/opening', async (c) => {
+    account(c, store, 'management');
     const f = await body(c);
     const user = account(c, store, 'management', f);
     store.limit('opening', user.id, 20);

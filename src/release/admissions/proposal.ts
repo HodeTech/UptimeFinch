@@ -1,3 +1,4 @@
+import { reservedApplication } from './reservations.ts';
 import {
   validatePreferences,
   checkDestination,
@@ -15,10 +16,11 @@ import {
 } from '../../integrations/manifest.ts';
 import { AppError } from '../../lib/errors.ts';
 import { parseStrictJson } from '../../lib/strict-json.ts';
-import { check, field, plan, type Store } from '../core.ts';
+import { check, field, type Store } from '../core.ts';
 import { colors, locales, type Language } from '../public.ts';
 import { oneLine, validate } from '../publication.ts';
-import { pilotOffer, offerRevision, termsRevision, type Application } from './entry.ts';
+import { order } from './payment.ts';
+import { accepting, pilotOffer, offerRevision, termsRevision, type Application } from './entry.ts';
 
 export type Candidate = {
   company: string;
@@ -62,6 +64,10 @@ export function template(id: string, plan: Plan, locale: Language): Candidate {
 }
 function valid(value: unknown, path: string): asserts value {
   if (!value) throw new AppError(422, 'invalid', 'Check application field', { detail: { path } });
+}
+function proposalPlan(value: string): Plan {
+  valid(typeof value === 'string' && Object.hasOwn(PLANS, value), 'plan');
+  return value as Plan;
 }
 function host(value: string, path: string) {
   try {
@@ -167,7 +173,7 @@ export function normalize(id: string, data: Candidate): Candidate {
       !/(^|\.)(?:uptimefinch\.com|localhost|local|internal|stage\.example|bulletin\.example)$/u.test(domain),
     'host'
   );
-  const offer = plan(data.plan),
+  const offer = proposalPlan(data.plan),
     cap = PLANS[offer];
   const title = text(data.title, 'title');
   validate({
@@ -262,6 +268,7 @@ export function checkProbeHost(store: Store, page: string, host: string) {
 }
 export function validateProposal(store: Store, a: Application, data: Candidate, revision = offerRevision) {
   const d = normalize(a.id, data);
+  if (a.state === 'draft' && !accepting(store, d.plan)) valid(order(store, a.id)?.plan === d.plan, 'plan');
   if (a.state === 'draft' && store.config.monitoring?.mode === 'external')
     valid(
       d.manifest.components.every((c) => c.source.kind === 'manual'),
@@ -279,7 +286,7 @@ export function validateProposal(store: Store, a: Application, data: Candidate, 
       !store.db.get(
         `SELECT 1 FROM platforms WHERE domain=?
       UNION ALL SELECT 1 FROM trial_history WHERE domain=?
-      UNION ALL SELECT 1 FROM admission_application WHERE domain=? AND id<>? AND state IN ('submitted','preparing','ready') LIMIT 1`,
+      UNION ALL SELECT 1 FROM admission_application a WHERE domain=? AND id<>? AND ${reservedApplication} LIMIT 1`,
         [d.domain, d.domain, d.domain, a.id]
       ),
       409
@@ -312,7 +319,7 @@ export function validateProposal(store: Store, a: Application, data: Candidate, 
     !store.db.get(
       `SELECT 1 FROM pages WHERE host IN (SELECT value FROM json_each(?))
  UNION ALL SELECT 1 FROM host_claim WHERE host IN (SELECT value FROM json_each(?))
- UNION ALL SELECT 1 FROM admission_application WHERE id<>? AND host IN (SELECT value FROM json_each(?)) AND state IN ('submitted','preparing','ready')
+ UNION ALL SELECT 1 FROM admission_application a WHERE id<>? AND host IN (SELECT value FROM json_each(?)) AND ${reservedApplication}
  LIMIT 1`,
       [names, names, a.id, names]
     ),
@@ -396,7 +403,7 @@ export function guided(a: Application, f: URLSearchParams) {
     title,
     domain: field(f, 'domain').trim(),
     host: field(f, 'host').trim(),
-    plan: plan(field(f, 'plan')),
+    plan: proposalPlan(field(f, 'plan')),
     primary,
     color: field(f, 'color') as Candidate['color'],
   };

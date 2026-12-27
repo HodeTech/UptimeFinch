@@ -152,7 +152,6 @@ export class Consent {
     const target = pageFor(this.stores, binding.envId, binding.pageId);
     if (!target) throw new AppError(403, 'scope', 'page enrollment unavailable');
     const { envId, pageId } = binding;
-    const options = this.assertPreferences(binding, preferences);
     const db = this.stores.environment(envId);
     const addressDigest = this.digest('address', envId, pageId, addressIdentity(email));
     const now = this.stores.config.clock();
@@ -165,6 +164,7 @@ export class Consent {
         { retryAfterSeconds: Math.ceil((attempts.oldest + HOUR_MS - now) / 1000) });
       registry.run('INSERT INTO consent_submit_limits VALUES (?,?)', [networkDigest, now]);
     });
+    const options = this.assertPreferences(binding, preferences);
     let holdNew = false;
     try { this.admit(this.stores, target.scope.orgId); }
     catch (error) {

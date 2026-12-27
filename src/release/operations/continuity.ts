@@ -1,6 +1,6 @@
 import { Database } from '../../db/database.ts';
 import { randomToken } from '../../lib/crypto.ts';
-import { check, day, type Store } from '../core.ts';
+import { check, checkSchema, day, type Store } from '../core.ts';
 import { staffFactors } from '../accounts/recovery.ts';
 import { reminders } from './deadlines.ts';
 
@@ -86,10 +86,19 @@ export class Continuity {
   ) {
     check(store.config.operations && !store.continuity, 503);
     const local = anchor(store);
-    this.db = new Database(file, ledgerSchema, store.clock, undefined, (db) => {
-      check(!local && initialize, 503);
-      db.run('INSERT INTO anchor VALUES(1,?,0)', [randomToken()]);
-    });
+    this.db = new Database(
+      file,
+      ledgerSchema,
+      store.clock,
+      (db) => {
+        const applied = db.all<{ version: number }>('SELECT version FROM schema_migrations ORDER BY version');
+        checkSchema(db, ledgerSchema.slice(0, applied.length));
+      },
+      (db) => {
+        check(!local && initialize, 503);
+        db.run('INSERT INTO anchor VALUES(1,?,0)', [randomToken()]);
+      }
+    );
     try {
       this.db.exec('PRAGMA synchronous=FULL; PRAGMA secure_delete=ON');
       const row = this.db.get<{ nonce: string; revision: number }>('SELECT * FROM anchor WHERE id=1');
@@ -174,7 +183,7 @@ export class Continuity {
         ]).changes === 1,
         503
       );
-      this.store.event('writer', 'rollback_reconciled', String(revision));
+      this.store.event('writer', 'rollback_reconciled', String(revision), 'operations');
     });
   }
   private rollbackProof(prior: number, revision: number) {
@@ -318,8 +327,8 @@ export class Continuity {
       withdraw(store, domain, at);
       db.run('INSERT INTO exit_receipt VALUES(?,?,?,?,?)', [domain, reference, at, at + 30 * day, digest]);
       const reviewer = this.db.get<{ actor: string }>('SELECT actor FROM exit_actor WHERE reference=?', [reference]);
-      if (reviewer) store.event(reviewer.actor, 'approve_retirement', reference);
-      store.event('writer', 'exit_reconciled', reference);
+      if (reviewer) store.event(reviewer.actor, 'approve_retirement', reference, 'operations');
+      store.event('writer', 'exit_reconciled', reference, 'operations');
     });
   }
 }

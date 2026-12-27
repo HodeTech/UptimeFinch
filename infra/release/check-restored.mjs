@@ -140,6 +140,7 @@ await new Promise((resolve, reject) => {
       headers: {
         host: 'subscribe.uptimefinch.com',
         'content-type': 'application/json',
+        'x-real-ip': '192.0.2.45',
         'x-event-time': timestamp,
         'x-event-signature': createHmac('sha256', cfg.subscribers.callback)
           .update(timestamp + '.' + complaint)

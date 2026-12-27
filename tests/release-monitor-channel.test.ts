@@ -6,7 +6,7 @@ import dns from 'node:dns/promises';
 import { once } from 'node:events';
 import { X509Certificate } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createAdaptorServer } from '@hono/node-server';
 import { gateway, channel, credentials } from '../src/collector/channel.ts';
 import { healthCheck } from '../src/collector/http.ts';
@@ -55,6 +55,8 @@ subjectAltName = DNS:ingest.uptimefinch.com,DNS:gateway.example.com
     ],
     { stdio: 'ignore' }
   );
+  chmodSync(cert, 0o600);
+  chmodSync(key, 0o600);
   const { store, settings, west, count } = await intakeFixture(t);
   settings.mode = 'external';
   const p = settings.targets[0]!;
