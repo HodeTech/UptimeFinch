@@ -10,7 +10,10 @@ printf '%s\n' '#!/bin/bash' 'echo "{\"admin\":{\"disabled\":true}}"' >/tmp/bin/c
 chmod +x /tmp/bin/caddy
 export PATH=/tmp/bin:$PATH
 ssh-keygen -qt ed25519 -N '' -f /tmp/key
-ownership() { stat -c '%U:%G:%a' "$1"; }
+ownership() {
+  local path=$1
+  stat -c '%U:%G:%a' "$path"
+}
 install_host() { bash /fixture/bootstrap.sh /usr/local/bin/node /tmp/key.pub; }
 install_host
 [[ $(ownership /var/lib/uf-metrics) == uf-metrics:uf-metrics:755 ]]
