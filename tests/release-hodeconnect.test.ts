@@ -8,7 +8,8 @@ import { Database } from '../src/db/database.ts';
 import { day, minute, migrationsForRelease, origins } from '../src/release/core.ts';
 import { reminderWork } from '../src/release/operations/deadlines.ts';
 import { totpCode } from '../src/lib/crypto.ts';
-import { discover, validateRoutes, type Route, type Profile } from '../src/release/hodeconnect/catalog.ts';
+import { mailRoute as config } from './support/hodeconnect.ts';
+import { discover, validateRoutes } from '../src/release/hodeconnect/catalog.ts';
 import { MailError, utc, type Client, type Message, type Page } from '../src/release/hodeconnect/client.ts';
 import { eligible, type Job } from '../src/release/hodeconnect/intent.ts';
 import { consume, feed, readFeed, recoverFeed } from '../src/release/hodeconnect/feed.ts';
@@ -16,17 +17,6 @@ import { worker } from '../src/release/hodeconnect/worker.ts';
 import { mailHealth, cleanMail } from '../src/release/hodeconnect/monitor.ts';
 import { render } from '../src/release/hodeconnect/content.ts';
 
-function config(p: Profile = 'accounts'): Route {
-  return {
-    mode: 'send',
-    origin: 'https://127.0.0.1:3100',
-    scope: 'hodetech/uptimefinch/' + p + '/development',
-    policyRevision: 1,
-    address: p + '@example.org',
-    perMinute: 600,
-    perHour: 50,
-  };
-}
 const scope = config().scope;
 function example(t: TestContext) {
   const env = release(t);

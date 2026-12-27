@@ -1,3 +1,5 @@
+import { operationsMail } from './support/hodeconnect.ts';
+import { eligible as mailEligible } from '../src/release/hodeconnect/intent.ts';
 import { strict as assert } from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import { closeRestricted, reconcileRestricted, withdraw } from '../src/release/restricted/storage.ts';
@@ -98,6 +100,18 @@ async function fixture(t: TestContext, limited = false) {
   };
   return { ...env, db, ledger, ledgerPath, dir, owner, other, first, second, proposal, propose, redeem, cap };
 }
+test('Only the latest confirmed term change is eligible for HodeConnect delivery', async (t) => {
+  const { store, second, propose, cap } = await fixture(t);
+  const mail = operationsMail(store);
+  const change = await propose(cap - day);
+  assert.equal(mail().length, 0);
+  assert.equal((await second.post('/portfolio', change)).status, 303);
+  assert.deepEqual(mail().map((j) => j.edition), ['term-correction/1']);
+  assert.ok(mailEligible(store, mail()[0]!));
+  const restore = await propose(cap, '2');
+  assert.equal((await second.post('/portfolio', restore)).status, 303);
+  assert.deepEqual(mail().map((j) => mailEligible(store, j)), [false, true]);
+});
 test('Only two current trial managers can shorten and restore the same term within 360 hours', async (t) => {
   const { store, owner, first, second, other, db, cap, proposal, propose } = await fixture(t);
   assert.equal((await other.get(path)).status, 403);
