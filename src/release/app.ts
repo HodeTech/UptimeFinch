@@ -43,6 +43,7 @@ import { billingRoutes } from './commerce/routes.ts';
 import { promotions } from './promotions.ts';
 import { diagnostics } from './diagnostics.ts';
 import { effect, type Telemetry } from './telemetry.ts';
+import { adminGuide } from './admin-guide.ts';
 import { help } from './help.ts';
 
 declare module 'hono' {
@@ -80,7 +81,7 @@ function operations(c: Context, user: Actor, store: Store) {
     '/diagnostics': tr('Delivery, queues and recent errors', 'Teslimat, kuyruklar ve son hatalar'),
     '/': '',
     '/setup': '',
-    '/help': '',
+    '/help': tr('Steps and permissions for your tools', 'Menülerinize göre işlemler ve yetkiler'),
   };
   function pending(path: string) {
     // Bound the dashboard queries independently of the queue size.
@@ -197,6 +198,7 @@ export function portals(store: Store, metrics?: Telemetry) {
       return c.html(page(c, surface, tr('Overview', 'Genel bakış'), overview(c, store, actor), actor));
     });
   }
+  admin.get('/help', (c) => adminGuide(c, store));
   management.get('/help', (c) => help(c, store));
   if (metrics) diagnostics(admin, store, metrics);
   inbox(admin, store);

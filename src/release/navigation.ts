@@ -63,6 +63,7 @@ export function destinations(user: Actor, tr: Translate, diagnostics: boolean) {
     routes.push({ path: '/cases', label: tr('Investigations', 'İncelemeler') });
   if (has('operations') && diagnostics)
     routes.push({ path: '/diagnostics', label: tr('Service health', 'Sistem sağlığı') });
+  routes.push({ path: '/help', label: tr('Admin guide', 'Admin rehberi') });
   return routes;
 }
 export const symbol = (path: Route) =>

@@ -22,7 +22,7 @@ test('bounded operation labels, redacted diagnostics and correlated provider out
   const apps = portals(store, monitor);
   const email = 'secret@example.test',
     message = 'sensitive message body';
-  const bad = await monitor.route('admin', apps.admin, new Request(origins.admin + '/help?contact=' + email));
+  const bad = await monitor.route('admin', apps.admin, new Request(origins.admin + '/unknown-route?contact=' + email));
   assert.equal(bad.status, 404);
   const req = new Request(origins.site + '/contact', {
     method: 'POST',

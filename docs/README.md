@@ -2,6 +2,8 @@
 
 **For everyone joining UptimeFinch.** Which document controls a question? Start with the relevant path below. Each link points to the maintained definition or evidence. [Product brief](product/brief.md) · [Glossary](glossary.md) · [Repository](../README.md)
 
+**Turkish user guides.** [Customer onboarding and management](guides/customer-tr.md) · [Service monitoring and API](guides/customer-monitoring-tr.md) · [Admin operations](guides/admin-tr.md). The signed-in Admin guide follows the current menu in English and Turkish. Keep the [shared topics](../src/release/admin-guide-content.ts) in sync with the offline copy via `npm run docs:admin`. See [review and verification](evidence/portal-guides.md).
+
 **Start here.** [Current work and six phases](roadmap/current.md) · [Completed work](roadmap/completed-works.md) · [Deferred findings](roadmap/deferred-tasks.md) · [Release acceptance](roadmap/current.md#acceptance-register)
 
 **Shared CX33 preparation.** [Latest measurements and acceptance status](evidence/phase06-execution.md) · [ADR-20](decisions/20-shared-cx33-preparation.md) · [Two deliveries, four reviews and local evidence](evidence/phase06-preparation.md) · [Clean held placement and recovery](runbooks/shared-cx33.md) · [Independent bulletin and readback](runbooks/independent-bulletin.md)

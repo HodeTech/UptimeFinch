@@ -412,3 +412,12 @@
  .live .connection-fields:not(:has(option[value="counter"]:checked)) .connection-traffic {display:none}
 }
 .live .connection-fields:not(:has(option[value=manual]:checked)) .manual-explanation {display:none}
+
+.live .manual article.chapter {display:block;overflow-wrap:anywhere;scroll-margin:1rem}
+.live .manual .chapter a.button {display:inline-flex;padding:.75rem 1rem}
+.live .guide-steps {padding-inline-start:1.5rem;margin:2rem 0}
+.live .guide-steps li {padding:.9rem 0 .3rem .35rem;border-top:var(--rule)}
+.live .guide-steps li::marker {color:var(--primary);font-weight:650}
+.live .guide-steps h3 {font-size:1.08rem;margin:0 0 .4rem}
+.live .guide-steps p {margin:.25rem 0 1rem}
+.live .guide-steps li:target {scroll-margin-top:2rem;background:var(--wash)}

@@ -773,6 +773,7 @@ function portalName(c: Context, surface: Surface) {
 const portalPages = {
   admin: [
     '/',
+    '/help',
     '/signin',
     '/verify',
     '/account',

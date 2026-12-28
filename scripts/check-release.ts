@@ -102,6 +102,9 @@ try {
     secret: randomToken(), from: 'notifications@uptimefinch.com',
   });
   const closed = portals(held);
+  const heldGuide = await closed.admin.request(origins.admin + '/help?lang=tr');
+  assert.equal(heldGuide.status, 503);
+  assert.equal(heldGuide.headers.get('retry-after'), '3600');
   let shared = true;
   await page.context().route('**/*', async (route) => {
     const req = route.request(),
@@ -502,6 +505,21 @@ try {
     await capture(admin ? 'operations' : 'overview');
     await layout();
     await accessibility();
+    if (admin) {
+      await navigatePortal('/help');
+      await layout();
+      await accessibility();
+      await capture('admin-guide');
+      await page.fill('[type=search]', 'iletişim kutusu');
+      await page.click('form[action="/help"] button');
+      await page.waitForURL('**/help?lang=tr&q=*');
+      assert.equal(await page.locator('.chapter a[href^="/inbox"]').count(), 1);
+      await page.click('a[hreflang=en]');
+      await page.waitForURL('**/help?lang=en&topic=inbox');
+      assert.equal(await page.inputValue('[type=search]'), '');
+      await page.click('a[hreflang=tr]');
+      await page.waitForURL('**/help?lang=tr&topic=inbox');
+    }
     await navigatePortal(admin ? '/inbox' : '/help');
     await layout();
     await accessibility();

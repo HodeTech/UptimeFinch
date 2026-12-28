@@ -206,6 +206,8 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
       '/account',
       '/team',
       '/team?platform=example',
+      '/help',
+      '/help?topic=applications',
       '/sources',
       '/sources?pending=1',
       '/support',
