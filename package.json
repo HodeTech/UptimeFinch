@@ -27,6 +27,8 @@
     "archive": "node --disable-warning=ExperimentalWarning --import tsx scripts/archive.ts",
     "qualify:local": "node --disable-warning=ExperimentalWarning --import tsx scripts/qualify-local.ts",
     "check:ui": "node --disable-warning=ExperimentalWarning --import tsx scripts/check-ui.ts",
+    "preview:themes": "node --disable-warning=ExperimentalWarning --import tsx scripts/theme-preview/build.ts",
+    "check:themes": "npm run preview:themes && node --import tsx scripts/theme-preview/check.mjs",
     "preview:ui": "node --disable-warning=ExperimentalWarning --import tsx scripts/check-ui.ts --serve",
     "rehearse:education": "node scripts/rehearse-education.mjs",
     "build:capacity": "esbuild scripts/staging-capacity.ts --bundle --platform=node --format=esm --target=node22.13 --outfile=artifacts/monitor/capacity.mjs",
