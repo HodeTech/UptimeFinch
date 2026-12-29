@@ -1,6 +1,6 @@
 # UptimeFinch admin paneli kullanım rehberi
 
-**Kapsam** · 28 Aralık 2026 · Yönetim ve operasyon ekipleri
+**Kapsam** · 30 Aralık 2026 · Yönetim ve operasyon ekipleri
 
 Tanımlı admin adresi `https://admin.uptimefinch.com`, giriş yolu `/signin` ve rehber yolu `/help` şeklindedir. Testlerde yalnızca size sağlanan yalıtılmış adresi kullanın. Girişten önce hesabınıza atanmış cihaz sertifikasını yetkili cihazda hazır edin.
 
@@ -403,7 +403,7 @@ Bağlantı talebini, test sonucunu, etkin ölçümleri ve yüzdeleri paylaşma k
 
 ### Sayfayı seçin
 
-İnceleyicide review rolü ve atanmış izleme alan adları gerekir. İzleme bölümünde Tüm sayfalar veya Bağlantı talepleri görünümünü seçin. Sonraki ve İlk sayfa ile gezinin. Hizmet, kayıtlı kaynak ve bekleyen talep sayılarını karşılaştırın. Sayfayı incele seçeneğini açın. Süresi dolan hizmet veya alan adı doğrulaması uyarılarını ilerlemeden önce ele alın.
+İnceleyicide review rolü ve atanmış izleme alan adları gerekir. İzleme bölümünde Tüm sayfalar veya Bağlantı talepleri görünümünü seçin. Sonraki ve İlk sayfa ile gezinin. Hizmet, kayıtlı kaynak ve bekleyen talep sayılarını karşılaştırın. Varsa Hizmetleri gör bağlantısını açın. Hazır olmayan sayfalarda bağlantı görünmez. Süresi dolan hizmet veya alan adı doğrulaması uyarılarını ilerlemeden önce ele alın.
 
 ### Talebi kontrol edin
 

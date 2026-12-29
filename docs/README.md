@@ -2,7 +2,7 @@
 
 **For everyone joining UptimeFinch.** Which document controls a question? Start with the relevant path below. Each link points to the maintained definition or evidence. [Product brief](product/brief.md) · [Glossary](glossary.md) · [Repository](../README.md)
 
-**Turkish user guides.** [Customer onboarding and management](guides/customer-tr.md) · [Panel settings](guides/customer-workspace-tr.md#panel-tercihleri) · [Service monitoring and API](guides/customer-monitoring-tr.md) · [Admin operations](guides/admin-tr.md). The signed-in Admin guide follows the current menu in English and Turkish. Keep the [shared topics](../src/release/admin-guide-content.ts) in sync with the offline copy via `npm run docs:admin`. See [review and verification](evidence/portal-guides.md).
+**Turkish user guides.** [Customer onboarding and management](guides/customer-tr.md) · [Panel settings](guides/customer-workspace-tr.md#panel-tercihleri) · [Customer panel evidence](evidence/customer-panel.md) · [Service monitoring and API](guides/customer-monitoring-tr.md) · [Admin operations](guides/admin-tr.md). The signed-in Admin guide follows the current menu in English and Turkish. Keep the [shared topics](../src/release/admin-guide-content.json) in sync with the offline copy via `npm run docs:admin`. See [review and verification](evidence/portal-guides.md).
 
 **Start here.** [Current work and six phases](roadmap/current.md) · [Completed work](roadmap/completed-works.md) · [Deferred findings](roadmap/deferred-tasks.md) · [Release acceptance](roadmap/current.md#acceptance-register)
 

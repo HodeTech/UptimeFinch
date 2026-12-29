@@ -32,7 +32,7 @@
 
 - Yönetim Paneli’nde **Ekip erişimi** bölümünden platformu seçin. Tek bir durum sayfası için Genel bakış bölümündeki **Ekip erişimi** bağlantısını kullanın. Yöneticiler üyeleri e-posta adresiyle arayabilir, sayfa ve role göre süzebilir. Üyeler kendi rollerini ve davetlerini görür.
 - Yeni üyeden kendi hesabındaki **Hesap kodum** bölümünden kodunu paylaşmasını isteyin. **Üye davet et** ile kapsamı ve rolleri seçin. Mevcut üyede **Yönet → Rol ekle** yolunu izleyin. Tüm platformu seçerseniz yetkiler ileride açılacak sayfalarda da geçerli olur.
-- **İstekler** bölümünden onayı takip edin. Onaydan sonra alıcı **Davetlerim** bölümünden kabul eder. Davet e-postası gönderilmez. Tek sayfada yalnızca o sayfaya verilen roller kaldırılabilir. Platformdan gelen bir rol için **Tüm rolleri gör** bağlantısını kullanın.
+- **İstekler** bölümünden onayı takip edin. Onaydan sonra alıcı **Davetlerim** bölümünden kabul eder. İşlem e-postası kanalı açıksa onaydan sonra davet e-postası gönderilebilir. Kanal kapalıysa davet yalnızca panelden takip edilir. Tek sayfada yalnızca o sayfaya verilen roller kaldırılabilir. Platformdan gelen bir rol için **Tüm rolleri gör** bağlantısını kullanın.
 - **Görevler** bölümünde eksik yönetici, kurtarma sorumlusu ve yayıncı görevlerini kontrol edin. Rol değiştirirken erişimin sürmesi için önce yeni rolün kabul edilmesini bekleyin. Son onayla kaldırma hemen uygulanır ve kişinin açık oturumları kapanır.
 
 ## Hizmet başvurusu ve dil yönetimi · 25 Aralık 2026 · Master

@@ -8,7 +8,7 @@
 
 **Complete and merged.** [PR 9](../evidence/pr-9-remediation.md#merge-and-verification) brought `development` at `4a7012a` into Master at `9b3ad52` with an identical tree. The following items complete the local work recorded below. [External acceptance](phase06-continuity-and-production-acceptance.md) remains at 0/11.
 
-- [x] F06-01 to F06-05 and F06-11 · Merge the [capacity, monitoring and application changes](../evidence/phase06-execution.md#changes-and-independent-review). Preserve existing orders and the held shared profile.
+- [x] Local follow-up supporting F06-01 to F06-05 and F06-11 · Merge the [capacity, monitoring and application changes](../evidence/phase06-execution.md#changes-and-independent-review). Preserve existing orders and the held shared profile.
 - [x] F06-02 · Complete [M4f and REST v2 compatibility](../evidence/hodeconnect-m4f.md#reviewed-product-contract) after two reviews and fixes at `bbb3541` and `28e7d22`. Recheck the pinned contract and repeat the synthetic pairing on the merge with HodeConnect `5380b20`. Live dispatch remains held.
 - [x] F06-06 · Merge [reader, reservation, recovery and audit controls](../evidence/security-maintenance.md) at `e912106` and `8fbf73e`. Resolve all findings on the PR at `d2eb9a8` and `4a7012a`. Track the Master inventory, coverage import and owner UAT under [P1-UAT](current.md#acceptance-register).
 

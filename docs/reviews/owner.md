@@ -125,3 +125,9 @@ The [journey](../product/customer-journey.md), [decision proposal](../decisions/
 **27 December 2026, Istanbul · Cemil ILIK.** Replace the retired HodeConnect API with REST v2. Review the integration guides, existing email flows, delivery form and tests with independent agents. The [local results](../evidence/hodeconnect.md) cover UptimeFinch on development. Hosted access, provider approval, spending and real messages remain outside this change.
 
 **27 December 2026, Istanbul · Cemil ILIK.** Adapt UptimeFinch on development to HodeConnect M4f at `3d31831`. Verify against the pinned producer with synthetic recipients only and two independent review rounds. Keep existing sender choices, provider evidence requirements and the subscriber hold. No sibling changes, hosted connection, external delivery, deployment or publication. See the [local decision](../decisions/24-hodeconnect-m4f.md) and [qualification record](../evidence/hodeconnect-m4f.md).
+
+## Local design and UAT scope
+
+**29 December 2026, Istanbul · Local work.** The [design record](../evidence/appearance-themes.md) reports concept 16 for the website and portals and concepts 12, 16, 17 and 24 for reader choices. The record is the source for those numbers. The [earlier guide checkpoint](../evidence/portal-guides.md) predates the selection.
+
+The owner requested an end-to-end MVP review, a corrective action plan and local implementation of the [six findings](../evidence/uat-2026-12-29/remediation-plan.md). The subsequent [offline preview](theme-preview.md) request covers service-specific 30 and 90 day views, incidents, planned work and optional percentages. These requests authorize local work and synthetic checks only. [Numeric approval](../decisions/07-public-numeric-approval.md), participant acceptance, live delivery, deployment and public opening remain separate decisions.

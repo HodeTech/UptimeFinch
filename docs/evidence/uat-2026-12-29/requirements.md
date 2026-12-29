@@ -32,7 +32,7 @@
 
 ### F02-03 · Integrate M1 and reproduce the month
 
-[Source](../../roadmap/phase02-monitoring-history-and-api.md) · Replay the table below using both event order and reversed receipt order with fixed receipt timestamps. At N=20, one failure degrades and 16 failures give raw down. A complete zero bucket proves collection only. At t+120s include the receipt. Compare an independent run with receipt at t+121s. That evidence affects revised history only. Reject unseen revisions after t+24h.
+[Source](../../roadmap/phase02-monitoring-history-and-api.md) · Replay the [November 2026 inputs](../../../tests/release-metrics-month.ts) using both event order and reversed receipt order with fixed receipt timestamps. At N=20, one failure degrades and 16 failures give raw down. A complete zero bucket proves collection only. At t+120s include the receipt. Compare an independent run with receipt at t+121s. That evidence affects revised history only. Reject unseen revisions after t+24h.
 
 ### F02-04 · Detect automatically and notify the right people
 
@@ -187,7 +187,7 @@
 
 | ID | Prior state | Input still required at planning |
 | --- | --- | --- |
-| P1-UAT | Blocked | [PR 9 and Master quality gates](../../evidence/pr-9-remediation.md#merge-and-verification) passed. PR LCOV verified at 95.74%. Confirm [coverage import on Master](../../runbooks/journey.md#quality-and-release-evidence), triage the 501 branch findings and record owner UAT on the intended release. |
+| P1-UAT | Blocked | [PR 9 and Master quality gates](../../evidence/pr-9-remediation.md#merge-and-verification) passed. PR LCOV verified at 95.74%. Confirm [coverage import on Master](../../runbooks/journey.md#quality-and-release-evidence), triage the 501 Master findings at `9b3ad52` and the [PR 6](../../evidence/phase04-operations.md#merge-and-verification) and [PR 7](../../evidence/phase05-commerce.md#merge-and-verification) carryovers, and record owner UAT on the intended release. |
 | P1-HOST | Open | Comparable hosted runtime results, identity recovery and J01–J02 |
 | P2-PROOF | Open | Ownership, transfer, minimization and J03–J05 |
 | P3-TRANSPORT | Open | Authenticated handoff, isolated workers and outside observers |

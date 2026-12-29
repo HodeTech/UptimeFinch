@@ -4,6 +4,8 @@
 
 Use the run-local ordinal to look up a test from the [outcome register](results.md). The test name is the cross-revision search key.
 
+The [theme preview checks](../../reviews/theme-preview.md#verification-and-disposition) postdate `5db667a`. Run `npm run check:themes` separately. Its browser cases do not change the numbered baseline.
+
 ## 1 to 50
 
 ```text

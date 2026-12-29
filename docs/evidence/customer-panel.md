@@ -1,6 +1,6 @@
 # Customer management panel
 
-**29 December 2026 UTC · Local review on `development`.** This follows the [portal design](appearance-themes.md) and [customer operations](../roadmap/phase04-customer-and-support-operations.md) work. The [customer guide](../guides/customer-workspace-tr.md#panel-tercihleri) describes the controls. [Hosted acceptance](../roadmap/current.md) remains open.
+**29 December 2026 UTC · Historical development checkpoint `5db667a` before UAT corrections.** This follows the [portal design](appearance-themes.md) and [customer operations](../roadmap/phase04-customer-and-support-operations.md) work. The [customer guide](../guides/customer-workspace-tr.md#panel-tercihleri) describes the controls. [Hosted acceptance](../roadmap/current.md) remains open.
 
 ## Scope and decisions
 

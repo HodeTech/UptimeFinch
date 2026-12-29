@@ -1,6 +1,6 @@
 # Website, portals and status themes
 
-**29 December 2026 UTC · Local development, synthetic data.** The product owner selected concept 16 for the website, management and staff portals, and concepts 12, 16, 17 and 24 as customer choices. This extends [F03-01](../roadmap/phase03-branding-and-publishing.md#f03-01--publish-customer-branding) under the existing ownership and scope rules. [Customer instructions](../guides/customer-workspace-tr.md#marka-görünümünü-önizleyin-ve-uygulayın) cover selection, preview and reversal.
+**29 December 2026 UTC · Local development, synthetic data.** The [local design record](../reviews/owner.md#local-design-and-uat-scope) covers the selection of concept 16 for the website, management and staff portals, and concepts 12, 16, 17 and 24 as customer choices. This extends [F03-01](../roadmap/phase03-branding-and-publishing.md#f03-01--publish-customer-branding) under the existing ownership and scope rules. [Customer instructions](../guides/customer-workspace-tr.md#marka-görünümünü-önizleyin-ve-uygulayın) cover selection, preview and reversal.
 
 ## Authority and representation
 
@@ -27,6 +27,8 @@ Two readers opened the same generated roots from a synthetic Launch fixture. The
 [Regression fixtures](../../tests/release-brand.test.ts) also exercise legacy forms, malformed and duplicate inputs, rollback, shared updates, Scale overrides, another owner and readback after publication. A duplicate form field returns 400 and an unsupported selection returns 422. Layout changes alone can require shared publication. The default is omitted to preserve compatibility with existing projections. [Browser checks](../../scripts/check-release.ts) exercise the four private previews and the live HTML path with synthetic data only.
 
 ## Verification on 29 December 2026
+
+Historical intermediate measurements before the [customer panel checkpoint](customer-panel.md). No separate immutable revision was recorded for 966 tests and 189 scans. For the later offline demo see the [theme preview](../reviews/theme-preview.md).
 
 - `npm run check` passed type checking, lint and 966 tests. The standalone website passed 19 tests.
 - `npm run check:release` passed 189 automated accessibility scans, including private layout previews with enlarged text. The website checks covered 18 static pages at 320 and 1280 CSS pixels. The preview frames retained their 320 and 1360 pixel viewports.

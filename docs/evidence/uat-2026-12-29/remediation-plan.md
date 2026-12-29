@@ -1,6 +1,6 @@
 # UAT corrective action plan · 29 December 2026 UTC
 
-**Baseline** — Development `5db667a1bf1dfe2d1416eed8a862237b97dc0895`. [Original decisions](report.md) and [97 case results](results.md) remain a record of the earlier build. The user delegated local remediation and retest of all six findings. Follow [owner scope](../../reviews/owner.md), [phase 04](../../roadmap/phase04-customer-and-support-operations.md), [phase 05](../../roadmap/phase05-billing-and-commercial-operations.md) and [phase 06](../../roadmap/phase06-continuity-and-production-acceptance.md). No deployment, real identity or recipient, provider, purchased service or sibling edit.
+**Baseline** — Development `5db667a1bf1dfe2d1416eed8a862237b97dc0895`. [Original decisions](report.md) and [97 case results](results.md) remain a record of the earlier build. The [owner](../../reviews/owner.md#local-design-and-uat-scope) delegated local remediation and retest of all six findings. Follow [owner scope](../../reviews/owner.md), [phase 04](../../roadmap/phase04-customer-and-support-operations.md), [phase 05](../../roadmap/phase05-billing-and-commercial-operations.md) and [phase 06](../../roadmap/phase06-continuity-and-production-acceptance.md). No deployment, real identity or recipient, provider, purchased service or sibling edit.
 
 ## Implementation order and exit conditions
 

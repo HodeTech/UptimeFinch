@@ -13,6 +13,8 @@
 
 ## Correction and evidence by finding
 
+<a id="uat-01"></a>
+
 ### UAT-01 · Restricted reader · F04-05 and R15
 
 The [reader](../../../src/release/restricted/reader.ts) used a global no-referrer policy. Native form posts from the signed-in page lost the origin required by the receiver. Apply the same-origin referrer policy on the authenticated page containing the forms only. The browser may send the referring page inside this origin. The original policy remains on the terminal document. The existing exact-origin check, anti-forgery token, authentication, grant, freshness, cache and one-time rules remain in place.
@@ -20,6 +22,8 @@ The [reader](../../../src/release/restricted/reader.ts) used a global no-referre
 - Repeated [RR-01](reader.md) using local HTTPS, the synthetic signed identity flow and ordinary browser submissions. Chromium 159 and WebKit 27.2 each ran EN and TR with scripts on and off. No injected origin or outside traffic. All eight runs passed 30 checks each.
 - In each run an approved export returned 200 with the expected data, consumed its authorization and disappeared after reload. Sign-out and emergency withdrawal each returned 303 and led to the appropriate translated 200 page. The affected page and attachment then returned 403. Withdrawal covered the viewer and custodian. A separate organization remained readable.
 - The [request-level tests](../../../tests/release-restricted.test.ts) rejected an invalid origin and missing proof without ending valid access, denied repeat export, checked owner revocation, replacement grants and stale restore. The [permanent browser tests](../../../scripts/check-customer.ts) reuse a [synthetic signed fixture](../../../tests/support/restricted.ts) and exercise the native browser forms. Their intercepted redirects check location. The separate HTTPS matrix followed the actual redirects.
+
+<a id="uat-02"></a>
 
 ### UAT-02 · Equivalent applications · F04-02 and J03
 
@@ -39,11 +43,15 @@ The modern bilingual wizard included an explicit default audience. An equivalent
 
 The last two rows were separate controls. All five named tests passed on each revision. The producer is private Admissions preview. Consumers are the saved draft, review and submission handlers. No v1 schema, new field, public reader, map, measurement, actor scope, unit, retention, fee or duplicate-operation rule changed. The optional representation already existed. Preserve all historical records. No migration, bulk rewrite or reader upgrade is required for this change. Keep the [existing contract](../../reference/contracts.md) and [integration agreement](../../integrations/relavium.md). The two synthetic onboarding maps were `review-map-one` and `classroom-fixture-one`. No sibling producer was cut over.
 
+<a id="uat-03"></a>
+
 ### UAT-03 · Management guide · F04-02
 
 The [guide](../../../src/release/help.ts) previously used an unconditional application fallback when support cases were unavailable. It now uses only destinations the guide offers for that profile. Pilot users retain contact guidance. Operations users can open applications and their available support tools. See the [guide regression](../../../tests/release-experience.test.ts).
 
 EN and TR pilot crawls each covered 12 chapters and 42 distinct local paths. Operations covered 14 chapters and 47 paths per language. Search, no results, clear, settings and in-scope links had no failed destinations, language mismatch or width overflow. Eight additional keyboard journeys covered each profile and language with scripts enabled at 1360 px and disabled at 320 px. Enter opened the topic, Back returned to the guide, the pilot omitted the unavailable action, and the operations destination returned 200. The held shared profile stayed closed.
+
+<a id="uat-04"></a>
 
 ### UAT-04 · Team invitation · F04-04
 
@@ -51,17 +59,21 @@ The form promised no email regardless of configuration. The [editor](../../../sr
 
 The three browser fixtures saw zero eligible invitations after one decision. Two enabled fixtures each saw exactly one eligible invitation after the second decision. The disabled fixture saw none. [Team regressions](../../../tests/release-team.test.ts) cover disabled, draining and enabled wording, suppression on early acceptance, grants, seats and revocation. Separate REST v2 tests used a synthetic sink. Eligibility does not prove delivery to a real mailbox.
 
+<a id="uat-05"></a>
+
 ### UAT-05 · Estimate and acknowledgment · F05-04
 
 The [quote forms](../../../src/release/commerce/quotes.ts) previously posted to a bare billing path. Issue and acknowledgment now use the existing zone-preserving helper. The [commerce tests](../../../tests/release-commerce.test.ts) check the Turkish Scale forms, a 422 validation return, explicit Tokyo redirects and repeat confirmation.
 
 The delegated customer saw the expected Team amounts of 5,900 and 4,425 USD cents. Both estimates kept Tokyo after acknowledgment. Synthetic statement reconciliation, limited statement visibility and sponsored controls passed. An additional 12 runs covered EN and TR, explicit Tokyo, saved Tokyo and default Istanbul at 23:59 on 5 January and 00:01 on 6 January 2027 local fixture time. The deadline and zone matched before submission, after the return and after reload. Each had one acceptance. The stored term, UTC issue and acceptance instants stayed unchanged. Finance continued to show the UTC reference.
 
+<a id="uat-06"></a>
+
 ### UAT-06 · Demo history · R09
 
 The [history tooltip](../../../website/site.css) required an unbroken line even while hidden. It now fits its track and wraps. No clipping or horizontal scrolling was used to suppress the symptom. A [browser regression](../../../scripts/check-customer.ts) exercises Home, 15 arrow steps, End, the accessible value and Escape at 320 px with 200% text.
 
-Chromium and WebKit each checked three builds (preview, journey and applications), both languages, scripts enabled and disabled, five widths at 200% text (320, 360, 375, 390 and 412 px) and 1360 px at 100%. Resources were delayed and reduced motion enabled. All 144 page widths matched their viewports. In the two interactive builds 144 first, middle and last labels stayed inside the track, matched their accessible values and had no internal overflow. Escape hid the label 48 times. The applications build and script-free versions were layout controls.
+Chromium and WebKit each checked three builds (preview, journey and applications), both languages, scripts enabled and disabled, five widths at 200% text (320, 360, 375, 390 and 412 px) and 1360 px at 100%. Resources were delayed and reduced motion enabled. All 144 page widths matched their viewports. Across the two interactive builds with scripting enabled, 48 page visits (2 engines × 2 builds × 2 languages × 6 sizes) produced 144 checks. The first, middle and last labels stayed inside the track, matched their accessible values and had no internal overflow. Escape hid the label 48 times. The applications build and script-free versions were layout controls.
 
 ## Revisions and reproducibility
 

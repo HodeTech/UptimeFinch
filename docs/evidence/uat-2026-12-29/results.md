@@ -2,6 +2,8 @@
 
 [Decision and findings](report.md) · [Planned actions and acceptance criteria](cases.md) · [Phase and external decisions](gates.md) · [Execution diary](log.md)
 
+**Baseline only · `5db667a`.** The original 90 passes do not establish acceptance on `cef4cd4` or later revisions. Only the [seven failed scenarios](remediation.md) were retested as a group. Re-run the full campaign on the selected candidate, including adjacent W01–09, A01, A03, A08, C09, C11, D12, D14–15 and I07. The browser completion assessment is partial for I06, I08, A11 and A12. Their original pass counts refer only to the controls actually exercised.
+
 Each row counts once, including a failed row where other controls passed. Read the [plan](plan.md#acceptance-rules) for statuses. The outcome is for the local product behavior. External authorities and human acceptance have their own registers. A supporting test number is the ordinal in [the automated check index](checks.md). Reference simulations, release handlers and native browser evidence have different reach. The linked notes specify which path ran. Profiles, languages and scripts were sampled as described there. No claim of full combinatorial or human coverage follows.
 
 | Area | Total | Pass | Fail | Partial | Blocked | Not run |
@@ -41,9 +43,9 @@ Each row counts once, including a failed row where other controls passed. Read t
 | I03 | Pass | QR displayed and manual authenticator entry completed. One account per journey. Physical scan unverified. | [customer](customer.md) |
 | I04 | Pass | Replaced backup proof and re-enrollment worked after ending sessions. Tests 111 and 229–236. | [customer](customer.md) |
 | I05 | Pass | Virtual passkey worked. Five-minute freshness and idle cutoff confirmed in browser. Test 228 covers absolute expiry. | [customer](customer.md) |
-| I06 | Pass | Signed offline identity and two-custodian recovery fixtures passed. Tests 193, 224–225 and 230–233. No hosted issuer. | [checks](checks.md) |
+| I06 | Pass | **Partial browser evidence.** Signed offline identity and two-custodian recovery fixtures passed. Tests 193, 224–225 and 230–233. No hosted issuer. | [checks](checks.md) |
 | I07 | Pass | Local issuer and metadata controls passed. Private sign-in succeeded. Post-login failures tracked under C12–13. | [customer](customer.md) · [reader](reader.md) · [checks](checks.md) |
-| I08 | Pass | Both pilot sessions expired at 30 minutes. Device and invitation checks passed, including 227 and 375–377. | [website](website.md) · [execution](execution.md) |
+| I08 | Pass | **Partial browser evidence.** Both pilot sessions expired at 30 minutes. Device and invitation checks passed, including 227 and 375–377. | [website](website.md) · [execution](execution.md) |
 
 ## Application and checkout
 
@@ -59,8 +61,8 @@ Each row counts once, including a failed row where other controls passed. Read t
 | A08 | Pass | Two rounds of edits and repeat submissions left one current task, obsolete forms returned 409. Final decline left no workspace in both languages. | [workforce](workforce.md) · [checks](checks.md) |
 | A09 | Pass | Proof, separate votes and interrupted placement passed. Tests 247–256. DNS was simulated. | [workforce](workforce.md) · [checks](checks.md) |
 | A10 | Pass | One private workspace, no public claim. Placement and renewal controls passed in 248–255 and 859. | [workforce](workforce.md) · [checks](checks.md) |
-| A11 | Pass | Reassignment, lineage, shared hosting, replay and restoration passed in 110, 251, 257 and 856. | [checks](checks.md) |
-| A12 | Pass | Pilot setup, return, two reviews and invalid proof in 919–924, 940, 949. Pilot uses return for changes, with no terminal decline action. | [execution](execution.md) · [checks](checks.md) |
+| A11 | Pass | **Partial browser evidence.** Reassignment, lineage, shared hosting, replay and restoration passed in 110, 251, 257 and 856. | [checks](checks.md) |
+| A12 | Pass | **Partial browser evidence.** Pilot setup, return, two reviews and invalid proof in 919–924, 940, 949. Pilot uses return for changes, with no terminal decline action. | [execution](execution.md) · [checks](checks.md) |
 
 ## Customer management
 

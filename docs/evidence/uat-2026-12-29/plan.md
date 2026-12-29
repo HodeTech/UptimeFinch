@@ -1,6 +1,6 @@
 # MVP user acceptance plan · 29 December 2026
 
-**Candidate** — UptimeFinch development `5db667a1bf1dfe2d1416eed8a862237b97dc0895`, dated in UTC. This plan covers the release package, all marketing profiles and the earlier local demonstration flows. Product and release owners retain acceptance. The run is an agent-led synthetic rehearsal under [owner direction](../../reviews/owner.md) and [repository scope](../../../AGENTS.md).
+**Candidate** — UptimeFinch development `5db667a1bf1dfe2d1416eed8a862237b97dc0895`, dated in UTC. This plan covers the release package, all marketing profiles and the earlier local demonstration flows. Product and release owners retain acceptance. The run is an agent-led synthetic rehearsal under [owner direction](../../reviews/owner.md#local-design-and-uat-scope) and [repository scope](../../../AGENTS.md).
 
 ## Scope and sequence
 
