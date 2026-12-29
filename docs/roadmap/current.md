@@ -4,6 +4,10 @@
 
 **Local follow-up · 29 December 2026, Istanbul.** [Website and portal redesign with four owner-selectable reader themes](../evidence/appearance-themes.md) extends F03-01 on `development`. The [customer settings review](../evidence/customer-panel.md) also covers page selection, application progress and display preferences. Reader compatibility must be checked before deployment. Hosted gates remain open.
 
+**Local retest · 29 December 2026, Istanbul.** The [action plan](../evidence/uat-2026-12-29/remediation-plan.md) addressed all six findings on a local candidate based on development `5db667a`. All [seven affected cases](../evidence/uat-2026-12-29/remediation.md) passed their targeted retests. The earlier 90 passes apply to the original run. Release remains held for [P1-UAT](#acceptance-register) and independent decisions.
+
+**Local acceptance · 29 December 2026, Istanbul.** The [MVP rehearsal](../evidence/uat-2026-12-29/report.md) on development `5db667a` recommends a hold. Seven of 97 local cases failed across six findings, including restricted-reader sign-out, emergency withdrawal and approved export. [P1-UAT](#acceptance-register) and all external decisions remain outstanding.
+
 **In progress · [F06-01](phase06-continuity-and-production-acceptance.md#f06-01--choose-the-runtime-from-measurements).** Platform and the host owner need a fresh, uninterrupted [72-hour baseline](../runbooks/shared-cx33.md#continuous-sampling) from the verified collector on the intended volume. The [26 December read-only observation](../evidence/phase06-execution.md#external-evidence-and-next-actions) used a separate system collector. Reconcile the installation history, compare hosted runtimes and confirm isolation, recovery capacity and duty coverage within zero incremental spend.
 
 [End-to-end phase review](../evidence/phase-model-review.md) · [Completed work](completed-works.md) · [Deferred findings](deferred-tasks.md) · [Feature inventory in Turkish](../reviews/product-capabilities-tr.md) · [Verification cases](../evidence/verification.md) · [Release procedure](../runbooks/release.md)
