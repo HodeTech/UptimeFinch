@@ -25,7 +25,7 @@
 
 ## Evidence corrections
 
-The seven inline requests are covered by the [PR 9 pairing](pr-9-remediation.md#merge-and-verification), [linked baseline failures](uat-2026-12-29/gates.md#phase-comparison), [November input](../../tests/release-metrics-month.ts), [coupon heading](../guides/customer-start-tr.md#coupon-types), [dated preference contract](../reference/access.md) and [roadmap](../roadmap/current.md#acceptance-register). P1-UAT includes PR 6 and PR 7 carryovers. The journal remains v4 and still needs a separate compatibility check. No migration was introduced.
+The seven inline requests are covered by the [PR 9 pairing](pr-9-remediation.md#merge-and-verification), [linked baseline failures](uat-2026-12-29/gates.md#phase-comparison), [November input](../../tests/release-metrics-month.ts) in both the [requirement](uat-2026-12-29/requirements.md#f02-03--integrate-m1-and-reproduce-the-month) and [phase](../roadmap/phase02-monitoring-history-and-api.md#f02-03--integrate-m1-and-reproduce-the-month), [coupon heading](../guides/customer-start-tr.md#coupon-types), [dated preference contract](../reference/access.md) and [roadmap](../roadmap/current.md#acceptance-register). P1-UAT includes PR 6 and PR 7 carryovers. The journal remains v4 and still needs a separate compatibility check. No migration was introduced.
 
 | Observation | Tests | Accessibility scans |
 | --- | ---: | ---: |
@@ -50,7 +50,7 @@ The 97-case run at `5db667a` recorded 90 passes and seven failures across six fi
 | S7721, S7723, S7765, S7778 | 7 | Corrected helper placement, error construction, collection operations and membership checks |
 | S9383 | 1 | Provided both completion and rejection handling for font readiness |
 
-The next analysis closed 38 original records. It kept three open and added six. The follow-up simplified the remaining guide, settings and preview logic, replaced in-place sorting with an exact set comparison, extracted session validation, separated the pending count label and restored the trusted TLS tool path. New duplication fell to 0.1%. The [quality gate](https://sonarcloud.io/dashboard?id=HodeTech_StatusTide&pullRequest=10) and open issue list must refer to the same revision.
+The next analysis closed 38 original records. It kept three open and added six. The follow-up simplified the remaining guide, settings and preview logic, replaced in-place sorting with an exact set comparison, extracted session validation, separated the pending count label and restored the trusted TLS tool path. New duplication fell to 0.1%. The [quality gate at `ccc44c7`](https://github.com/HodeTech/UptimeFinch/runs/162848322293) passed. At that revision all 47 distinct records, including every original key, were closed with resolution `FIXED`. No unresolved findings or security hotspots remained. Reliability, security and maintainability each received A. For a later head, compare its commit with the [PR analysis](https://sonarcloud.io/dashboard?id=HodeTech_StatusTide&pullRequest=10) before relying on these results.
 
 ### Existing Master findings
 
@@ -84,6 +84,6 @@ Nine original locations intersect changed lines in Help, navigation, workspace l
 | `npm run build:production`, `bash infra/release/verify.sh production`, `npm run check:shared` | Both isolated verifiers passed on 59-file production and 54-file shared bundles, including startup holds, rollback and recovery. |
 | `npm run test:month` | All 43,200 finalized minutes passed in the separate November replay during this review. The [test input](../../tests/release-metrics-month.ts) and production measurement code were unchanged. |
 
-The first clean run at `11b1417` still had the old guide files. Both guide failures cleared with `8a05f57`. The [gate at `64485a9`](https://github.com/HodeTech/UptimeFinch/runs/162846071955) passed with one remaining complexity finding. The follow-up separated the team destination in [customer settings](../../src/release/customer-settings.ts). All 36 focused settings, experience and team tests passed. Use the current PR head for final gate, issue and packaging results.
+The first clean run at `11b1417` still had the old guide files. Both guide failures cleared with `8a05f57`. The [gate at `64485a9`](https://github.com/HodeTech/UptimeFinch/runs/162846071955) passed with one remaining complexity finding. The follow-up separated the team destination in [customer settings](../../src/release/customer-settings.ts). All 36 focused settings, experience and team tests passed. A clean copy at `ccc44c7` also passed type checking, lint, all 981 tests and both package verifiers.
 
 **Still held.** No public activation, production notices, live probes, provider qualification, sibling changes or participant sign-off. No repeat of the complete 97-case campaign or the paired HodeConnect qualification. Keep F06 external acceptance at 0 of 11. Recheck the full candidate before promotion. For rollback revert the dependent guide, code and test changes together, rebuild both profiles and rerun the affected checks. No data migration or change to installed settings is required.
