@@ -314,19 +314,20 @@ export function help(c: Context, store: Store) {
       ? '/sources'
       : article && guide?.links.get(article[0]);
   const supportPath = guide?.links.get('support');
-  const helpPath = supportPath ?? '/applications';
+  const helpPath = supportPath ?? guide?.links.get('apply');
+  const inlineHelp = !!helpPath && destination === helpPath;
   const helpLabel = supportPath
     ? tr('View support cases', 'Destek taleplerini aç')
     : tr('View applications', 'Başvuruları aç');
   const support =
-    link(c, helpPath, helpLabel, destination === helpPath) +
+    (helpPath ? link(c, helpPath, helpLabel, inlineHelp) : '') +
     (supportPath
       ? ''
       : ` <a href="https://uptimefinch.com/${tr('contact', 'iletisim')}.html?topic=general">${tr('Contact support', 'Destek ekibine ulaşın')}</a>`);
   const steps = article
     ? `<section class="chapter"><div class="eyebrow">${tr('Guide', 'Rehber')} · ${Math.max(0, current) + 1} / ${matches.length}</div>
     <h2>${article[1]}</h2><p>${article[2]}</p><div class="tip"><strong>${tr('Good to know', 'İpucu')}</strong><p>${article[3]}</p></div>
-    <div class="doc-links">${destination === helpPath ? support : destination ? link(c, destination, tr('Open this section', 'Bölümü aç'), true) : ''} ${link(c, '/', tr('Open overview', 'Genel bakışa dön'))}
+    <div class="doc-links">${inlineHelp ? support : destination ? link(c, destination, tr('Open this section', 'Bölümü aç'), true) : ''} ${link(c, '/', tr('Open overview', 'Genel bakışa dön'))}
     ${next ? `<a href="${route(next[0])}">${next[1]} →</a>` : ''}</div></section>`
     : `<section><h2>${tr('No matching topics.', 'Eşleşen konu yok.')}</h2><p>${tr('Try a shorter phrase or clear the search.', 'Daha kısa bir sözcük deneyin veya aramayı temizleyin.')}</p></section>`;
   const alternate = tr('tr', 'en');
@@ -336,7 +337,7 @@ export function help(c: Context, store: Store) {
       c,
       'management',
       tr('Management guide', 'Yönetim rehberi'),
-      `<div class="manual">${aside}<div>${steps}${destination === helpPath ? '' : '<p>' + support + '</p>'}</div></div>`,
+      `<div class="manual">${aside}<div>${steps}${inlineHelp ? '' : '<p>' + support + '</p>'}</div></div>`,
       user,
       false,
       localeLink

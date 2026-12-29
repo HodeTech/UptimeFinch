@@ -203,6 +203,8 @@ export function restrictedReader(store: Store) {
         '</h1>' +
         action('/hold/' + b.id, tr('Withdraw page and all grants', 'Sayfayı ve tüm izinleri geri çek'));
     const switchLanguage = '<a href="?lang=' + tr('tr', 'en') + '">' + tr('Türkçe', 'English') + '</a>';
+    // Native form POSTs need the page origin. Keep referrers confined to this reader.
+    c.header('referrer-policy', 'same-origin');
     return screen(c, switchLanguage + content + action('/logout/' + b.id, tr('Sign out', 'Oturumu kapat')));
   });
   app.get('/attachment/:id', (c) => {

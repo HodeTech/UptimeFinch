@@ -31,6 +31,7 @@ import {
   readCandidate,
   recheck,
   validateProposal,
+  visitorLanguages,
   type Candidate,
 } from './proposal.ts';
 import { activate, checkApproval, checkOwnership, mayReview, placement, review, sync, task } from './review.ts';
@@ -291,7 +292,8 @@ async function applicant(c: Context, store: Store) {
         if (f.has('rows'))
           retainedRows = Array.from({ length: rows }, (_, i) => i).filter((i) => f.get('remove' + i) !== 'on');
       }
-      // Canonicalize sets at preview only. Never reorder an already witnessed candidate.
+      // Only new previews materialize the default audience. Previously reviewed bytes must stay intact.
+      d.audience ??= { languages: visitorLanguages(d), names: {} };
       for (const service of d.manifest.components) service.dependsOn.sort(compareIdentifiers);
       const proposal = validateProposal(store, a, d);
       return c.html(confirm(c, user, a, proposal.d, proposal.digest));

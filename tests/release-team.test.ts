@@ -157,6 +157,20 @@ function fixture(t: TestContext) {
   };
 }
 
+test('the invitation explains portal acceptance and the configured email channel in both languages', async (t) => {
+  const { store, http } = fixture(t);
+  const invite = async (lang: string) =>
+    (await http('owner', '/team?domain=' + domain + '&view=invite&lang=' + lang)).text();
+  assert.match(await invite('en'), /No invitation email is scheduled/u);
+  assert.match(await invite('tr'), /Davet e-postası planlanmaz/u);
+  operationsMail(store);
+  assert.match(await invite('en'), /may receive an invitation email after approval/u);
+  assert.match(await invite('tr'), /Onaydan sonra alıcıya davet e-postası gönderilebilir/u);
+  store.config.hodeConnect!.operations!.mode = 'drain';
+  assert.match(await invite('en'), /No invitation email is scheduled/u);
+  assert.match(await invite('tr'), /Davet e-postası planlanmaz/u);
+});
+
 test('HodeConnect sends one invitation only after both approvals and stops on acceptance', async (t) => {
   const { store, accepted, change, proposal } = fixture(t);
   const mail = operationsMail(store);

@@ -4,11 +4,11 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { release } from './support/release.ts';
-import { acceptOwner } from '../src/release/admissions/entry.ts';
+import { acceptOwner, termsRevision } from '../src/release/admissions/entry.ts';
 import { fixture, reviewers, nonce, hidden } from './support/admissions.ts';
 import { day, minute, origins, Store } from '../src/release/core.ts';
 import { validateAdmissions } from '../src/release/admissions/validate.ts';
-import type { Candidate } from '../src/release/admissions/proposal.ts';
+import { recheck, validateProposal, visitorLanguages, type Candidate } from '../src/release/admissions/proposal.ts';
 import { validateTerms } from '../src/release/operations/terms.ts';
 import { Continuity } from '../src/release/operations/continuity.ts';
 
@@ -100,6 +100,58 @@ test('Wizard and UTF-8 v1 import agree for all plans and locales, invalid import
       validateAdmissions(store.db.raw, store.config.secret);
     }
 });
+test('current wizard and v1 import preserve the same bilingual candidate across plans and languages', async (t) => {
+  for (const plan of ['launch', 'team', 'scale'] as const)
+    for (const primary of ['en', 'tr'] as const) {
+      const app = await fixture(release(t, true), 'person@example.test', plan);
+      const fields = { ...app.fields, ...app.data(), primary, rows: '1' };
+      const template = JSON.parse(app.get().candidate).manifest as Candidate['manifest'];
+      template.page.productName = template.page.titles.en = template.page.titles.tr = fields.title;
+      const label = 'ş'.repeat(240);
+      template.components[0]!.labels.tr = label;
+      const json = JSON.stringify(template);
+      const manifest = new File([json, ' '.repeat(65536 - Buffer.byteLength(json))], 'input.json');
+      const imported = await app.raw({ ...fields, manifest, action: 'import' });
+      assert.equal(imported.status, 200);
+      const review = await imported.text();
+      const wizard = { ...fields, en0: 'API', tr0: label, kind0: 'manual', action: 'preview' };
+      const preview = await app.raw({ ...wizard, show_en: 'on', show_tr: 'on' });
+      assert.equal(preview.status, 200);
+      const html = await preview.text();
+      for (const key of ['digest', 'candidate']) assert.equal(hidden(html, key), hidden(review, key));
+      const single = await app.raw(wizard);
+      assert.equal(single.status, 200);
+      assert.notEqual(hidden(await single.text(), 'digest'), hidden(review, 'digest'));
+    }
+});
+
+test('previously reviewed v1 applications keep their original bytes through save and submission', async (t) => {
+  const env = release(t, true);
+  const app = await fixture(env);
+  const current = app.get();
+  const legacy = { ...JSON.parse(current.candidate), ...app.fields } as Candidate;
+  assert.equal(legacy.audience, undefined);
+  const { candidate, digest } = validateProposal(env.store, current, legacy);
+  assert.equal(Object.hasOwn(JSON.parse(candidate), 'audience'), false);
+  const saved = await app.raw({ ...app.data(), action: 'save', candidate, digest, terms: termsRevision });
+  assert.equal(saved.status, 303);
+  const checkLegacy = () => {
+    const existing = app.get();
+    assert.equal(existing.candidate, candidate);
+    assert.equal(existing.digest, digest);
+    assert.deepEqual(visitorLanguages(recheck(env.store, existing)), ['en', 'tr']);
+    validateAdmissions(env.store.db.raw, env.store.config.secret);
+  };
+  checkLegacy();
+  const preview = await app.upload(JSON.stringify(legacy.manifest));
+  assert.equal(preview.status, 200);
+  const next = JSON.parse(hidden(await preview.text(), 'candidate')) as Candidate;
+  assert.deepEqual(next.audience, { languages: ['en', 'tr'], names: {} });
+  checkLegacy();
+  await app.submit();
+  checkLegacy();
+});
+
 test('Multipart imports recognize full boundary lines across chunks and preserve boundary-like labels', async (t) => {
   const env = release(t, true);
   const app = await fixture(env);

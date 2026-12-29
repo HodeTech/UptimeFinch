@@ -56,6 +56,11 @@ test('The guide keeps the chosen chapter and search within the signed-in workspa
   const missing = await (await owner.get('/help?lang=tr&q=%3Cb%3E')).text();
   assert.match(missing, /Eşleşen konu yok/);
   assert.doesNotMatch(missing, /<b>/);
+  for (const body of [html, search, missing, await (await owner.get('/help?lang=en')).text()]) {
+    assert.doesNotMatch(body, /href="\/applications/u);
+    assert.match(body, /(?:contact|iletisim)\.html\?topic=general/u);
+    assert.doesNotMatch(body, /href="\/support/u);
+  }
 });
 
 test('A long announcement never pushes an incident below its text', () => {

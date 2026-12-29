@@ -161,11 +161,26 @@ test('negotiated estimate requires a current finance scope and explicit billing 
   db.run("INSERT INTO team_grant VALUES(?,'',?,'billing',1,'billing')", [a, other.principal]);
   db.run("INSERT INTO team_vote VALUES('billing',1,?,'session','customer',?)", [voter.principal, now]);
   db.run("INSERT INTO team_receipt VALUES(?,'accept','digest','billing','accept',?)", [other.principal, now]);
-  const markup = await (await finance.get(route(a))).text();
+  const zone = '&zone=Asia/Tokyo&lang=tr';
+  const target = (html: string, action: string) => {
+    const block = html.split('<form ').find((f) => f.includes('value="' + action + '"'));
+    assert.ok(block);
+    const url = block.match(/action="([^"]+)"/u)?.[1]?.replaceAll('&amp;', '&');
+    assert.equal(url, '/billing?zone=Asia/Tokyo&lang=tr');
+    return url;
+  };
+  const markup = await (await finance.get(route(a) + zone)).text();
+  const issueAt = target(markup, 'quote');
   const operation = hidden(markup, 'operation'),
     authority = hidden(markup, 'authority');
   const request = { domain: a, operation, authority, action: 'quote', version: '0', cents: '22550' };
-  assert.equal((await finance.post('/billing', request)).status, 303);
+  const invalid = await finance.post(issueAt, { ...request, cents: '100' });
+  assert.equal(invalid.status, 422);
+  assert.equal(target(await invalid.text(), 'quote'), issueAt);
+  assert.equal(db.get('SELECT 1 FROM commercial_quote'), undefined);
+  const issued = await finance.post(issueAt, request);
+  assert.equal(issued.status, 303);
+  assert.equal(issued.headers.get('location'), route(a) + zone);
   assert.equal((await finance.post('/billing', request)).status, 303);
   assert.equal((await finance.post('/billing', { ...request, cents: '100' })).status, 409);
   const html = await (await other.get(route(a))).text();
@@ -173,7 +188,10 @@ test('negotiated estimate requires a current finance scope and explicit billing 
   assert.doesNotMatch(await (await owner.get(route(a))).text(), /225\.50/u);
   const accept = { domain: a, quote: hidden(html, 'quote'), action: 'agree' };
   assert.equal((await owner.post('/billing', accept)).status, 403);
-  assert.equal((await other.post('/billing', accept)).status, 303);
+  const agreeAt = target(await (await other.get(route(a) + zone)).text(), 'agree');
+  const agreed = await other.post(agreeAt, accept);
+  assert.equal(agreed.status, 303);
+  assert.equal(agreed.headers.get('location'), route(a) + zone);
   assert.equal((await other.post('/billing', accept)).status, 303);
   assert.equal(db.all('SELECT * FROM quote_acceptance').length, 1);
   validateCommerce(db.raw);

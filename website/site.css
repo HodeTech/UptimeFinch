@@ -181,7 +181,7 @@ body:where(.home, .interior:has(.page-intro))::before { content:""; position:abs
 .bars .unknown { background: repeating-linear-gradient(#87959c 0 4px,#fffefa 4px 6px) }
 .history input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: crosshair }
 .history:focus-within { outline: 2px solid var(--pine); outline-offset: 3px; border-radius: 3px }
-.tip { visibility: hidden; position: absolute; bottom: calc(100% + .55rem); white-space: nowrap; font-size: .84rem; font-weight: 500; padding: .35rem .65rem; border-radius: .45rem; color: white; background: var(--ink); pointer-events: none }
+.tip { visibility: hidden; position: absolute; bottom: calc(100% + .55rem); width: max-content; max-width: 100%; overflow-wrap: anywhere; font-size: .84rem; font-weight: 500; padding: .35rem .65rem; border-radius: .45rem; color: white; background: var(--ink); pointer-events: none }
 .tip[data-align="start"] { left: 0 }
 .tip[data-align="center"] { left: 50%; transform: translateX(-50%) }
 .tip[data-align="end"] { right: 0 }
