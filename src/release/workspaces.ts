@@ -1,4 +1,4 @@
-import { dashboardPages, editorialTools } from './customer-access.ts';
+import { canCustomize, dashboardPages, editorialTools, pageLive } from './customer-access.ts';
 import { applicationProgress } from './admissions/views.ts';
 import { inboxCount } from './team/requests.ts';
 import { teamPath } from './team/controls.ts';
@@ -90,6 +90,7 @@ export function overview(c: Context, store: Store, user: Actor) {
         ${roles.has('billing') ? link(c, '/billing', tr('Plan and billing', 'Paket ve faturalama')) : ''}
         ${roles.has('support') ? link(c, '/support', tr('Support', 'Destek')) : ''}
         ${roles.has('privacy') ? link(c, '/migration', tr('Import and export', 'Veri aktarımı')) : ''}</div></section>` : '';
+      if (user.enterpriseLinked) return inbox + access + guide;
       if (progress) return inbox + progress + access;
       return (
         inbox + access +
@@ -115,8 +116,15 @@ export function overview(c: Context, store: Store, user: Actor) {
       <ol class="milestones"><li>${tr('Account verified', 'Hesap doğrulandı')}</li><li>${tr('Page setup', 'Sayfa kurulumu')}</li><li>${tr('DNS and review', 'DNS ve inceleme')}</li><li>${tr('Publication', 'Yayın')}</li></ol>`;
   }
   const canOpen = (row: (typeof rows)[number]) =>
-    row.state === 'active' && row.verified <= store.now && row.until > store.now && authorized(store,row);
-  const held = store.onHold();
+    row.state === 'active' && pageLive(store, row, row.until);
+  const ownerLinks = (r: (typeof rows)[number]) => {
+    if (r.owner !== user.id || !canOpen(r)) return '';
+    const brand = canCustomize(store, r.setupPlan, r.plan)
+      ? link(c, '/brand?id=' + r.id, tr('Theme and branding', 'Tema ve marka') + ' →')
+      : '';
+    const pending = r.pending ? ' · ' + r.pending + tr(r.pending === 1 ? ' request' : ' requests', ' talep') : '';
+    return brand + link(c, '/sources?id=' + r.id, tr('Monitoring', 'İzleme') + pending + ' →');
+  };
   return (
     inbox + progress + `<div class="overview-tools"><h2>${rows.length} ${tr(rows.length === 1 ? 'status page' : 'status pages', 'durum sayfası')}</h2>
     <div class="row">${create}${link(c, '/settings', tr('Manage settings', 'Ayarları yönet'))}${user.operations ? link(c, '/help', tr('Management guide', 'Yönetim rehberi')) : link(c, '/help?topic=services', tr('Service guide', 'Hizmet rehberi'))}</div></div>` +
@@ -126,10 +134,7 @@ export function overview(c: Context, store: Store, user: Actor) {
     <div>${r.title && r.title !== r.host ? '<strong class="page-label">' + esc(r.title) + '</strong>' : ''}<h2>${link(c, '/page?id=' + r.id, r.host)}</h2><small>${tr('Last change', 'Son değişiklik')} · ${date(r.updated)}</small></div>
     <div class="platform-links"><span class="tag">${stateName(c, r)}${r.state === 'active' && r.plan ? ' · ' + PLANS[r.plan].name + ' · ' + snapshotStatus(c, store, r, r) : ''}</span>
     ${link(c, '/settings?id=' + encodeURIComponent(r.id), tr('Page settings', 'Sayfa ayarları') + ' →')}
-    ${r.owner === user.id && canOpen(r)
-      ? (held ? '' : link(c, '/brand?id=' + r.id, tr('Theme and branding', 'Tema ve marka') + ' →')) +
-        link(c, '/sources?id=' + r.id, tr('Monitoring', 'İzleme') + (r.pending ? ' · ' + r.pending + tr(r.pending === 1 ? ' request' : ' requests', ' talep') : '') + ' →')
-      : ''}
+    ${ownerLinks(r)}
     ${user.operations && r.owner === user.id && r.state === 'active'
       ? link(c, teamPath(r.domain, '', r.id), tr('Team access', 'Ekip erişimi') + ' →')
       : ''}</div></section>`
@@ -379,7 +384,15 @@ function branded(store: Store, r: PageRecord) {
     identity(store, r.id).binding,
   ]);
 }
-function design(c: Context, store: Store, user: Actor, r: PageRecord, s: Setup, live: boolean) {
+function appearanceLinks(c: Context, store: Store, r: PageRecord, s: Setup, contract: Contract) {
+  const tr = t(c);
+  if (!canCustomize(store, s.plan, contract.plan))
+    return '<small>' + tr('Branding and visitor languages are unavailable.', 'Marka ve ziyaretçi dili ayarları kullanılamıyor.') + '</small>';
+  return link(c, '/brand?id=' + r.id, tr('Branding', 'Sayfa görünümü')) +
+    link(c, '/languages?id=' + r.id, tr('Languages and service names', 'Diller ve hizmet adları'));
+}
+
+function design(c: Context, store: Store, user: Actor, r: PageRecord, s: Setup, live: boolean, contract: Contract) {
   if (!live) return details(c, s) + dns(c, r);
   const tr = t(c);
   const fields =
@@ -387,7 +400,7 @@ function design(c: Context, store: Store, user: Actor, r: PageRecord, s: Setup, 
     editor(c, s, true, undefined, undefined, branded(store, r)) +
     button(tr('Publish changes', 'Değişiklikleri yayımla'), 'settings');
   return (
-    `<nav class="row">${user.id === r.owner ? link(c, '/sources?id=' + r.id, tr('Monitoring and connections', 'İzleme ve bağlantılar')) : ''}${link(c, '/brand?id=' + r.id, tr('Branding', 'Marka görünümü'))}${link(c, '/languages?id=' + r.id, tr('Languages and service names', 'Diller ve hizmet adları'))}</nav>` +
+    `<nav class="row">${user.id === r.owner ? link(c, '/sources?id=' + r.id, tr('Monitoring and connections', 'İzleme ve bağlantılar')) : ''}${appearanceLinks(c, store, r, s, contract)}</nav>` +
     `<p>${tr('Complete translations on all visible updates before adding a language. Services with published history must remain listed.', 'Yeni bir dil eklemeden önce görünen duyuruları çevirin. Yayın geçmişi olan hizmetler listede kalmalıdır.')}</p>` +
     `<details><summary>${tr('Rename a service without losing subscribers', 'Aboneleri koruyarak hizmet adını değiştir')}</summary>${renameForm(c, store, user, r)}</details>
     <p>${tr('Removing a line retires that service. Adding it again creates a new audience.', 'Bir satırı silmek hizmeti sonlandırır. Tekrar eklerseniz abonelikler aktarılmaz.')}</p>` +
@@ -913,8 +926,7 @@ function designDraft(c: Context, store: Store, context: DraftContext, contract: 
             draftButton(c, draft, 'settings', tr('Publish changes', 'Değişiklikleri yayımla')),
           user
         );
-  content += link(c, '/brand?id=' + r.id, tr('Branding', 'Marka görünümü'));
-  content += link(c, '/languages?id=' + r.id, tr('Languages and service names', 'Diller ve hizmet adları'));
+  if (pageLive(store, r, contract.until)) content += appearanceLinks(c, store, r, settings, contract);
   return { current, content };
 }
 
@@ -1106,7 +1118,7 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
       tr = t(c);
     const { settings: s, r, contract, role } = getPage(store, c.req.query('id') ?? '', user);
     if (!contract) return applicationStatus(c, store, user, r, s);
-    const live = contract.until > store.now && r.verified <= store.now && authorized(store, r),
+    const live = pageLive(store, r, contract.until),
       owner = role === 'owner';
     const tab = c.req.query('tab') ?? 'updates',
       tabs: Record<string, string> = { updates: tr('Updates', 'Duyurular') };
@@ -1143,7 +1155,7 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
         content = terms(c, store, contract) + benefit(c, store, r, user);
         break;
       case 'design':
-        content = design(c, store, user, r, s, live);
+        content = design(c, store, user, r, s, live, contract);
         break;
       default:
         content = updatesTab(c, store, { r, s, user, contract, live, publisher, enabled, responder });

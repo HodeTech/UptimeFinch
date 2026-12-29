@@ -35,7 +35,7 @@ Open `http://127.0.0.1:43819/` or `http://127.0.0.1:43819/tr.html`. The generate
 - `example.mjs` holds the service history, scenarios and notification examples.
 - `identity.mjs` renders the two brand guides. Keep the palette in sync with `site.css` and `assets/brand/guide.txt`.
 - `assets/brand` includes outlined SVG masters, transparent PNGs and two 1200 × 630 share cards. To refresh them, run `node website/build.mjs`, then `node --import tsx scripts/website-share.ts` from the repository root with a local Chromium browser. Review both images and rebuild the site and downloadable kit.
-- `assets/fonts` carries the English and Turkish web subsets from Fontsource Variable 5.3.1. Newsreader uses optical size 60 and weight 410. The wordmark uses custom spacing and outlines from DM Sans at 740. Both font licenses ship with the kit.
+- `assets/fonts` carries the English and Turkish web subsets from Fontsource Variable 5.3.1. The kit distributes DM Sans for headings and body copy. The signature retains its own ink and pine colors. The wordmark uses custom spacing and outlines from DM Sans at 740. Both font licenses ship with the kit.
 
 ## Preview journeys
 

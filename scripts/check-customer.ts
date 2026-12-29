@@ -1,5 +1,5 @@
 import { seedMonitor } from '../tests/support/monitors.ts';
-import { browserPath } from './ui-browser.ts';
+import { browserPath, textSize } from './ui-browser.ts';
 import { applicationSite } from '../tests/support/application-site.ts';
 import { applicationPlans } from '../src/domain/application-intake.mjs';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -14,7 +14,9 @@ import { Continuity } from '../src/release/operations/continuity.ts';
 import { day, origins } from '../src/release/core.ts';
 import { fixture, reviewers } from '../tests/support/admissions.ts';
 import { release } from '../tests/support/release.ts';
-import { restrictedFixture } from '../tests/support/restricted.ts';
+import { createServer } from 'node:https';
+import { getRequestListener } from '@hono/node-server';
+import { restrictedFixture, keys } from '../tests/support/restricted.ts';
 import { origin as restrictedOrigin } from '../src/release/restricted/federation.ts';
 
 test('Customer and staff journeys at narrow widths, no-script controls and keyboard submission', async (t) => {
@@ -150,7 +152,7 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
         if (violations.length) errors.push(path + JSON.stringify(violations));
       }
       for (const size of ['100%', '200%']) {
-        await page.evaluate("document.documentElement.style.fontSize='" + size + "'");
+        await textSize(page, size);
         if (!(await page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')))
           errors.push(
             path +
@@ -548,7 +550,14 @@ test('A multi-page customer can navigate, save and clear display defaults with a
         await page.setViewportSize({ width, height: 900 });
         await page.evaluate('document.fonts.ready');
         for (const size of ['100%', '200%']) {
-          await page.evaluate(`document.documentElement.style.fontSize='${size}'`);
+          await textSize(page, size);
+          if (name === 'overview' && width === 320 && size === '200%') {
+            const lines = await page.evaluate<number>(`(() => {
+              const el = document.querySelector('.overview-tools h2');
+              return el.offsetHeight / parseFloat(getComputedStyle(el).lineHeight);
+            })()`);
+            assert.ok(lines <= 4, 'Page count wrapped to ' + lines + ' lines');
+          }
           assert.ok(
             await page.evaluate('document.documentElement.scrollWidth<=innerWidth+1'),
             name + ' ' + width + ' ' + size
@@ -573,7 +582,8 @@ test('A multi-page customer can navigate, save and clear display defaults with a
     await page.locator('#portal-nav a[href^="/settings"]').click();
     await inspect('settings');
     const selector = page.locator('.settings-switch select');
-    assert.equal(await selector.inputValue(), 'next');
+    assert.equal(await selector.locator('option').count(), 2);
+    assert.equal(await selector.locator('option[value=next]').count(), 1);
     await selector.selectOption('p');
     const before = page.url();
     await page.locator('.settings-switch button').click();
@@ -617,7 +627,7 @@ test('demo history labels stay in view with enlarged text and keyboard navigatio
   });
   for (const file of ['index', 'tr']) {
     await page.goto(origins.site + '/' + file + '.html');
-    await page.evaluate("document.documentElement.style.fontSize = '200%'");
+    await textSize(page);
     await page.evaluate('document.fonts.ready');
     assert.ok(await page.evaluate('document.documentElement.scrollWidth <= innerWidth'));
     const history = page.locator('.history').first();
@@ -628,7 +638,10 @@ test('demo history labels stay in view with enlarged text and keyboard navigatio
       for (let i = 0; i < times; i++) await control.press(key);
       assert.ok(await tip.isVisible());
       const bounds = await tip.boundingBox();
-      assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 320);
+      const track = await history.boundingBox();
+      assert.ok(bounds && track && bounds.x >= track.x - 1 && bounds.x + bounds.width <= track.x + track.width + 1);
+      const expected = { Home: 60, ArrowRight: 75, End: 89 };
+      assert.equal(await control.inputValue(), String(expected[key]));
       assert.equal(await control.getAttribute('aria-valuetext'), await tip.textContent());
     }
     await control.press('Escape');
@@ -636,43 +649,46 @@ test('demo history labels stay in view with enlarged text and keyboard navigatio
   }
 });
 
-test('restricted reader accepts native export, sign-out and emergency forms', async (t) => {
+for (const lang of ['en', 'tr']) test('restricted reader follows native downloads and redirects · ' + lang, async (t) => {
   const j = await restrictedFixture(t);
   const binding = await j.approve(await j.propose());
   const viewer = await j.grant(binding);
   await j.grant(binding, j.owner, 'guard', 'custodian');
   await j.allow(binding, viewer);
+  // Use a disposable HTTPS listener so Chromium follows the actual 303 and processes Set-Cookie.
+  const { key, certificate } = keys();
+  const server = createServer({ key, cert: certificate }, getRequestListener(j.reader.fetch));
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const host = new URL(restrictedOrigin).hostname;
   const browser = await chromium.launch({
     executablePath: browserPath(),
-    args: ['--host-resolver-rules=MAP * ~NOTFOUND', '--disable-background-networking'],
+    args: ['--host-resolver-rules=MAP ' + host + ' 127.0.0.1:' + address.port + ', MAP * ~NOTFOUND',
+      '--disable-background-networking', '--no-proxy-server'],
   });
   t.after(() => browser.close());
-  const path = restrictedOrigin + '/page/' + binding.id;
+  const path = restrictedOrigin + '/page/' + binding.id + '?lang=' + lang;
   async function open(custodian = false) {
     const login = await j.login(binding, custodian ? { subject: 'guard', role: 'custodian' } : {});
-    const context = await browser.newContext({ javaScriptEnabled: false, serviceWorkers: 'block' });
+    const context = await browser.newContext({ javaScriptEnabled: lang === 'tr', ignoreHTTPSErrors: true, serviceWorkers: 'block' });
     const [name, value] = login.cookie.split('=');
     await context.addCookies([{ name: name!, value: value!, url: restrictedOrigin + '/', secure: true, sameSite: 'Strict' }]);
     const page = await context.newPage();
     page.setDefaultTimeout(5000);
-    await page.route('**/*', async (route) => {
-      const req = route.request();
-      if (new URL(req.url()).origin !== restrictedOrigin) return route.abort();
-      // Preserve the browser's own Origin header, including on script-free form submissions.
-      const response = await j.reader.request(req.url(), {
-        headers: await req.allHeaders(), method: req.method(), body: req.postDataBuffer() ?? undefined,
-      });
-      // Playwright only intercepts the initial request of a redirect chain.
-      if (response.status === 303)
-        return route.fulfill({ contentType: 'text/plain', body: response.headers.get('location')! });
-      return route.fulfill({
-        status: response.status, headers: Object.fromEntries(response.headers), body: Buffer.from(await response.arrayBuffer()),
-      });
-    });
-    assert.equal((await page.goto(path))?.status(), 200);
+    const response = await page.goto(path);
+    assert.equal(response?.status(), 200);
+    assert.equal(response.headers()['referrer-policy'], 'same-origin');
     return page;
   }
   const page = await open();
+  const [attachment] = await Promise.all([
+    page.waitForEvent('download'), page.locator('a[href^="/attachment/"]').click(),
+  ]);
+  assert.equal(attachment.suggestedFilename(), 'attachment.txt');
+  assert.equal(await attachment.failure(), null);
+  await attachment.delete();
   const [file] = await Promise.all([
     page.waitForEvent('download'),
     page.locator('form[action^="/export/"] button').click(),
@@ -683,11 +699,15 @@ test('restricted reader accepts native export, sign-out and emergency forms', as
   await page.reload();
   assert.equal(await page.locator('form[action^="/export/"]').count(), 0);
   await page.locator('form[action^="/logout/"] button').click();
-  assert.equal(await page.textContent('body'), '/signed-out?lang=en');
+  await page.waitForURL(restrictedOrigin + '/signed-out?lang=' + lang);
+  assert.equal(await page.textContent('h1'), lang === 'tr' ? 'Oturum kapatıldı' : 'Signed out');
+  assert.ok(!(await page.context().cookies()).some(c => c.name === '__Host-uf-private'));
   assert.equal((await page.goto(path))?.status(), 403);
   const current = await open();
   const guard = await open(true);
   await guard.locator('form[action^="/hold/"] button').click();
-  assert.equal(await guard.textContent('body'), '/withdrawn?lang=en');
+  await guard.waitForURL(restrictedOrigin + '/withdrawn?lang=' + lang);
+  assert.equal(await guard.textContent('h1'), lang === 'tr' ? 'Sayfa geri çekildi' : 'Page withdrawn');
+  assert.ok(!(await guard.context().cookies()).some(c => c.name === '__Host-uf-private'));
   assert.equal((await current.goto(path))?.status(), 403);
 });

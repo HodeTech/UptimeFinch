@@ -52,6 +52,7 @@ export const designCss = `
  [data-design=xray] .heading h2{padding-left:.6em;border-left:.28em solid #143fbd}
  [data-design=xray] :is(.identity,time){font-family:monospace}
  [data-design=desktop]{background:#1a3786;color:#192137}
+ [data-design=desktop] .skip:focus{display:inline-block;margin:.5rem;padding:.6rem 1rem;background:white;color:#192137;outline:3px solid white}
  [data-design=desktop] header{background:#f3f1e9;border-bottom:2px solid #141d38}
  [data-design=desktop] :is(main,footer){background:#fffef9;border:5px ridge #d9dbe3;box-shadow:7px 7px #0c183e88;margin-block:1.7rem;padding:clamp(1rem,2.4vw,2rem)}
  [data-design=desktop] footer{margin-bottom:2.5rem}
@@ -66,6 +67,8 @@ export const designCss = `
  [data-design=desktop] .drawing svg{height:100%;width:100%}
  [data-design=desktop] nav a{border:2px outset #e2e6ee;border-radius:0;background:#e5e6ee}
  [data-design=desktop] nav a[aria-current]{border-style:inset;box-shadow:none}
+ [data-design] .summary:is(.incident,.maintenance,.notice,.resolved){background:var(--wash);border-color:var(--edge,var(--tone))}
+ [data-design] article:is(.incident,.maintenance,.notice,.resolved){border-left:3px solid var(--tone)}
  @media(max-width:44rem){
   .cover,[data-design=comic] .cover,[data-design=xray] .cover{display:flex;gap:.8rem;flex-direction:column;align-items:stretch}
   .drawing svg,[data-design=comic] .drawing svg,[data-design=xray] .drawing svg{height:5.4rem;width:auto;max-width:100%}
@@ -88,7 +91,7 @@ export const subscriberDesignCss = `
  body[data-design=comic]{background:#ded4f6;color:#211c29}
  [data-design=comic] article{background:#fffef6;border:2px solid #211c29;border-radius:2px;box-shadow:6px 6px #211c29}
  body[data-design=xray]{background:#fffcf4}
- [data-design=xray] article{border:1px solid #211c29;border-top:8px solid #163fbd;border-radius:0}
+ [data-design=xray] article{border:1px solid #211c29;border-top:8px solid #143fbd;border-radius:0}
  body[data-design=desktop]{background:#1a3786}
  [data-design=desktop] article{border:5px ridge #d9dbe3;border-radius:0;box-shadow:6px 6px #0c183e88}
  [data-design=desktop] main>:is(nav,a,footer){background:white;padding:.7rem}

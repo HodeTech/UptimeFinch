@@ -27,10 +27,10 @@ footer nav { justify-content: center }
 .split { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1rem 1.25rem }
 .split label { display: flex !important; flex-direction: column; justify-content: space-between }
 .pills { gap: .5rem; margin-top: 1.25rem }
-.pills button { padding: .6rem 1.15rem; min-height: 2.75rem; font-weight: 550; font-size: .95rem; border: 1px solid #bdcdc0; border-radius: 2rem }
+.pills button { padding: .6rem 1.15rem; min-height: 2.75rem; font-weight: 550; font-size: .95rem; border: 1px solid #706579; border-radius: 2rem }
 .pills button:hover { background: var(--mist) }
 .pills button[aria-pressed="true"] { color: white; background: var(--pine); border-color: var(--pine) }
-.interior p:not(.overline) { color: #40564e }
+.interior p:not(.overline) { color: var(--muted) }
 .interior :is(.stories,.answers,.tier,.correspondence) {
   border: 1px solid #142f2b24; border-radius: 1rem; background: #fffefa;
   box-shadow: 0 .5rem 1.6rem -.85rem #293e3015;
@@ -98,9 +98,6 @@ footer nav { justify-content: center }
 .tier li { display: flex; gap: .6rem; line-height: 1.45; font-size: .995rem }
 .tier .icon { width: 1.1rem; height: 1.1rem; margin-top: .14rem; color: var(--pine); stroke-width: 2.5 }
 .tier .button { border-radius: .68rem; margin-top: auto; padding-inline: .8rem; text-align: center }
-.interior .tier.tier-team { background: #f5f9f4; border-color: #739382; box-shadow: inset 0 3px 0 var(--pine) }
-.tier-team .button { background: var(--pine); color: #fff }
-.tier-team .button:hover { background: var(--ink) }
 .finder, .reasons { display: grid; grid-template-columns: minmax(0,.85fr) minmax(0,1.15fr); gap: 8%; padding-block: clamp(4.5rem,8vw,8rem) }
 .finder h2 + p, .comparison h2 + p, .terms p, .reasons p, .mailbox p { font-size: 1.08rem; margin-top: 1rem; line-height: 1.65 }
 .finder summary { justify-content: space-between; font-weight: 580; padding-block: 1.1rem }
@@ -130,13 +127,13 @@ footer nav { justify-content: center }
 .interior .pilot-pricing .tier {padding:clamp(1.28rem,2.25vw,2rem)}
 .pilot-pricing .tier .button {border-radius:3rem}
 .pilot-pricing .tier .invited {font-size:.88rem}
-.interior .pilot-pricing .tier-team {background:var(--ink);border-color:var(--ink);color:#fff}
-.pilot-pricing .tier-team :is(.icon,.invited,p) {color:#f7fbf5}
-.pilot-pricing .tier-team :focus-visible {outline-color:#fff9ee}
-.pilot-pricing .tier-team ul {border-top-color:#ffffff40}
-.pilot-pricing .tier-team h2 small {background:#ffe4be;color:#1b3932}
-.pilot-pricing .tier-team .button {background:#fff9ee;color:#14382f}
-.pilot-pricing .tier-team .button:hover {background:#f4e5cc;color:#142f2b}
+.interior .tier-team {background:var(--ink);border-color:var(--ink);color:#fff}
+.tier-team :is(.icon,.invited,p) {color:#f7fbf5}
+.tier-team :focus-visible {outline-color:#fff9ee}
+.tier-team ul {border-top-color:#ffffff40}
+.tier-team h2 small {background:#ffe4be;color:#1b3932}
+.tier-team .button {background:#fff9ee;color:#14382f}
+.tier-team .button:hover {background:#f4e5cc;color:#142f2b}
 .pilot-pricing .finder {padding-bottom:clamp(2.8rem,5vw,5rem)}
 .finder .split label:nth-child(3) {grid-column:1 / -1}
 .pilot-pricing .suggestion {gap:.8rem}

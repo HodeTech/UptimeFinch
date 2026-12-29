@@ -115,6 +115,8 @@ test('Private artwork and sorted services reach only the current claim, then rem
   assert.equal(frame.status, 200);
   const wrapper = await frame.text();
   assert.match(wrapper, /<html lang="tr">/u);
+  assert.match(wrapper, /<header lang="en">/u);
+  assert.match(wrapper, /Back to preview/u);
   assert.doesNotMatch(wrapper, /unused|ignored/u);
   const source = wrapper.match(/<iframe [^>]*src="([^"]+)" width="320"/u)![1]!.replaceAll('&amp;', '&');
   assert.equal((await owner.get(source)).status, 200);
@@ -353,4 +355,14 @@ test('Only approved layout keys reach shared pages, including a design-only Team
     const bad = { ...current, brand: { ...current.brand, design } } as Snapshot;
     assert.equal(validSnapshot(bad, current.host), false);
   }
+});
+
+test('Brand revision validation preserves legacy defaults and rejects unknown stored designs', async t => {
+  const { fields, upload, review, db } = await fixture(t);
+  const request = await review(await upload({...await fields(), design:'comic'}));
+  assert.equal((await request.apply()).status,303);
+  db.run("UPDATE brand_revision SET settings=json_remove(settings,'$.design')");
+  validateBrand(db.raw);
+  db.run("UPDATE brand_revision SET settings=json_set(settings,'$.design','unsupported')");
+  assert.throws(()=>validateBrand(db.raw));
 });

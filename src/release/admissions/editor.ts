@@ -1,7 +1,7 @@
 import type { Context } from 'hono';
 import { escapeHtml as esc } from '../../web/html.ts';
 import { PLANS, type Plan } from '../../domain/plans.ts';
-import { hidden, lang, t, type Store } from '../core.ts';
+import { hidden, contentLanguage, t, type Store } from '../core.ts';
 import { order } from './payment.ts';
 import { languages, locales, type Language } from '../public.ts';
 import { select } from '../setup.ts';
@@ -82,8 +82,8 @@ export function editor(
   const selectedPlan = value('plan', d.plan);
   const options = choices(store, purchase?.plan);
   const paused = !Object.hasOwn(options,selectedPlan);
-  const chosen = value('primary', initial ? lang(c) : d.primary) as Language;
-  const primary = locales.includes(chosen) ? chosen : lang(c);
+  const chosen = value('primary', initial ? contentLanguage(c) : d.primary) as Language;
+  const primary = locales.includes(chosen) ? chosen : contentLanguage(c);
   const selected = (l: Language) =>
     fields?.has('rows') ? fields.has('show_' + l) : !initial && l !== primary && visitorLanguages(d).includes(l);
   const rows = fields

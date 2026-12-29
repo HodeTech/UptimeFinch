@@ -9,6 +9,9 @@ const palette = [
   ['Outline','Kontur','#211C29'],
   ['Lavender','Lavanta','#DED4F6'],
   ['Peach','Şeftali','#FFBE91'],
+  ['Plum','Erik','#443060'],
+  ['Lilac','Leylak','#E8E0F9'],
+  ['Portal','Panel','#422C65'],
 ];
 export function identity(t) {
   const usage = [
@@ -41,7 +44,7 @@ export function identity(t) {
       <h2>${t('Type and tone','Tipografi ve üslup')}</h2>
       <p>${t('We use bold DM Sans for headings and regular DM Sans for text on our website and portals. Set public updates in plain, specific language.', 'Web sitesi ve panellerde başlıklar için kalın, metinler için normal DM Sans kullanın. Durumu somut örneklerle, herkesin anlayabileceği bir dille anlatın.')}</p>
       <blockquote>${t('Start with <em>the impact.</em>', '<em>Etkiden</em> başlayın.')}<span>${t('Explain what still works and when readers can expect another update.', 'Nelerin çalışmaya devam ettiğini ve bir sonraki duyuruyu ne zaman yayımlayacağınızı belirtin.')}</span></blockquote>
-      <a href="assets/fonts/newsreader-license.txt">Newsreader · OFL</a><a href="assets/fonts/dm-sans-license.txt">DM Sans · OFL</a>
+      <a href="assets/fonts/dm-sans-license.txt">DM Sans · OFL</a>
     </section>
     <section>
       <h2>${t('Sharing UptimeFinch','Paylaşım görselleri')}</h2>

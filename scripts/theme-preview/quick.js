@@ -18,11 +18,11 @@
     const toggle = (key, title, sub) =>
       '<label class="uf-row"><span><strong>' +
       title +
-      '</strong><small>' +
+      '</strong><small id="uf-help-' + key + '">' +
       sub +
       '</small></span><input id="uf-' +
       key +
-      '" type="checkbox" role="switch" aria-label="' +
+      '" type="checkbox" role="switch" aria-describedby="uf-help-' + key + '" aria-label="' +
       title +
       '"></label>';
     settings.innerHTML =
@@ -43,6 +43,10 @@
         )
       ) +
       '</div>';
+    const note = document.createElement('p');
+    note.className = 'uf-sample';
+    note.textContent = t('Yalnızca önizleme · Örnek veriler · Canlı sayfanız değişmez.', 'Preview only · Sample data · Your live page stays unchanged.');
+    settings.prepend(note);
     box.after(settings);
     const chart = settings.querySelector('#uf-chart'),
       rate = settings.querySelector('#uf-rate'),
@@ -96,7 +100,7 @@
     '<div class="uf-line"><div class="uf-heading" id="uf-title">' +
     heading +
     '<small>' +
-    t('Atlas · Örnek veriler', 'Atlas · Sample data') +
+    t('Atlas · Önizleme · Örnek veriler', 'Atlas · Preview · Sample data') +
     '</small></div>' +
     '<div class="uf-switches" role="group" aria-label="' +
     t('Tema', 'Theme') +
@@ -180,6 +184,8 @@
         ? t('Seçim formda kalır. Yayın değişmez.', 'Selection stays in the form. Nothing is published.')
         : t('Örnek veriler · 30 ve 90 günlük geçmiş', 'Sample data · 30 and 90 days'));
     frame.title = labels[i] + ' · ' + t('Örnek durum sayfası', 'Sample status page');
+    let suffix = prefs.rate ? '' : '-bars';
+    if (!prefs.chart) suffix = '-compact';
     const source =
       '../view/' +
       keys[index] +
@@ -187,7 +193,7 @@
       document.documentElement.lang +
       '-' +
       scene.value +
-      (!prefs.chart ? '-compact' : prefs.rate ? '' : '-bars') +
+      suffix +
       '.html';
     if (frame.getAttribute('src') !== source) frame.src = source;
     device();
@@ -250,6 +256,6 @@
     const go = () =>
       box.scrollIntoView({ block: portal || box.offsetHeight > innerHeight ? 'start' : 'center', behavior: 'instant' });
     requestAnimationFrame(go);
-    document.fonts.ready.then(go);
+    document.fonts.ready.then(go, go);
   }
 })();

@@ -70,20 +70,20 @@ em { color: var(--pine); font-weight: inherit }
   font-weight: 620;
   line-height: 1.3;
   letter-spacing: -.02em;
-  border-radius: .7rem;
+  border-radius: 3rem;
   text-decoration: none;
   background: var(--ink);
-  border: 1px solid transparent;
+  border: 2px solid transparent;
   color: white;
   transition: background .18s, transform .18s, border-color .18s;
 }
 .button:hover, .button:focus-visible { background: var(--pine); transform: translateY(-1px) }
-.outline, .follow { color: var(--ink); background: #fffdf73d; border-color: #142f2b50 }
+.outline, .follow { color: var(--ink); background: #fffdf73d; border-color: var(--ink) }
 .outline:hover, .outline:focus-visible, .follow:hover { background: #ffffff9c; border-color: var(--pine) }
 .compact { min-height: 2.75rem; font-size: .9375rem; padding: .6rem 1.3rem }
 .mast, .mast nav, .actions, .language summary, .options a, .hero-actions, footer .wrap { display: flex; align-items: center }
 .mast, .mast nav, .actions, .hero-actions, .legend, .scenarios, .controls, .row, .reading, .postmark { flex-wrap: wrap }
-.mast { position: relative; z-index: 3; justify-content: space-between; gap: 1.5rem; min-height: 6.4rem; font-size: .96rem; font-weight: 550; letter-spacing: -.012em }
+.mast { border-bottom:var(--panel); position: relative; z-index: 3; justify-content: space-between; gap: 1.5rem; min-height: 6.4rem; font-size: .96rem; font-weight: 550; letter-spacing: -.012em }
 .wordmark { display: inline-block; flex: none; max-width: 100% }
 .wordmark img { display: block; max-width: 100%; height: auto; width: 11.15rem }
 .mast nav { gap: clamp(1.7rem,3vw,3.4rem) }
@@ -105,10 +105,7 @@ details[open] .chevron { transform: rotate(180deg) }
 .options a:hover, .options [aria-current] { color: var(--pine); background: #f0f5f1 }
 
 /* Two frames of the same story, with the question kept as selectable text. */
-.mast { border-bottom:var(--panel) }
 body:where(.home, .interior:has(.page-intro))::before { content:""; position:absolute; inset:0 0 auto; height:12rem; background:var(--lavender); z-index:-1 }
-.button, button.copy, .follow { border-radius:3rem; border-width:2px }
-.outline, .follow { border-color:var(--ink) }
 .hero { display:grid; grid-template-columns:45% minmax(0,1fr); align-items:center; gap:7%; padding-block:clamp(3.25rem,6.4vw,6.5rem) clamp(2rem,4vw,4rem); background:var(--lavender); box-shadow:0 0 0 100vmax var(--lavender); clip-path:inset(-12rem -100vmax 0) }
 .cover-comic { position:relative; isolation:isolate }
 .cover-comic::before { content:""; position:absolute; inset:10% -5% 0; background:radial-gradient(#44306060 .85px,transparent 1px) 0 0/5px 5px; mask-image:radial-gradient(ellipse,black,transparent 71%); z-index:-1 }
@@ -167,7 +164,7 @@ body:where(.home, .interior:has(.page-intro))::before { content:""; position:abs
 [data-state="unknown"], .bars i.unknown { --signal: #596977; --soft: #e4e9eb; --text: #415361; --bar: #87959c }
 .badge { height: 3.35rem; width: 3.35rem; display: grid; place-items: center; border-radius: 100%; background: var(--soft); color: var(--signal) }
 .badge .icon { height: 2rem; width: 2rem; padding: .17rem; border: 2.5px solid currentColor; border-radius: 50%; stroke-width: 2.7 }
-.follow { border-color: #c8d2ca; min-height: 2.6rem; padding: .5rem 1.05rem; gap: .5rem; font-size: .9rem; flex-shrink: 0; margin-top: .38rem }
+.follow { min-height: 2.6rem; padding: .5rem 1.05rem; gap: .5rem; font-size: .9rem; flex-shrink: 0; margin-top: .38rem }
 .follow .icon { width: 1.05rem; height: 1.05rem }
 .service { margin-top: 1.5rem }
 .service h3 { font-size: 1.065rem; letter-spacing: -.02em; gap: .6rem }
@@ -181,7 +178,7 @@ body:where(.home, .interior:has(.page-intro))::before { content:""; position:abs
 .bars .unknown { background: repeating-linear-gradient(#87959c 0 4px,#fffefa 4px 6px) }
 .history input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: crosshair }
 .history:focus-within { outline: 2px solid var(--pine); outline-offset: 3px; border-radius: 3px }
-.tip { visibility: hidden; position: absolute; bottom: calc(100% + .55rem); width: max-content; max-width: 100%; overflow-wrap: anywhere; font-size: .84rem; font-weight: 500; padding: .35rem .65rem; border-radius: .45rem; color: white; background: var(--ink); pointer-events: none }
+.tip { visibility: hidden; position: absolute; bottom: calc(100% + .55rem); width: max-content; max-width: min(100%,16rem); z-index: 2; overflow-wrap: anywhere; font-size: .84rem; font-weight: 500; padding: .35rem .65rem; border-radius: .45rem; color: white; background: var(--ink); pointer-events: none }
 .tip[data-align="start"] { left: 0 }
 .tip[data-align="center"] { left: 50%; transform: translateX(-50%) }
 .tip[data-align="end"] { right: 0 }
@@ -283,8 +280,12 @@ footer span { margin-right: auto; opacity: .8 }
 .palette button:nth-child(3) span { background: var(--finch) }
 .palette button:nth-child(4) span { background: #e3ede5 }
 .palette button:nth-child(5) span { background: var(--paper) }
+.palette button:nth-child(6) span { background: var(--ink) }
 .palette button:nth-child(7) span { background: var(--lavender) }
 .palette button:nth-child(8) span { background: var(--peach) }
+.palette button:nth-child(9) span { background: var(--pine) }
+.palette button:nth-child(10) span { background: var(--mist) }
+.palette button:nth-child(11) span { background: #422c65 }
 .palette .icon { width: 1rem; vertical-align: middle }
 blockquote { font-size: clamp(2rem,3.4vw,3.25rem); background: var(--mist); padding: 6%; margin: 2rem 0 1.15rem; border-radius: 1rem }
 blockquote span { display: block; font: 400 1.05rem/1.6 "DM Sans",sans-serif; letter-spacing: 0; margin-top: .8rem }
@@ -299,8 +300,6 @@ blockquote span { display: block; font: 400 1.05rem/1.6 "DM Sans",sans-serif; le
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important }
-}
-@media (min-width: 112rem) {
 }
 @media (max-width: 75rem) {
   .hero-actions { margin-top: 1.65rem }
@@ -351,7 +350,6 @@ blockquote span { display: block; font: 400 1.05rem/1.6 "DM Sans",sans-serif; le
   .palette { grid-template-columns: repeat(3,1fr) }
 }
 @media (max-width: 42rem) {
-  .home { background: linear-gradient(#fff6e7 0 18rem, var(--body) 32rem) }
   .mast { min-height: 4.6rem }
   .actions { gap: .9rem }
   .compact:not(.account-link) { display: none }

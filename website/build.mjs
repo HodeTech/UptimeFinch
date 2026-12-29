@@ -1,3 +1,4 @@
+import { drawMascot } from '../src/web/comic.mjs';
 import { artwork } from '../src/web/artwork.mjs';
 import { monitoringSection } from './monitoring.mjs';
 import { livePages, featured, publishing, availability } from './release.mjs';
@@ -17,7 +18,8 @@ import { faq, faqPage } from './questions.mjs';
 process.chdir(fileURLToPath(new URL('.', import.meta.url)));
 const journey = process.argv.includes('--journey');
 const release = process.argv.includes('--release');
-const applications = release && process.argv.includes('--applications');
+const applications = process.argv.includes('--applications');
+if (applications && !release) throw new Error('Applications require --release');
 if (release && journey) throw new Error('Choose one destination');
 const shared = process.argv.includes('--shared');
 if (shared && (!release || applications)) throw new Error('Shared host requires the closed release');
@@ -45,11 +47,6 @@ const approvedAssets=[
   "assets/fonts/dm-sans-latin-ext-normal.woff2",
   "assets/fonts/dm-sans-latin-normal.woff2",
   "assets/fonts/dm-sans-license.txt",
-  "assets/fonts/newsreader-latin-ext-italic.woff2",
-  "assets/fonts/newsreader-latin-ext-normal.woff2",
-  "assets/fonts/newsreader-latin-italic.woff2",
-  "assets/fonts/newsreader-latin-normal.woff2",
-  "assets/fonts/newsreader-license.txt",
 ];
 for (const file of [...approvedAssets, 'site.css', 'site.js', 'pages.css', 'pages.js', ...(release ? [] : ['preview.js'])]) {
   if(!lstatSync(file).isFile()) throw new Error('Unexpected resource');
@@ -167,7 +164,7 @@ function showThemes(t) {
   return `<section class="wrap themes">
     <h2>${t('One status page, four looks.', 'Bir durum sayfası, dört tema.')}</h2>
     <p>${t('Choose a theme and preview it with your logo, accent color and services before publishing.', 'Temanızı seçin. Yayımlamadan önce logonuz, vurgu renginiz ve hizmetlerinizle nasıl göründüğünü inceleyin.')}</p>
-    <ul>${themes.map(([id, name])=>`<li><div aria-hidden="true">${artwork[id].replaceAll('dots','theme-dots')}</div>${name}</li>`).join('')}</ul>
+    <ul>${themes.map(([id, name])=>`<li><div aria-hidden="true">${artwork[id]}</div>${name}</li>`).join('')}</ul>
   </section>`;
 }
 
@@ -176,7 +173,7 @@ function landing(t, urls) {
     <section class="hero wrap" aria-labelledby="headline">
       <div class="cover-comic">
         <div class="bubble">${t('Is it just<br>me?', 'Sadece<br>bende mi?')}</div>
-        ${artwork.comic}
+        ${drawMascot('cover-dots')}
       </div>
       <div class="cover-copy">
         <p class="overline">${t('Service monitoring &amp; communication', 'Hizmet izleme ve iletişim')}</p>

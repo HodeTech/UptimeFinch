@@ -1,9 +1,9 @@
 import { customerAccess } from './customer-access.ts';
 import type { Context } from 'hono';
 import { escapeHtml as esc } from '../web/html.ts';
-import { account, lang, link, page, t, url, type Store } from './core.ts';
+import { account, lang, link, page, t, url, type Actor, type Store } from './core.ts';
 type Chapter = readonly [string, string, string, string];
-function operationsGuide(c: Context, store: Store, id: string, legacy: readonly Chapter[]) {
+function operationsGuide(c: Context, store: Store, user: Actor, legacy: readonly Chapter[]) {
   const tr = t(c);
   const chapters: Chapter[] = [];
   const links = new Map<string, string>();
@@ -11,7 +11,7 @@ function operationsGuide(c: Context, store: Store, id: string, legacy: readonly 
     chapters.push([key, title, steps, recovery]);
     links.set(key, path);
   }
-  const { duties, owner, member, scale, transfer } = customerAccess(store, id);
+  const { duties, owner, member, scale, transfer } = customerAccess(store, user.id);
   add(
     'access',
     '/account',
@@ -25,7 +25,7 @@ function operationsGuide(c: Context, store: Store, id: string, legacy: readonly 
       'Hassas bir işlem için doğrulama istenirse yeniden giriş yapın ve güncel kaydı inceleyin. Destekle asla kod paylaşmayın.'
     )
   );
-  add(
+  if (!user.enterpriseLinked) add(
     'apply',
     '/applications',
     tr('Apply and correct a draft', 'Başvuru ve taslağı düzeltme'),
@@ -162,8 +162,8 @@ export function help(c: Context, store: Store) {
       'apply',
       tr('Create a status page', 'Durum sayfası oluşturma'),
       tr(
-        'Open Applications to continue your draft, or select Create a page for an invited setup. Use a dedicated address such as status.example.com. Choose a default language and the additional languages your team can maintain.',
-        'Başvurular bölümünden taslağınıza devam edin. Davetle kurulum yapıyorsanız Sayfa oluştur’u seçin. status.example.com gibi ayrı bir adres kullanın. Varsayılan dili ve ekibinizin güncel tutabileceği ek dilleri seçin.'
+        'For an invited setup, choose Create a page or continue your existing page from Overview. Use a dedicated address such as status.example.com. Choose a default language and the additional languages your team can maintain.',
+        'Davetli kurulumda Sayfa oluştur’u seçin veya Genel bakıştan mevcut sayfanıza devam edin. status.example.com gibi ayrı bir adres kullanın. Varsayılan dili ve ekibinizin güncel tutabileceği ek dilleri seçin.'
       ),
       tr(
         'For repeatable setup use the JSON example provided in the wizard. Keep the schema version and field names intact. Compare the preview to the intended services before submitting. Never include tokens, addresses of internal systems or customer information.',
@@ -279,7 +279,7 @@ export function help(c: Context, store: Store) {
       ),
     ],
   ] as const;
-  const guide = user.operations ? operationsGuide(c, store, user.id, legacy) : undefined;
+  const guide = user.operations ? operationsGuide(c, store, user, legacy) : undefined;
   const chapters: Chapter[] = [...(guide?.chapters ?? legacy), [
     'settings', tr('Account, display and page settings','Hesap, görünüm ve sayfa ayarları'),
     tr('Open Settings and choose a status page by address. Available tools depend on your role. Page owners can preview themes and change visitor languages when publishing is available.',
@@ -309,10 +309,9 @@ export function help(c: Context, store: Store) {
   const menu = `<nav aria-label="${topics}">${navigation}</nav>`;
   const aside = `<aside>${search}${clear}${navigation ? `<details><summary>${topics} · ${matches.length}</summary>${menu}</details>${menu}` : ''}</aside>`;
   const next = matches[Math.max(0, current) + 1];
-  const destination = article?.[0] === 'settings' ? '/settings' :
-    article?.[0] === 'monitoring' && user.monitored && (user.operations || user.scope)
-      ? '/sources'
-      : article && guide?.links.get(article[0]);
+  let destination = article && guide?.links.get(article[0]);
+  if (article?.[0] === 'settings') destination = '/settings';
+  if (article?.[0] === 'monitoring' && user.monitored) destination = '/sources';
   const supportPath = guide?.links.get('support');
   const helpPath = supportPath ?? guide?.links.get('apply');
   const inlineHelp = !!helpPath && destination === helpPath;
@@ -324,10 +323,11 @@ export function help(c: Context, store: Store) {
     (supportPath
       ? ''
       : ` <a href="https://uptimefinch.com/${tr('contact', 'iletisim')}.html?topic=general">${tr('Contact support', 'Destek ekibine ulaşın')}</a>`);
+  const openSection = destination ? link(c, destination, tr('Open this section', 'Bölümü aç'), true) : '';
   const steps = article
     ? `<section class="chapter"><div class="eyebrow">${tr('Guide', 'Rehber')} · ${Math.max(0, current) + 1} / ${matches.length}</div>
     <h2>${article[1]}</h2><p>${article[2]}</p><div class="tip"><strong>${tr('Good to know', 'İpucu')}</strong><p>${article[3]}</p></div>
-    <div class="doc-links">${inlineHelp ? support : destination ? link(c, destination, tr('Open this section', 'Bölümü aç'), true) : ''} ${link(c, '/', tr('Open overview', 'Genel bakışa dön'))}
+    <div class="doc-links">${inlineHelp ? support : openSection} ${link(c, '/', tr('Open overview', 'Genel bakışa dön'))}
     ${next ? `<a href="${route(next[0])}">${next[1]} →</a>` : ''}</div></section>`
     : `<section><h2>${tr('No matching topics.', 'Eşleşen konu yok.')}</h2><p>${tr('Try a shorter phrase or clear the search.', 'Daha kısa bir sözcük deneyin veya aramayı temizleyin.')}</p></section>`;
   const alternate = tr('tr', 'en');

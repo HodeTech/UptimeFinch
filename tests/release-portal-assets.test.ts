@@ -4,7 +4,8 @@ import { release } from './support/release.ts';
 
 test('portal assets allow private conditional requests only for the matching bytes', async (t) => {
   const { request } = release(t);
-  const path = '/ui/in-flight.webp';
+  const path = '/ui/comic.svg';
+  assert.equal((await request('management', '/ui/in-flight.webp')).status, 404);
   const first = await request('management', path);
   assert.equal(first.status, 200);
   const etag = first.headers.get('etag');

@@ -1,4 +1,4 @@
-import { mascot } from './comic.mjs';
+import { drawMascot } from './comic.mjs';
 
 // These pictures have no operational meaning. Never infer service counts, times
 // or health from them or interpolate tenant content into SVG.
@@ -47,4 +47,4 @@ ${Array.from({length:14},(_,i)=>`<circle cx="173" cy="127" r="${24+i*5}" stroke-
 <path d="m220 142 59-78 41 22-12 27-30-9Z" fill="#173fbd" stroke-width="2"/><circle cx="293" cy="85" r="14"/><circle cx="293" cy="85" r="8"/>
 <path d="M277 154v31h38v-31Zm9 8h19v15h-19ZM332 42v163H225M241 40v12h71l29 37v121H226"/>
 </g></g><path stroke="white" d="M210 0v256" stroke-width="2"/></svg>`;
-export const artwork = { layers, comic: mascot, desktop, xray };
+export const artwork = { layers, comic: drawMascot('theme-dots'), desktop, xray };

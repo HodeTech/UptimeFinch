@@ -211,3 +211,25 @@ test('A newer general bulletin cannot relabel an earlier incident and links with
   assert.match(html, /UTC · #2/);
   assert.match(html, /UTC · #1/);
 });
+
+for (const operations of [false, true]) test('Guide destinations work in each profile · operations ' + operations, async (t) => {
+  const { signIn } = release(t, operations);
+  const owner = await signIn('management', 'owner@one.test');
+  for (const lang of ['tr', 'en']) {
+    const root = '/help?lang=' + lang;
+    const html = await (await owner.get(root)).text();
+    const chapters = new Set([...html.matchAll(/href="\/help\?topic=([\w-]+)/gu)].map(m => m[1]));
+    assert.ok(chapters.has('settings'));
+    for (const chapter of chapters) {
+      const article = await (await owner.get(root + '&topic=' + chapter)).text();
+      assert.match(article, /aria-current="page"/u);
+      if (!operations) assert.doesNotMatch(article, /Open Applications|Başvurular bölümünden|href="\/applications/u);
+      const section = article.split('<section class="chapter">')[1]!.split('</section>')[0]!;
+      if (chapter === 'settings') assert.match(section, /href="\/settings\?lang=/u);
+      for (const match of section.matchAll(/href="(\/[^"]+)"/gu)) {
+        const href = match[1]!.replaceAll('&amp;', '&');
+        assert.equal((await owner.get(href)).status, 200, chapter + ' ' + href);
+      }
+    }
+  }
+});

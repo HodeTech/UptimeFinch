@@ -35,16 +35,16 @@ body.portal {
 .signature small { display: none }
 .signature picture, .signature img { display: block }
 .signature img { width: 10rem; height: auto }
-.signature span { padding-left: 1.1rem; border-left: 1px solid #ccd6cd; font-size: .94rem }
+.signature span { padding-left: 1.1rem; border-left: 1px solid var(--line); font-size: .94rem }
 .portal .utilities { font-size: .88rem; font-weight: 590; gap: 1.1rem }
 .portal .utilities a { display: inline-flex; align-items: center; min-height: 2.5rem; text-decoration: none }
 .portal .utilities a:hover { text-decoration: underline }
 .portal .utilities button { min-height: 2.45rem; padding: .4rem .9rem; font-size: inherit }
 .portal .environment, .journey .tag {
   display: inline-flex; align-items: center; width: fit-content; padding: .28rem .72rem; font-weight: 610;
-  font-size: .82rem; color: #264f41; background: var(--quiet); border-radius: 5rem; line-height: 1.45;
+  font-size: .82rem; color: var(--primary); background: var(--quiet); border-radius: 5rem; line-height: 1.45;
 }
-.portal .environment { color: #4e605a; background: #f3f4ef; border: 1px solid #e4e8df; font-weight: 540 }
+.portal .environment { color: var(--muted); background: var(--quiet); border: 1px solid var(--line); font-weight: 540 }
 .portal .utilities form, .portal .utilities button { margin: 0 }
 .portal main { width: min(100% - 2 * var(--gutter), 63rem); margin-inline: auto; padding-block: clamp(1.6rem,4vw,3.3rem) 3rem }
 .portal main:focus { outline: none }
@@ -101,7 +101,7 @@ body.portal {
 .journey fieldset { min-inline-size: 0; border: 1px solid var(--line); border-radius: .8rem; padding: .75rem 1.15rem; margin: 1.3rem 0 }
 .journey legend { padding: 0 .35rem }
 .portal input:not([type=checkbox],[type=radio],[type=hidden]), .portal select, .portal textarea {
-  display: block; margin-top: .33rem; padding: .63rem .8rem; max-width: 100%; width: 100%; min-height: 2.9rem; border: 1px solid #879990;
+  display: block; margin-top: .33rem; padding: .63rem .8rem; max-width: 100%; width: 100%; min-height: 2.9rem; border: 1px solid #766884;
   border-radius: .55rem; color: var(--ink); background-color: #fff; font: 400 1rem/1.4 "DM Sans",sans-serif;
 }
 .portal textarea { resize: vertical }
@@ -117,11 +117,11 @@ body.portal {
 }
 .portal .button:hover, .portal button:hover { background: var(--ink); color: white }
 .portal :is(.button.secondary, button.secondary), .portal button:is([value=remove],[value=cancel-seat],[value=hold],[value=cancel],[value=retire]) {
-  background: white; color: var(--primary); border-color: #aabdb3;
+  background: white; color: var(--primary); border-color: #766884;
 }
 .portal :is(.button.secondary,button.secondary):hover, .portal button:is([value=remove],[value=cancel-seat],[value=hold],[value=cancel],[value=retire]):hover { background: var(--quiet); color: var(--ink) }
 .portal button[value=retire], .portal button[value=declined] { color: #883e2b }
-.portal .alert, .journey .notice { padding: .95rem 1rem; border-radius: .65rem; border-left: 3px solid #708f7a; background: #edf3ee; color: #224938 }
+.portal .alert, .journey .notice { padding: .95rem 1rem; border-radius: .65rem; border-left: 3px solid var(--primary); background: var(--quiet); color: var(--ink) }
 .portal .alert, .journey [role="alert"] { background: #fcf3e9; color: #743e21; border-left: 3px solid #ad693a }
 .journey .message { white-space: pre-wrap }
 .journey .member .row { gap: .4rem }
@@ -149,7 +149,7 @@ body.portal {
 .rail { padding-block: 2.5rem; display: flex; flex-direction: column; gap: .35rem }
 .rail > a { display: flex; align-items: center; gap: .7rem; min-height: 2.8rem; color: var(--muted); text-decoration: none; font-size: .94rem; font-weight: 540; padding: .6rem .85rem; border-radius: .64rem }
 .rail svg { width: 1.15rem; height: 1.15rem; flex-shrink: 0 }
-.rail a[aria-current] { color: #184837; background: var(--mist); font-weight: 690; box-shadow: inset 3px 0 var(--primary) }
+.rail a[aria-current] { color: var(--primary); background: var(--mist); font-weight: 690; box-shadow: inset 3px 0 var(--primary) }
 .rail > a:hover { background: var(--quiet) }
 .rail .tenant { display: grid; gap: .1rem; padding: 0 .8rem 1.15rem; margin-bottom: .8rem; border-bottom: 1px solid var(--line) }
 .tenant strong { font-weight: 670; font-size: 1.16rem; letter-spacing: -.025em }

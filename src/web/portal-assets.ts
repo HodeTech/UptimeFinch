@@ -21,16 +21,9 @@ const resources = {
   'comic.svg': [null, 'image/svg+xml'],
   'logo.svg': ['../../website/assets/brand/uptimefinch-logo-full.svg', 'image/svg+xml'],
   'symbol.svg': ['../../website/assets/brand/uptimefinch-symbol-full.svg', 'image/svg+xml'],
-  'return.webp': ['../../website/assets/return.webp', 'image/webp'],
-  'in-flight.webp': ['../../website/assets/in-flight.webp', 'image/webp'],
-  'refuge.webp': ['../../website/assets/refuge.webp', 'image/webp'],
-  'ridge.webp': ['../../website/assets/alpine-finch.webp', 'image/webp'],
   'dm-sans.woff2': ['../../website/assets/fonts/dm-sans-latin-normal.woff2', 'font/woff2'],
   'dm-sans-ext.woff2': ['../../website/assets/fonts/dm-sans-latin-ext-normal.woff2', 'font/woff2'],
-  'newsreader.woff2': ['../../website/assets/fonts/newsreader-latin-normal.woff2', 'font/woff2'],
-  'newsreader-ext.woff2': ['../../website/assets/fonts/newsreader-latin-ext-normal.woff2', 'font/woff2'],
   'dm-sans-license.txt': ['../../website/assets/fonts/dm-sans-license.txt', 'text/plain; charset=utf-8'],
-  'newsreader-license.txt': ['../../website/assets/fonts/newsreader-license.txt', 'text/plain; charset=utf-8'],
 } as const;
 
 export function maintenanceRead(request: Request, staffHost: string | undefined) {

@@ -1,17 +1,16 @@
 import type { Context } from 'hono';
 import { PLANS } from '../domain/plans.ts';
 import { escapeHtml as esc } from '../web/html.ts';
-import { staffDomain } from './accounts/enterprise.ts';
 import { linked } from './accounts/sessions.ts';
 import { account, check, hidden, lang, link, page, t, type Actor, type Store } from './core.ts';
 import { defaultDesign } from './branding/design.ts';
 import { subscriberBrand } from './branding/model.ts';
 import { designName } from './branding/picker.ts';
 import { languages } from './public.ts';
-import { customerAccess, dashboardPages, editorialTools } from './customer-access.ts';
+import { canCustomize, customerAccess, dashboardPages, editorialTools, pageLive } from './customer-access.ts';
 import { displayOptions } from './customer-display.ts';
 import { destinationRow } from './management-ui.ts';
-import { authorized, getPage } from './publication.ts';
+import { getPage } from './publication.ts';
 import { date, select } from './setup.ts';
 import { available } from './subscribers/journal.ts';
 import { teamRole } from './team/authority.ts';
@@ -49,7 +48,7 @@ function platforms(c: Context, store: Store, user: Actor) {
   const rows: string[] = [];
   const add = (path: string, label: string, detail: string) =>
     rows.push(destinationRow(c, path, label, detail, tr('Open', 'Aç')));
-  if (!staffDomain(store, user.id))
+  if (!user.enterpriseLinked)
     add(
       '/applications',
       tr('Applications', 'Başvurular'),
@@ -101,23 +100,23 @@ function platforms(c: Context, store: Store, user: Actor) {
     <ul class="work-list">${rows.join('')}</ul></section>`;
 }
 
-function pageControls(c: Context, store: Store, user: Actor, id: string) {
-  const { r, role, contract, settings } = getPage(store, id, user);
-  const tr = t(c);
-  const key = encodeURIComponent(id);
-  const path = '/page?id=' + key;
+function pageSummary(
+  c: Context,
+  store: Store,
+  user: Actor,
+  info: ReturnType<typeof getPage>,
+  { publisher, responder }: ReturnType<typeof editorialTools>
+) {
+  const { r, role, contract, settings } = info;
   const owner = role === 'owner';
-  const { publisher, responder } = editorialTools(store, r, user, role);
-  const rows: string[] = [];
-  const add = (target: string, label: string, description: string) =>
-    rows.push(destinationRow(c, target, label, description, tr('Open', 'Aç')));
+  const tr = t(c);
   const names = labels(c);
   const roles = owner ? [tr('Owner', 'Sahip')] : [];
   if (user.operations) {
     const assigned = store.db.all<{ role: Role }>(
       `SELECT DISTINCT role FROM team_grant WHERE domain=? AND principal=? AND page IN ('',?)
        AND role IN ('admin','publisher','backup','responder','viewer') ORDER BY role`,
-      [r.domain, user.id, id]
+      [r.domain, user.id, r.id]
     );
     roles.push(...assigned.map(({ role }) => names[role]));
   } else if (role === 'editor') roles.push(tr('Publisher', 'Yayıncı'));
@@ -135,11 +134,26 @@ function pageControls(c: Context, store: Store, user: Actor, id: string) {
     );
   else if (responder)
     hint = tr('Prepare an update and submit it to a publisher.', 'Duyuruyu hazırlayıp yayıncıya gönderebilirsiniz.');
-  const summary = `<div class="settings-page"><div><h3>${esc(settings.title)}</h3><strong>${esc(r.host)}</strong></div>
+  return `<div class="settings-page"><div><h3>${esc(settings.title)}</h3><strong>${esc(r.host)}</strong></div>
     <span class="tag">${roles.join(' · ')}${contract ? ' · ' + PLANS[contract.plan].name : ''}</span></div>
     ${hint ? '<p class="settings-hint">' + hint + '</p>' : ''}`;
+}
+
+function pageControls(c: Context, store: Store, user: Actor, id: string) {
+  const info = getPage(store, id, user);
+  const { r, role, contract, settings } = info;
+  const tr = t(c);
+  const key = encodeURIComponent(id);
+  const path = '/page?id=' + key;
+  const owner = role === 'owner';
+  const tools = editorialTools(store, r, user, role);
+  const { publisher, responder } = tools;
+  const rows: string[] = [];
+  const add = (target: string, label: string, description: string) =>
+    rows.push(destinationRow(c, target, label, description, tr('Open', 'Aç')));
+  const summary = pageSummary(c, store, user, info, tools);
   if (!contract) return summary + link(c, path, tr('View setup status', 'Kurulum durumunu gör') + ' →');
-  const live = contract.until > store.now && r.verified <= store.now && authorized(store, r);
+  const live = pageLive(store, r, contract.until);
   add(
     path,
     tr('Page overview', 'Sayfa özeti'),
@@ -158,7 +172,7 @@ function pageControls(c: Context, store: Store, user: Actor, id: string) {
         tr(settings.services.length === 1 ? ' service' : ' services', ' hizmet') +
         tr(' · Page details and address', ' · Sayfa bilgileri ve adres')
     );
-    if (live && settings.plan === contract.plan && !store.onHold()) {
+    if (live && canCustomize(store, settings.plan, contract.plan)) {
       add(
         '/brand?id=' + key,
         tr('Theme and branding', 'Tema ve marka'),
@@ -185,12 +199,14 @@ function pageControls(c: Context, store: Store, user: Actor, id: string) {
       tr('Service ends ', 'Hizmet bitişi · ') + date(contract.until)
     );
   }
-  if (owner || (user.operations && live && teamRole(store, r.domain, user.id, 'admin')))
+  if (owner || (user.operations && live && teamRole(store, r.domain, user.id, 'admin'))) {
+    const team = teamPath(r.domain, '', live ? id : '');
     add(
-      user.operations ? teamPath(r.domain, '', live ? id : '') : path + '&tab=team',
+      user.operations ? team : path + '&tab=team',
       tr('Team access', 'Ekip erişimi'),
       tr('Members and roles', 'Üyeler ve roller')
     );
+  }
   if (live && settings.plan === contract.plan && (publisher || responder)) {
     add(
       '/updates?id=' + key,

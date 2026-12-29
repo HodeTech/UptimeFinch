@@ -300,6 +300,7 @@ test('WebAuthn verifies a synthetic registration and signed assertion under the 
       signature: signature.toString('base64url'),
     });
   };
+  // The first submission checks the other portal. The second checks one-use consumption only.
   const challenge = await start('verify');
   assert.equal((await assertion(challenge, origins.admin)).status, 401);
   assert.equal((await assertion(challenge, origin)).status, 401);

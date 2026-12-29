@@ -1,5 +1,5 @@
 /* Synthetic service display. The four visual themes inherit their own sheet and heading. */
-#services{--up:#228765;--down:#d33f37;--planned:#e58516;--unknown:#818b94;--slow:#a4601b;container-type:inline-size}
+#services{--up:#228765;--down:#d33f37;--planned:#b85a06;--unknown:#818b94;--slow:#a4601b;container-type:inline-size}
 #services .heading{margin:1.55rem 0 .9rem}
 .range-controls{display:inline-flex;align-items:center;border-radius:9px;padding:3px;gap:2px;border:1px solid #22392b30;background:#fff}
 .range-controls label{text-decoration:none;margin:0;cursor:pointer;background:white;color:#405149;padding:.5rem .9rem;min-height:2.25rem;font:650 .9rem/1.25 system-ui,sans-serif;border-radius:6px}
@@ -10,7 +10,7 @@
 [data-design=comic] .range-controls label{text-decoration:none;background:transparent;color:#211c29;border-radius:2rem}
 [data-design=comic] .range-controls input:checked+label{background:#211c29;color:#fffef6}
 [data-design=xray] .range-controls,[data-design=xray] .range-controls label,[data-design=desktop] .range-controls,[data-design=desktop] .range-controls label{text-decoration:none;border-radius:0}
-[data-design=xray] .range-controls input:checked+label{background:#173daf}
+[data-design=xray] .range-controls input:checked+label{background:#143fbd}
 [data-design=desktop] .range-controls{background:#e5e5e5;border:2px outset white;padding:1px}
 [data-design=desktop] .range-controls label{text-decoration:none;font-family:monospace;background:#eeeeea;color:#192137;border:2px outset #fff;padding:.35rem .6rem}
 [data-design=desktop] .range-controls input:checked+label{background:#d1d6e0;border-style:inset;color:#17275a}

@@ -83,7 +83,7 @@ export function invite(
    'Önce bağımsız bir yönetici veya iki operasyon görevlisi onaylar. Ardından ekip arkadaşınız panelden kabul eder.'
  )} ${emailEnabled
    ? tr('The recipient may receive an invitation email after approval.', 'Onaydan sonra alıcıya davet e-postası gönderilebilir.')
-   : tr('No invitation email is scheduled.', 'Davet e-postası planlanmaz.')
+   : tr('No invitation email is scheduled. Delivery settings are checked again at approval.', 'Davet e-postası planlanmaz. Gönderim ayarları onay sırasında tekrar kontrol edilir.')
  }</small></div>`;
   return `<section class="team-editor"><h2>${add}</h2>${choose}
  ${!member && !team.expired ? `<small>${Math.max(0, team.count.limit - team.count.used - team.count.reserved)} ${tr('seats available. Existing members can take more roles without a new seat.', 'boş yer var. Mevcut üyelere ek rol vermek için yeni yer gerekmez.')}</small>` : ''}

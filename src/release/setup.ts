@@ -26,7 +26,7 @@ import {
   form,
   hidden,
   input,
-  lang,
+  contentLanguage,
   mailbox,
   minute,
   link,
@@ -338,7 +338,7 @@ function notify(store: Store, r: PageRecord) {
   );
 }
 export function setupDraft(c: Context, f: URLSearchParams, user: Actor): Setup {
-  const l = lang(c);
+  const l = contentLanguage(c);
   return {
     title: field(f, 'title').slice(0, 64),
     host: field(f, 'host').slice(0, 238),
@@ -630,8 +630,8 @@ export function setup(management: Hono, admin: Hono, store: Store) {
         host: '',
         plan: selected ?? 'team',
         version: 1,
-        primary: lang(c),
-        languages: [lang(c)],
+        primary: contentLanguage(c),
+        languages: [contentLanguage(c)],
         services: [],
         color: 'forest',
       },

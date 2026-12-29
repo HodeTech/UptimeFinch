@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import sharp from 'sharp';
 import { test } from 'node:test';
 import { plans, trialDays } from './offers.mjs';
 import { applicationPlans } from '../src/domain/application-intake.mjs';
@@ -13,6 +14,20 @@ const pairs = [
   ['faq','sss'], ['contact','iletisim'], ['brand','marka'],
 ];
 const read = name => readFileSync(new URL(name + '.html', dist), 'utf8');
+
+test('Both localized share cards use the 1200 by 630 JPEG format', async () => {
+  for (const language of ['en', 'tr']) {
+    const image = readFileSync(new URL('./assets/brand/uptimefinch-' + language + '.jpg', import.meta.url));
+    const { format, width, height } = await sharp(image).metadata();
+    assert.deepEqual([format, width, height], ['jpeg', 1200, 630]);
+  }
+});
+
+test('The applications build requires the release profile', () => {
+  assert.throws(() => execFileSync(process.execPath, ['build.mjs', '--applications'], {
+    cwd: new URL('.', import.meta.url), stdio: 'pipe',
+  }), /Applications require --release/u);
+});
 
 for (const pair of pairs) {
   test(`${pair.join(' / ')} have reciprocal translations and working local destinations`, () => {

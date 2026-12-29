@@ -592,7 +592,7 @@ export function renderSnapshot(
   else if (s.items.length) updates = `<a href="${home}#planned">${plannedLabel[l]}</a>`;
   const body = archive?.body ?? renderReports(s, l, monitored, now, title);
   return `<!doctype html><html lang="${l}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(s.title)} · ${esc(section)}</title>
-    <link rel="stylesheet" href="/status.css"></head><body class="palette-${s.color}" data-design="${s.brand?.design ?? defaultDesign}">
+    <link rel="stylesheet" href="/status.css"></head><body class="palette-${s.color}" data-design="${esc(s.brand?.design ?? defaultDesign)}">
     <a class="skip" href="#main">${copy(l).skip}</a><header><div class="wrap"><strong class="identity">${identityMark(s)}<span>${esc(s.title)}</span></strong>
     <nav aria-label="${w[0]}"><a href="${home}#main"${archive ? '' : ' aria-current="page"'}>${h[0]}</a><a href="${home}#services">${h[1]}</a>${updates}${nav}${subscribe}</nav>
     ${s.languages.length > 1 ? `<nav aria-label="${{ en: 'Language', tr: 'Dil', fr: 'Langue', de: 'Sprache', es: 'Idioma' }[l]}">${languageLinks}</nav>` : ''}</div></header>

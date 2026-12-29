@@ -23,7 +23,7 @@ function highlights(t, urls) {
   const copy = [
     [t('One product and a small team.', 'Tek ürün yöneten küçük ekipler için.'),
       t('Four themes, your domain, logo and colors', 'Dört tema, alan adınız, logonuz ve renkleriniz'),
-      t('90 days of service history', '90 günlük hizmet geçmişi')],
+      t('90 days of service status reports', '90 günlük hizmet durum raporları')],
     [t('Multiple services, one response team.', 'Birden çok hizmeti yöneten ekipler için.'),
       t('Incident templates and approvals', 'Olay şablonları ve onay süreci'),
       t('Service history and incident archive', 'Hizmet geçmişi ve olay arşivi')],
@@ -86,7 +86,7 @@ export function pilotTools(t, urls, trial, plans = catalogPlans) {
     [t('Monthly price (USD)', 'Aylık fiyat (USD)'), ...plans.map(p=>`$${p.price}${p.startingAt ? '+' : ''}`)],
     ...fields.map(([key, title])=>[title, ...plans.map(plan=>plan[key])]),
     [t('Page addresses','Sayfa adresi'), ...plans.map(p=>p.hosts)],
-    [t('Service history', 'Hizmet geçmişi'), ...plans.map(()=>days(90))],
+    [t('Service status reports', 'Hizmet durum raporları'), ...plans.map(()=>days(90))],
     [t('Incident archive', 'Olay arşivi'), ...plans.map(p=>p.archive > 90 ? t(`Up to ${p.archive} days`, `${p.archive} güne kadar`) : days(p.archive))],
     [t('Templates and independent approval','Şablon ve bağımsız onay'), ...plans.map(p=>included(p.id!=='launch'))],
     [t('Private status pages','Özel durum sayfaları'), ...plans.map(p=>included(p.id==='scale'))],

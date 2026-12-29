@@ -1,6 +1,7 @@
 // Original artwork shared by the static website and the independent HTML surfaces.
-export const mascot = `<svg class="comic" aria-hidden="true" viewBox="0 0 555 318" xmlns="http://www.w3.org/2000/svg">
-<defs><pattern id="dots" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.25" fill="#482969"/></pattern></defs>
+export function drawMascot(pattern = 'dots') {
+  return `<svg class="comic" aria-hidden="true" viewBox="0 0 555 318" xmlns="http://www.w3.org/2000/svg">
+<defs><pattern id="${pattern}" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.25" fill="#482969"/></pattern></defs>
 <g stroke="#211c29" stroke-linecap="round" stroke-width="5" stroke-linejoin="round" fill="none">
 <ellipse cx="277" cy="294" rx="179" ry="10" fill="#211c29"/>
 <path d="M190 126Q63 90 115 171L86 179Q-.5 59 183 111" fill="#201b29"/>
@@ -11,7 +12,7 @@ export const mascot = `<svg class="comic" aria-hidden="true" viewBox="0 0 555 31
 <path d="M123 270Q145 279 219 272M317 267Q335 280 415 274"/>
 <g transform="rotate(-9 273 135)">
 <rect x="162" y="34" width="232" height="178" rx="24" fill="#ac97ce"/>
-<rect x="155" y="30" width="236" height="178" rx="24" fill="url(#dots)"/>
+<rect x="155" y="30" width="236" height="178" rx="24" fill="url(#${pattern})"/>
 <rect x="132" y="26" width="222" height="179" rx="26" fill="#fffef6"/>
 <rect x="153" y="47" width="181" height="124" rx="18" fill="#e1d6fd"/>
 <path d="M154 154V64Q154 47 171 47H316Q333 47 333 66C286 46 191 55 154 154Z" fill="#bba1e4" stroke-width="0"/>
@@ -26,3 +27,5 @@ export const mascot = `<svg class="comic" aria-hidden="true" viewBox="0 0 555 31
 <path d="M408 69l5 15q-6 12-19 2M389 87q20 6 12 18m38-19q-15 4-10 22m-7 28 38-14"/>
 <path d="m462 35 14-15m-5 36 22-5M387 34l-9-17M63 46 40 29m36 4L65 8m-9 55-25-6" stroke-width="6"/>
 </g></svg>`;
+}
+export const mascot = drawMascot();

@@ -45,6 +45,10 @@ test('bounded operation labels, redacted diagnostics and correlated provider out
   assert.ok((await denied.text()).includes(denied.headers.get('x-request-id')!));
   const op = await signIn('admin', 'bo@two.test'),
     agent = await signIn('admin', 'alice@one.test');
+  const guide = await monitor.route('admin', apps.admin, new Request(
+    origins.admin + '/help?contact=' + email + '&q=' + encodeURIComponent(message), { headers: { cookie: op.token } }
+  ));
+  assert.equal(guide.status, 200);
   monitor.sample(gauges(store));
   const view = (cookie: string) =>
     monitor.route('admin', apps.admin, new Request(origins.admin + '/diagnostics', { headers: { cookie } }));

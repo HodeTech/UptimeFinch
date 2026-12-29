@@ -151,7 +151,7 @@ test('revocation and stale confirmation leave the original trial intact', async 
 });
 
 test('negotiated estimate requires a current finance scope and explicit billing delegation', async (t) => {
-  const { store, finance, owner, other, route, signIn } = await setup(t);
+  const { store, finance, owner, other, route, signIn, request: visit } = await setup(t);
   const voter = await signIn('management', 'customer@one.test');
   const { db, now } = store;
   db.run(
@@ -188,6 +188,15 @@ test('negotiated estimate requires a current finance scope and explicit billing 
   assert.doesNotMatch(await (await owner.get(route(a))).text(), /225\.50/u);
   const accept = { domain: a, quote: hidden(html, 'quote'), action: 'agree' };
   assert.equal((await owner.post('/billing', accept)).status, 403);
+  for (const zone of ['Europe/Istanbul', 'Asia/Tokyo']) {
+    const display = zone === 'Asia/Tokyo' ? '; __Host-uf-display=auto%7CAsia%2FTokyo' : '';
+    const page = await visit('management', route(a), undefined, other.token + display);
+    assert.equal(page.status, 200);
+    const end = new Intl.DateTimeFormat('en-GB', {
+      timeZone: zone, dateStyle: 'medium', timeStyle: 'short',
+    }).format(now + 15 * day);
+    assert.ok((await page.text()).includes('Until ' + end + ' · ' + zone + '</p>'), zone);
+  }
   const agreeAt = target(await (await other.get(route(a) + zone)).text(), 'agree');
   const agreed = await other.post(agreeAt, accept);
   assert.equal(agreed.status, 303);

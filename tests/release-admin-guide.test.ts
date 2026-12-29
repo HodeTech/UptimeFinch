@@ -26,7 +26,13 @@ test('Staff documentation covers both menu profiles once, with matching Turkish 
       assert.ok(steps.every(([name, text]) => name && text));
     }
   }
-  assert.equal(readFileSync('docs/guides/admin-tr.md', 'utf8'), adminManual());
+  const en = adminTopics(first => first);
+  const tr = adminTopics((_, second) => second);
+  assert.deepEqual(en.map(t => [t.path,t.steps.length]), tr.map(t => [t.path,t.steps.length]));
+  assert.ok(en.find(topic => topic.path === '/sources')?.steps.flat().join(' ').includes('View services'));
+  assert.ok(tr.find(topic => topic.path === '/sources')?.steps.flat().join(' ').includes('Hizmetleri gör'));
+  assert.ok(!JSON.stringify(en).includes('Ask customer for more details'));
+  assert.equal(readFileSync(new URL('../docs/guides/admin-tr.md', import.meta.url), 'utf8'), adminManual());
 });
 
 test('Admin guide requires a workforce session and limits topics and search to the visible menus', async t => {
@@ -35,6 +41,9 @@ test('Admin guide requires a workforce session and limits topics and search to t
   const customer = await signIn('management', 'owner@one.test');
   assert.equal((await request('admin', '/help', undefined, customer.token)).status, 401);
   const operator = await signIn('admin', staff[0]!.email);
+  const marks = await (await operator.get('/help?q=%CC%81')).text();
+  assert.match(marks, /No matching topics/u);
+  assert.doesNotMatch(marks, /Matching steps|id="topic"/u);
   const html = await (await operator.get('/help?topic=applications&lang=tr')).text();
   assert.match(html, /Admin rehberi/u);
   assert.match(html, /href="\/applications\?lang=tr"/u);

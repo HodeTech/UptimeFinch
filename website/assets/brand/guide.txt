@@ -21,6 +21,7 @@ Web sitesi ve panellerde başlıklar için kalın, metinler için normal DM Sans
 
 Önce etkilenen işlemi anlatın. Hangi işlemlerin hâlâ yapılabildiğini belirtin. Bir sonraki duyurunun saatini zaman dilimiyle yazın. Ölçüm kesildiyse bunu açıkça söyleyin.
 
+Signature / İmza
 Ink / Mürekkep     #142F2B
 Pine / Çam         #205C48
 Finch / İspinoz    #DB7238
@@ -31,6 +32,9 @@ Website and portals / Web sitesi ve paneller
 Outline / Kontur   #211C29
 Lavender / Lavanta #DED4F6
 Peach / Şeftali    #FFBE91
+Plum / Erik        #443060
+Lilac / Leylak     #E8E0F9
+Portal / Panel     #422C65
 
-DM Sans and Newsreader are bundled as web subsets for English and Turkish.
-See the SIL Open Font License files in fonts.
+DM Sans is bundled as web subsets for English and Turkish.
+See the SIL Open Font License in fonts.

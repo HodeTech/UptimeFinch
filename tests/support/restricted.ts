@@ -14,11 +14,11 @@ import { acs, origin, entity } from '../../src/release/restricted/federation.ts'
 import type { Binding, Download, Member } from '../../src/release/restricted/policy.ts';
 import { closeRestricted } from '../../src/release/restricted/storage.ts';
 
-function keys() {
+export function keys() {
   const dir = mkdtempSync(join(tmpdir(), 'uf-saml-'));
   try {
     execFileSync(
-      '/usr/bin/openssl',
+      'openssl',
       [
         'req',
         '-new',
@@ -114,6 +114,19 @@ function post(user: User, action: string, values: Record<string, string> = {}) {
 function ref(b: { id: string; digest: string }) {
   return { id: b.id, digest: b.digest };
 }
+function proposal(domain = 'example.com', cert = one) {
+  const idp = domain === 'example.com' ? 'one' : 'two';
+  return {
+    domain,
+    issuer: 'https://' + idp + '.invalid/idp',
+    entry: 'https://' + idp + '.invalid/signin',
+    certificate: cert.certificate,
+    evidence: sha256Hex('synthetic review'),
+    title: 'Unlisted ' + domain,
+    report: 'Private report ' + domain,
+    attachment: 'Attachment ' + domain,
+  };
+}
 async function setup(t: TestContext) {
   const j = release(t, true),
     { store } = j,
@@ -141,19 +154,6 @@ async function setup(t: TestContext) {
         ...(fields ? { method: 'POST', body: new URLSearchParams(fields) } : {}),
       })
     );
-  }
-  function proposal(domain = 'example.com', cert = one) {
-    const idp = domain === 'example.com' ? 'one' : 'two';
-    return {
-      domain,
-      issuer: 'https://' + idp + '.invalid/idp',
-      entry: 'https://' + idp + '.invalid/signin',
-      certificate: cert.certificate,
-      evidence: sha256Hex('synthetic review'),
-      title: 'Unlisted ' + domain,
-      report: 'Private report ' + domain,
-      attachment: 'Attachment ' + domain,
-    };
   }
   async function propose(user = owner, domain = 'example.com', cert = one) {
     const fields = { ...proposal(domain, cert), operation: operation() };

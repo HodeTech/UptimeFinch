@@ -24,6 +24,9 @@ const paths = {
   '/diagnostics': 'M2 12h5l3-9 4 18 3-9h5',
 };
 export type Route = keyof typeof paths;
+export function isRoute(path: string): path is Route {
+  return Object.hasOwn(paths, path);
+}
 export type Destination = { path: Route; label: string };
 type Translate = (en: string, tr: string) => string;
 
@@ -33,7 +36,7 @@ export function destinations(user: Actor, tr: Translate, diagnostics: boolean) {
   if (user.monitored && (customer ? user.scope || user.operations : user.roles.includes('review')))
     routes.push({ path: '/sources', label: tr('Monitoring', 'İzleme') });
   if (user.operations) {
-    if (customer || user.roles.some((duty) => ['sales', 'review', 'finance', 'admin'].includes(duty)))
+    if ((customer && !user.enterpriseLinked) || user.roles.some((duty) => ['sales', 'review', 'finance', 'admin'].includes(duty)))
       routes.push({ path: '/applications', label: tr('Applications', 'Başvurular') });
     if (customer || user.roles.includes('review'))
       routes.push({ path: '/team', label: customer ? tr('Team access', 'Ekip erişimi') : tr('Access reviews', 'Erişim onayları') });
@@ -51,8 +54,10 @@ export function destinations(user: Actor, tr: Translate, diagnostics: boolean) {
   }
   if (user.portal === 'management') {
     if (user.scope) routes.push({ path: '/setup', label: tr('New page', 'Yeni sayfa') });
-    routes.push({ path: '/settings', label: tr('Settings', 'Ayarlar') });
-    routes.push({ path: '/help', label: tr('Guide', 'Rehber') });
+    routes.push(
+      { path: '/settings', label: tr('Settings', 'Ayarlar') },
+      { path: '/help', label: tr('Guide', 'Rehber') }
+    );
     return routes;
   }
   const has = (role: Actor['roles'][number]) => user.roles.includes(role);
@@ -75,7 +80,7 @@ export function navigation(routes: Destination[], title: string, current: string
   let parent = current.split('/').slice(0, 2).join('/');
   if (current === 'workspace') parent = '/';
   if (current === '/opening') parent = '/applications';
-  if (current === '/retirement' && routes.some(r => r.path === '/settings')) parent = '/settings';
+  if (current === '/retirement' && routes.some(r => r.path === '/settings')) parent = '/portfolio';
   const items = routes.map(({ path, label }) => {
     const state =
       current === path

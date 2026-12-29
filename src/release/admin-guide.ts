@@ -45,12 +45,12 @@ export function adminGuide(c: Context, store: Store) {
   const tr = t(c);
   const locale = lang(c);
   const q = Array.from(c.req.query('q')?.trim() ?? '').slice(0, 80).join('');
-  const words = normalize(q, locale).split(/\s+/u);
+  const words = normalize(q, locale).split(/\s+/u).filter(Boolean);
   const requested = c.req.query('topic');
   // Resolve visible sections before matching text or constructing any link.
   const matches = portalRoutes(c, user).flatMap(({ path, label }) => {
     const topic = guides[locale].get(path);
-    if (!topic) return [];
+    if (!topic || (q && !words.length)) return [];
     const title = normalize(label + ' ' + topic.title, locale);
     if (!words.every(word => title.includes(word) || topic.text.includes(word))) return [];
     return [{ topic, label, rank: Number(words.every(word => title.includes(word))) }];
@@ -72,7 +72,7 @@ export function adminGuide(c: Context, store: Store) {
   const summary = q ? `<p role="status">${tr('Matching topics', 'Eşleşen konu')} · ${matches.length}</p>` +
     link(c, '/help', tr('Clear search', 'Aramayı temizle')) : '';
   const aside = `<aside>${search}${summary}${links ? '<details><summary>' + topics + ' · ' + matches.length + '</summary>' + nav + '</details>' + nav : ''}</aside>`;
-  const content = current ? article(c, current.topic, current.label, q ? words : [])
+  const content = current ? article(c, current.topic, current.label, words)
     : `<p>${tr('No matching topics. Try a shorter search or clear the filter.', 'Konu bulunamadı. Daha kısa bir ifade deneyin veya aramayı temizleyin.')}</p>`;
   const intro = tr(
     'Only topics for your current menus appear here. Your assigned scope and the record status determine which actions are available.',

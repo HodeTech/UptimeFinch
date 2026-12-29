@@ -16,7 +16,7 @@ export function adminManual() {
   ].join('\n\n'));
   return [
     '# UptimeFinch admin paneli kullanım rehberi',
-    '**Kapsam** · 28 Aralık 2026 · Yönetim ve operasyon ekipleri',
+    '**Kapsam** · 30 Aralık 2026 · Yönetim ve operasyon ekipleri',
     'Tanımlı admin adresi `https://admin.uptimefinch.com`, giriş yolu `/signin` ve rehber yolu `/help` şeklindedir. Testlerde yalnızca size sağlanan yalıtılmış adresi kullanın. Girişten önce hesabınıza atanmış cihaz sertifikasını yetkili cihazda hazır edin.',
     'Oturum açtıktan sonra **Admin rehberi** menüsünü kullanın. Bir işlem adıyla arayın veya konu seçin. Başlığın altındaki düğme ilgili ekranı açar. **Eşleşen adımlar** göründüğünde aradığınız işleme doğrudan atlayabilirsiniz. Aramayı temizlemek için **Aramayı temizle** bağlantısını kullanın. Dili değiştirirken seçili bölüm korunur ve arama sıfırlanır.',
     'Bu belgede tüm menüler birlikte listelenir. Paneldeki rehber yalnızca sizin menülerinizi gösterir. Bir işlemin görünmesi her müşteri için yetkiniz olduğu anlamına gelmez. Adresler admin portalına göredir. Müşterinin kullanacağı adımlar [müşteri rehberindedir](customer-tr.md).',
@@ -27,4 +27,4 @@ export function adminManual() {
   ].join('\n\n') + '\n';
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) writeFileSync('docs/guides/admin-tr.md', adminManual());
+if (process.argv[1] === fileURLToPath(import.meta.url)) writeFileSync(new URL('../docs/guides/admin-tr.md', import.meta.url), adminManual());

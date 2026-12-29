@@ -4,7 +4,8 @@ import { integritySchema, validateIdentifiers } from './commerce/integrity.ts';
 import { paymentSchema } from './admissions/payment-schema.ts';
 import { financeSchema, followupSchema } from './commerce/finance-schema.ts';
 import { commercialSchema } from './commerce/schema.ts';
-import { enterpriseSchema, validateEnterprise, type Enterprise } from './accounts/enterprise.ts';
+import { applyDisplay, zones } from './display-defaults.ts';
+import { enterpriseSchema, validateEnterprise, staffDomain, type Enterprise } from './accounts/enterprise.ts';
 import { accountSchema, type AccountSettings } from './accounts/schema.ts';
 import { admissionSchema } from './admissions/schema.ts';
 import { teamSchema } from './team/schema.ts';
@@ -214,6 +215,7 @@ export interface Actor {
   assuredAt?: number;
   scope?: string;
   monitored?: boolean;
+  enterpriseLinked?: boolean;
   investigations?: boolean;
   id: string;
   email: string;
@@ -672,6 +674,7 @@ export function account(c: Context, store: Store, portal: Surface, form?: URLSea
       localAllowed(store, actor.id) && !store.db.get('SELECT 1 FROM account_session WHERE digest=?', [digest]),
       401
     );
+  if (portal === 'management') applyDisplay(c, !!session);
   const scope =
     portal === 'management' && !session
       ? store.config.customers?.find((x) => x.access === 'owner' && x.email === actor.email)?.domain
@@ -687,6 +690,7 @@ export function account(c: Context, store: Store, portal: Surface, form?: URLSea
     assuredAt: session?.issued ?? actor.issued,
     plan: contract?.plan ?? actor.plan,
     scope,
+    enterpriseLinked: portal === 'management' && !!session && !!staffDomain(store, actor.id),
     monitored:
       portal === 'management'
         ? !!scope || !!(session && store.db.get('SELECT 1 FROM platforms WHERE owner=? LIMIT 1', [actor.id]))
@@ -720,13 +724,19 @@ export function ip(c: Context) {
   const address = c.req.header('x-real-ip') ?? '';
   return networkKey(address);
 }
-export const lang = (c: Context) => {
-  const explicit = c.get('ufLoginLocale') ?? c.req.query('lang') ?? c.get('displayLanguage');
+export const contentLanguage = (c: Context) => {
+  const explicit = c.get('ufLoginLocale') ?? c.req.query('lang');
   if (explicit !== undefined) return explicit === 'tr' ? 'tr' : 'en';
   return preferredLanguage(c.req.header('accept-language'), ['en', 'tr'] as const, 'en');
 };
+function usingDisplayLanguage(c: Context) {
+  return !c.get('ufLoginLocale') && c.req.query('lang') === undefined && c.get('displayLanguage');
+}
+export const lang = (c: Context) => usingDisplayLanguage(c) || contentLanguage(c);
 export const t = (c: Context) => (en: string, tr: string) => (lang(c) === 'tr' ? tr : en);
 export function url(c: Context, path: string) {
+  // An implicit UI preference must not turn into an explicit draft language on the next request.
+  if (usingDisplayLanguage(c)) return path;
   return path + (path.includes('?') ? '&' : '?') + 'lang=' + lang(c);
 }
 export function link(c: Context, path: string, text: string, primary = false) {
@@ -853,6 +863,28 @@ function languageLink(c: Context, surface: Surface) {
 export function portalRoutes(c: Context, user: Actor) {
   return destinations(user, t(c), c.get('ufDiagnostics') === true);
 }
+function menuLink(c: Context, path: string) {
+  const zone = c.req.query('zone');
+  const target = zone && zones.includes(zone) ? path + '?zone=' + encodeURIComponent(zone) : path;
+  return url(c, target);
+}
+function workspaceStyle(c: Context, surface: Surface, user?: Actor) {
+  return (surface === 'management' && user?.operations && c.req.path === '/') ||
+    surface === 'admin' ||
+    [
+      '/portfolio',
+      '/settings',
+      '/billing',
+      '/support',
+      '/applications',
+      '/sources',
+      '/restricted',
+      '/migration',
+      '/account',
+    ].includes(c.req.path)
+      ? '<link rel="stylesheet" href="/ui/management.css">'
+      : '';
+}
 export function page(
   c: Context,
   surface: Surface,
@@ -870,26 +902,11 @@ export function page(
   const logout = user ? form(c, '/logout', button(translate('Sign out', 'Çıkış yap'), '', true), user) : '';
   const editing = c.req.path === '/setup' && (c.req.query('id') || c.get('editingPage'));
   const current = editing || ['/page', '/manage', '/redeem', '/brand', '/updates', '/templates', '/languages'].includes(c.req.path) ? 'workspace' : c.req.path;
-  const nav = user ? navigation(portalRoutes(c, user), name, current, (path) => url(c, path), translate('Menu', 'Menü')) : '';
+  const nav = user ? navigation(portalRoutes(c, user), name, current, (path) => menuLink(c, path), translate('Menu', 'Menü')) : '';
   const locale =
     localeControl ??
     `<a lang="${tr ? 'en' : 'tr'}" hreflang="${tr ? 'en' : 'tr'}" href="${esc(alternate)}">${tr ? 'English' : 'Türkçe'}</a>`;
-  const managementStyle =
-    (surface === 'management' && user?.operations && c.req.path === '/') ||
-    surface === 'admin' ||
-    [
-      '/portfolio',
-      '/settings',
-      '/billing',
-      '/support',
-      '/applications',
-      '/sources',
-      '/restricted',
-      '/migration',
-      '/account',
-    ].includes(c.req.path)
-      ? '<link rel="stylesheet" href="/ui/management.css">'
-      : '';
+  const managementStyle = workspaceStyle(c, surface, user);
   const teamStyle = c.req.path === '/team' ? '<link rel="stylesheet" href="/ui/team.css">' : '';
   const applicationStyle = ['/applications','/applications/workspace','/opening'].includes(c.req.path)
     ? '<link rel="stylesheet" href="/ui/application.css">' : '';
@@ -946,7 +963,7 @@ function returnPath(c: Context, surface: Surface, signIn: boolean) {
     if (c.req.path.startsWith('/account/')) return '/account';
     if (
       c.req.method === 'POST' &&
-      ['/support', '/applications', '/restricted', '/team', '/migration', '/portfolio', '/account'].includes(c.req.path)
+      ['/support', '/applications', '/restricted', '/team', '/migration', '/portfolio', '/account', '/settings'].includes(c.req.path)
     )
       return c.req.path;
     return '/';

@@ -10,7 +10,7 @@ import { runDelivery } from '../src/release/subscribers/worker.ts';
 import { Telemetry } from '../src/release/telemetry.ts';
 import { gauges } from '../src/release/diagnostics.ts';
 import axe from 'axe-core';
-import { browserPath } from './ui-browser.ts';
+import { browserPath, textSize } from './ui-browser.ts';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { publishOne } from '../src/release/publication.ts';
@@ -34,7 +34,7 @@ const staff = {
   roles: ['review', 'sales', 'support', 'integrations', 'operations', 'promotions', 'revokePromotions'] as const,
 };
 const second = { ...staff, email: 'bob@example.test', factor: generateTotpSecret(), name: 'Bob' };
-let fixtureTime:number|undefined;
+let fixtureTime = Date.UTC(2026, 11, 29, 9, 10, 5);
 const store = new Store(':memory:', {
   monitoring:{targets:[],grants:[]},
   hosts: ['status.example.com'],
@@ -45,7 +45,7 @@ const store = new Store(':memory:', {
   customers: [
     { access: 'owner', email: 'customer@example.test', customer: 'company', platform: 'acme', domain: 'example.com' },
   ],
-},()=>fixtureTime??Date.now());
+},() => fixtureTime);
 const monitor = new Telemetry('synthetic');
 const apps = portals(store, monitor);
 const journal = new Journal(':memory:', store.clock, true);
@@ -120,6 +120,7 @@ try {
     if (u.origin === 'https://status.example.com') {
       // Each device has its own synthetic client budget. Exercise the real reader limits.
       const client = readerClient(req.frame().page());
+      fixtureTime += 250; // Exercise the reader at four requests per synthetic second.
       const response = await status.request(u.href,{headers:{'x-real-ip':client}});
       if (!response.ok) bad.push(response.status);
       return route.fulfill({
@@ -218,7 +219,7 @@ try {
   const enlarged=async()=>{
     const previous=page.viewportSize()!;
     await page.setViewportSize({width:320,height:900});
-    await page.evaluate("document.documentElement.style.fontSize='200%'");
+    await textSize(page);
     await layout();
     await accessibility();
     await page.evaluate("document.documentElement.style.fontSize=''");
@@ -283,7 +284,7 @@ try {
         await layout();
       }
       if (width === 320) await accessibility();
-      await page.evaluate("document.documentElement.style.fontSize = '200%'");
+      await textSize(page);
       await layout();
       if (width === 320) await accessibility();
     }
@@ -324,15 +325,14 @@ try {
       }
       if (file === 'index.html' || file === 'tr.html') {
         assert.equal(await page.locator('.hero .comic:visible').count(), 1);
-        assert.equal(await page.locator('.themes li').count(), 4);
+        assert.equal(await page.locator('.themes li svg:visible').count(), 4);
         const downloads = await page.evaluate<string[]>(
-          String.raw`performance.getEntriesByType('resource').map(r => r.name).filter(name => /(?:alpine-finch|in-flight)\.webp$/.test(name))`
+          String.raw`performance.getEntriesByType('resource').map(r => r.name).filter(name => /(?:alpine-finch|in-flight|return|refuge|ridge)\.webp$/.test(name))`
         );
         assert.deepEqual(downloads, [], 'Do not download the retired landscape backgrounds');
       }
       await layout();
-      await page.evaluate("document.documentElement.style.fontSize = '200%'");
-      assert.equal(await page.evaluate('getComputedStyle(document.documentElement).fontSize'), '32px');
+      await textSize(page);
       await layout();
       if (width === 320) await accessibility();
       await page.locator('.language summary').click();
@@ -672,7 +672,6 @@ try {
       const scope={page:activePage,binding:identity(store,activePage).binding,key:services(store,activePage)[0]!.publicKey};
       const source={kind:'traffic' as const,series:'checkout',targetRevision:'marker-one',producer:'gateway',region:'all' as const};
       const target={...scope,source,map:'map-one',release:'build-one',marker:'ready',owner:'team'};
-      fixtureTime=store.now;
       store.config.monitoring!.targets.push({...target,expires:store.now+86400000});
       const slot=Math.floor((store.now-1)/60000)*60000-120000;
       const registration={...target,from:slot,to:null,dependsOn:[],revision:'first'};
@@ -812,6 +811,7 @@ try {
         await enlarged();
         await page.goto(brandForm);
       }
+      await page.locator('.design-choice:has([value=comic])').click();
       await page.locator('[name=logo]').setInputFiles({
         name:'example.png',mimeType:'image/png',
         buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')
@@ -882,7 +882,6 @@ try {
       load(store,[bucket(registration,slot,19,1)]);
       assert.equal(evaluateOne(store),'observed');
       assert.ok(publishOne(store, dir));
-      fixtureTime=undefined;
       const plain=await page.context().newPage();
       const client=await page.context().newCDPSession(plain);
       await client.send('Emulation.setScriptExecutionDisabled',{value:true});
@@ -924,6 +923,7 @@ try {
     await page.setViewportSize({ width, height: 900 });
     for (const code of ['en', 'tr', 'de', 'fr', 'es']) {
       await page.goto('https://status.example.com/?lang=' + code);
+      assert.equal(await page.locator('body').getAttribute('data-design'), 'comic');
       assert.equal(await page.locator('#measurements').count(),1);
       await page.locator('header a[href^="/history"]').click();
       await page.locator('main form').waitFor({state:'visible'});
@@ -946,7 +946,7 @@ try {
       await page.waitForURL(subscriberOrigin + '/**');
       assert.equal(await page.getAttribute('html', 'lang'), code);
       if (width === 320 && code === 'de') {
-        await page.evaluate("document.documentElement.style.fontSize = '200%'");
+        await textSize(page);
         await layout();
       }
       await page.check('[name=mode][value=selected]');
@@ -1054,7 +1054,7 @@ try {
     }
   }
   assert.deepEqual(bad, []);
-  assert.ok(scans >= 169, 'Accessibility scan regression');
+  assert.ok(scans >= 193, 'Expected at least 193 accessibility scans, observed ' + scans);
   console.log(scans + ' accessibility scans passed.');
   console.log('Native contact, email + authenticator, locale, guide, inbox and sign-out passed.');
 } finally {

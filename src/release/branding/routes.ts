@@ -128,13 +128,17 @@ function review(c: Context, scope: Scope, user: Actor, token: string, theme: The
       .join('')}</ol>`;
   const targets = affectedHosts(scope, theme);
   const unavailable = targets.filter((x) => scope.blocked.includes(x.id));
+  const viewLabel = (width: number) => {
+    if (!width) return tr('Without logo', 'Logosuz');
+    return (width === 320 ? tr('Mobile', 'Telefon') : tr('Desktop', 'Masaüstü')) + ' · ' + width + ' px';
+  };
   const views = targets
     .map(
       ({ id, host, settings }) =>
         `<li>${esc(host)}<ul>${(JSON.parse(settings) as Scope['s']).languages
           .map(
             (l) =>
-              `<li><strong lang="${l}">${languages[l]}</strong> ${[320, 1360, 0].map((width) => link(c, '/brand/view' + query + '&site=' + encodeURIComponent(id) + '&locale=' + l + '&width=' + width, width ? (width === 320 ? tr('Mobile', 'Telefon') : tr('Desktop', 'Masaüstü')) + ' · ' + width + ' px' : tr('Without logo', 'Logosuz'))).join(' ')}</li>`
+              `<li><strong lang="${l}">${languages[l]}</strong> ${[320, 1360, 0].map((width) => link(c, '/brand/view' + query + '&site=' + encodeURIComponent(id) + '&locale=' + l + '&width=' + width, viewLabel(width))).join(' ')}</li>`
           )
           .join('')}</ul></li>`
     )

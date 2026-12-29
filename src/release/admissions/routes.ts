@@ -10,7 +10,7 @@ import { randomToken } from '../../lib/crypto.ts';
 import { AppError } from '../../lib/errors.ts';
 import { escapeHtml as esc } from '../../web/html.ts';
 import { freshActor } from '../accounts/sessions.ts';
-import { account, body, check, field, ip, lang, minute, plan, t, url, type Store, type Actor } from '../core.ts';
+import { account, body, check, field, ip, contentLanguage, minute, plan, t, url, type Store, type Actor } from '../core.ts';
 import {
   accepting,
   application,
@@ -216,7 +216,7 @@ async function applicant(c: Context, store: Store) {
         ),
         409
       );
-      return startApplication(store, user.id, plan(field(f, 'plan')), lang(c));
+      return startApplication(store, user.id, plan(field(f, 'plan')), contentLanguage(c));
     });
     return c.redirect(url(c, target(created)), 303);
   }
@@ -283,7 +283,7 @@ async function applicant(c: Context, store: Store) {
         };
         delete d.requests;
         delete d.audience;
-        if (d.primary !== 'en' && d.primary !== 'tr') d.primary = lang(c);
+        if (d.primary !== 'en' && d.primary !== 'tr') d.primary = contentLanguage(c);
         imported = d;
       } else {
         if (f.has('manifest')) throw new AppError(422, 'invalid', 'Choose import to preview the selected file');

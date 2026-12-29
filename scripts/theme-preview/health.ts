@@ -3,15 +3,22 @@ import {
   classifyExternalVotes,
   computePeriodMetrics,
   initialDisplayState,
+  SLOT_CLOSE_DELAY_MS,
   type RawState,
 } from '../../src/domain/m1/index.ts';
 
+import { minuteStartOf, MINUTE_MS } from '../../src/domain/time.ts';
+
 // Local preview only. Four independent two-region synthetic probe pairs.
 // Every service gets an explicit observation per finalized UTC minute.
-export const now = Date.UTC(2026, 11, 29, 9, 10);
+export const now = Date.UTC(2026, 11, 29, 9, 10, 1);
 export const day = 86400000;
 export const today = Math.floor(now / day) * day;
-const end = now - 60000;
+// A receipt exactly at the cutoff is included. The evaluator closes the minute on the next tick.
+export function finalizedEnd(at: number) {
+  return minuteStartOf(at - SLOT_CLOSE_DELAY_MS - 1) + MINUTE_MS;
+}
+export const end = finalizedEnd(now);
 type Segment = [daysAgo: number, clock: string, duration: number];
 const schedule: { outages: Segment[]; planned: Segment[] }[] = [
   {
@@ -67,7 +74,7 @@ function interval([age, clock, length]: Segment) {
   return { begin, until: begin + length * 60000 };
 }
 const match = (at: number, ranges: ReturnType<typeof interval>[]) => ranges.some((x) => x.begin <= at && at < x.until);
-function summarize(c: { D: number; G: number; H: number; U: number }) {
+export function summarize(c: { D: number; G: number; H: number; U: number }) {
   const v = computePeriodMetrics(c);
   return {
     E: v.E,
@@ -79,9 +86,16 @@ function summarize(c: { D: number; G: number; H: number; U: number }) {
     value: v.K >= 20 ? v.observedAvailabilityDisplay : null,
   };
 }
+const buckets = { operational: 'H', degraded: 'G', down: 'D', unknown: 'U' } as const;
+export function dayTone(summary: { D: number; G: number; U: number; maintenance: number }) {
+  if (summary.D) return 'down';
+  if (summary.G) return 'slow';
+  if (summary.U) return 'unknown';
+  return summary.maintenance ? 'planned' : 'up';
+}
 export function build(service: number, resolved: boolean) {
   const series = schedule[service];
-  if (!series) throw Error('Unknown sample service');
+  if (!series) throw new Error('Unknown sample service');
   const outage = series.outages.map(interval);
   if (service === 1) outage.push(interval([0, '08:45', resolved ? 21 : 24]));
   const plans = series.planned.map(interval);
@@ -105,19 +119,10 @@ export function build(service: number, resolved: boolean) {
         b: { region: 'b', result, observedAt: at + 6000 },
       }).state;
       live = advanceDisplay(live, state);
-      summary[state === 'operational' ? 'H' : state === 'unknown' ? 'U' : state === 'degraded' ? 'G' : 'D']++;
+      summary[buckets[state]]++;
       if (match(at, plans)) summary.maintenance++;
     }
-    const tone = summary.D
-      ? 'down'
-      : summary.G
-        ? 'slow'
-        : summary.U
-          ? 'unknown'
-          : summary.maintenance
-            ? 'planned'
-            : 'up';
-    days.push({ ...summary, tone } as const);
+    days.push({ ...summary, tone: dayTone(summary) });
   }
   const window = (length: number) =>
     summarize(

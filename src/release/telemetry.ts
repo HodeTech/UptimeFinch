@@ -65,6 +65,7 @@ const paths = new Set([
   '/page',
   '/manage',
   '/help',
+  '/settings',
   '/customers',
   '/diagnostics',
   '/sources',

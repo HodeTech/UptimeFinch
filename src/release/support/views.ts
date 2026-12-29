@@ -2,7 +2,7 @@ import { views } from '../management-ui.ts';
 import type { Context } from 'hono';
 import { randomToken } from '../../lib/crypto.ts';
 import { escapeHtml as esc } from '../../web/html.ts';
-import { button, check, form, hidden, input, lang, link, minute, t, url, type Actor, type Store } from '../core.ts';
+import { button, check, form, hidden, input, contentLanguage, lang, link, minute, t, url, type Actor, type Store } from '../core.ts';
 import {
   assigned,
   categories,
@@ -134,7 +134,7 @@ function compose(c: Context, domains: ReturnType<typeof customerDomains>, user: 
             ['en', 'English'],
             ['tr', 'Türkçe'],
           ],
-          draft?.get('locale') ?? lang(c)
+          draft?.get('locale') ?? contentLanguage(c)
         ) +
         '</div><small id="priority-hint">' +
         tr(

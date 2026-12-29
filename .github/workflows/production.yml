@@ -83,6 +83,7 @@ jobs:
           node --test website/check.mjs
           UPTIMEFINCH_BROWSER="$(command -v google-chrome)" npm run check:release
           UPTIMEFINCH_BROWSER="$(command -v google-chrome)" npm run check:customer
+          UPTIMEFINCH_BROWSER="$(command -v google-chrome)" npm run check:themes
       - name: Verify synthetic writer grants with systemd LoadCredential
         run: |
           set -euo pipefail
