@@ -186,6 +186,12 @@ function ownerControls(
   );
 }
 
+function teamDestination(store: Store, user: Actor, { r, role }: ReturnType<typeof getPage>, live: boolean) {
+  if (role !== 'owner' && !(user.operations && live && teamRole(store, r.domain, user.id, 'admin'))) return;
+  if (!user.operations) return '/page?id=' + encodeURIComponent(r.id) + '&tab=team';
+  return teamPath(r.domain, '', live ? r.id : '');
+}
+
 function pageControls(c: Context, store: Store, user: Actor, id: string) {
   const info = getPage(store, id, user);
   const { r, role, contract, settings } = info;
@@ -212,10 +218,10 @@ function pageControls(c: Context, store: Store, user: Actor, id: string) {
         )
   );
   if (owner) ownerControls(c, store, info, live, add);
-  if (owner || (user.operations && live && teamRole(store, r.domain, user.id, 'admin'))) {
-    const team = teamPath(r.domain, '', live ? id : '');
+  const team = teamDestination(store, user, info, live);
+  if (team) {
     add(
-      user.operations ? team : path + '&tab=team',
+      team,
       tr('Team access', 'Ekip erişimi'),
       tr('Members and roles', 'Üyeler ve roller')
     );

@@ -2,6 +2,8 @@
 
 **28 December 2026, Istanbul · Master `9b3ad52`.** [PR 9 merged](../evidence/pr-9-remediation.md#merge-and-verification) the Phase 06 follow-up, HodeConnect REST v2 and security work. The shared CX33 remains held. The merge did not trigger deployment.
 
+**Review follow-up · 30 December 2026, Istanbul.** The [PR 10 review](../evidence/pr-10-remediation.md) separates the pull request findings from the existing Master backlog and records the local retests. P1-UAT and all external acceptance decisions remain open.
+
 **Local follow-up · 29 December 2026, Istanbul.** [Website and portal redesign with four owner-selectable reader themes](../evidence/appearance-themes.md) extends F03-01 on `development`. The [customer settings review](../evidence/customer-panel.md) also covers page selection, application progress and display preferences. Reader compatibility must be checked before deployment. Hosted gates remain open.
 
 **Local retest · 29 December 2026, Istanbul.** The [action plan](../evidence/uat-2026-12-29/remediation-plan.md) addressed all six findings on a local candidate based on development `5db667a`. All [seven affected cases](../evidence/uat-2026-12-29/remediation.md) passed their targeted retests. The earlier 90 passes apply only to the original run. The full 97-case campaign has not been repeated on a corrected build. Release remains held for [P1-UAT](#acceptance-register) and independent decisions.
