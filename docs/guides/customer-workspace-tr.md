@@ -2,11 +2,12 @@
 
 [Entegrasyon rehberi](customer-tr.md) · [Hesap, başvuru ve açılış](customer-start-tr.md) · [İzleme ve API](customer-monitoring-tr.md)
 
-**28 Aralık 2026 · UptimeFinch `9b3ad52`.** Bu kılavuz müşterinin **Yönetim** panelini anlatır. Bir iç ürün de dış müşteriyle aynı yetki kontrollerinden geçer. Örneğin iki üründe sorumluysanız birinde aldığınız rolü diğerinde de kullanamazsınız. Örnek adlar temsili, canlı gönderim ve üretim kabulü kapalıdır.
+**29 Aralık 2026 · UptimeFinch · Yerel geliştirme sürümü.** Bu kılavuz müşterinin **Yönetim** panelini anlatır. Bir iç ürün de dış müşteriyle aynı yetki kontrollerinden geçer. Örneğin iki üründe sorumluysanız birinde aldığınız rolü diğerinde de kullanamazsınız. Örnek adlar temsili, canlı gönderim ve üretim kabulü kapalıdır.
 
 | Yapmak istediğiniz | Nereden başlamalı? |
 | --- | --- |
 | Sayfayı bulmak, süresini veya görünürlüğünü kontrol etmek | [Genel bakış ve Portföy](#platform) |
+| Panel dilini değiştirmek, saat dilimi seçmek veya bir sayfanın araçlarına ulaşmak | [Ayarlar](#panel-tercihleri) |
 | Hesabı korumak, kuruluşla giriş yapmak | [Hesap](#hesap) |
 | Ekip kurmak, yayın yetkisi vermek, sahipliği devretmek | [Ekip erişimi](#ekip) |
 | Hizmet eklemek, dil değiştirmek, logo yayımlamak | [Sayfa ayarları](#ayarlar) |
@@ -39,13 +40,25 @@
 | **Geçici erişim** veya **Süre doldu · geçici açık yayın** | Müşteri operasyonlarında doğrulaması güncel açık sayfa, hizmet bitişinden itibaren en fazla 24 saat daha okunabilir. Yenileme için destekle görüşün. |
 | **Yayın sona erdi** veya **Kapalı** | Süre sonunu ve kapanış kaydını ayrı inceleyin. Sürenin dolması kendi başına kalıcı kapanış oluşturmaz. |
 
+<a id="panel-tercihleri"></a>
+
+### Ayarlar · Hesap, görünüm ve sayfa seçimi
+
+**Genel bakış** ekranında başka bir sayfanız yayındayken de devam eden başvuruyu görebilirsiniz. Taslağı açın, istenen düzeltmeleri inceleyin veya havale onayı bekleniyorsa havale bilgilerine dönün. Hazır olan çalışma alanı için açılış adımlarını izleyin. Önceki başvurular için **Başvurular** menüsünü kullanın.
+
+- **Ayarlar → Hesabım** bölümünde giriş yaptığınız adresi, giriş yöntemini ve oturumun son geçerlilik zamanını kontrol edin. Oturum daha erken kapanabilir. Müşteri operasyonlarında **Güvenlik ve oturumlar** bağlantısı [Hesap](#hesap) bölümünü açar. Davetli pilotta oturumu sağ üstten kapatabilirsiniz.
+- **Görünüm** bölümünden **Tarayıcı dili**, **Türkçe** veya **English** seçin. Müşteri operasyonlarında Portföy ve faturalama tarihleri için İstanbul, Londra, New York, Tokyo veya UTC seçebilirsiniz. **Tercihleri kaydet** ile onaylayın. Bir bağlantıda dil veya saat dilimi seçilmişse o seçim önceliklidir. Üstteki dil bağlantısı tek başına varsayılanınızı değiştirmez. Bu ayarlar yayın saatlerini, UTC kayıtlarını ve ziyaretçi dillerini değiştirmez.
+- Tercihler bu tarayıcıda bir çerezde 180 gün boyunca saklanır. Aynı tarayıcıdaki başka hesaplar da bu tercihleri kullanır. Paylaşılan bir bilgisayarda oturumu kapatmadan önce **Sıfırla** ile çerezi temizleyebilirsiniz. Panel yeniden tarayıcı diline, Portföy ve faturalama saatleri İstanbul saatine döner.
+- **Sayfa ayarları** bölümünde birden fazla sayfanız varsa başlığı ve yayın adresini karşılaştırın. Sayfayı seçip **Ayarları göster** düğmesine basın. Genel bakıştaki sayfa kartından da doğrudan ilgili ayarlara geçebilirsiniz. Yetkinize göre hizmetler, etkin tema, ziyaretçi dilleri, izleme, ekip, paket ve duyuru araçları görünür. Önce adresi ve rolünüzü kontrol edin. **Sayfa özeti** yayın durumunu, **Sayfa ve hizmetler** sayfa bilgilerini ve hizmet listesini açar. Düzenleme kapalıysa süreyi ve alan adı doğrulamasını inceleyin.
+- **Platformlarım** bölümündeki bağlantılar müşteri operasyonlarında hesap genelindeki işlemlere gider. Bir sayfa seçmiş olsanız bile burada başka platformlarınız görünebilir. İşlem yapmadan önce hedef platformu tekrar kontrol edin. Yalnızca faturalama gibi bir göreviniz varsa platform araçlarını görebilir, sayfa seçicisini göremeyebilirsiniz.
+
 <a id="hesap"></a>
 
 ## 2. Hesap güvenliği
 
 **Hesap → Oturum ve doğrulama** bölümünde hesap referansınızı ve son doğrulama zamanını görün. Müşteri operasyonlarında oturum 15 dakika hareketsizlikte veya başlangıcından sekiz saat sonra kapanır. Bağlı kimlik sağlayıcısı oturumu daha erken sonlandırabilir. Hassas işlemler için doğrulama yaşı **beş dakikadan az** olmalıdır. Kaydedilmemiş içeriğinizi koruduktan sonra doğrulayın ve işlem öncesi güncel kaydı tekrar okuyun. Davetli pilotta oturum süresi 30 dakikadır. Müşteri işlemlerinde yeniden giriş ve yeniden doğrulama eski oturumu değiştirir. Ekip, özel sayfa, dışa aktarım veya kapanış sürecini başlatmadan hemen önce doğrulayın. Karar beklerken oturumu değiştirmeyin.
 
-- Yerel hesapta yeni, daha önce kullanılmamış altı haneli doğrulayıcı koduyla **Yeniden doğrula** işlemini yapın. **Geçiş anahtarları** altında son doğrulamanız güncelse **Geçiş anahtarı ekle** ile tarayıcı ve cihaz yönergelerini izleyin. En fazla dört anahtar kaydedilebilir. **Geçiş anahtarıyla doğrula** açık oturumdaki kimliğinizi doğrular. **Geçiş anahtarını kaldır** için doğru kayıt tarihini kontrol edin ve güncel doğrulama kullanın.
+- Yerel hesapta yeni, daha önce kullanılmamış altı haneli doğrulayıcı koduyla **Yeniden doğrula** işlemini yapın. **Geçiş anahtarları** altında son doğrulamanız güncelse **Geçiş anahtarı ekle** ile tarayıcı ve cihaz yönergelerini izleyin. En fazla dört anahtar kaydedilebilir. Son doğrulamanın üzerinden beş dakika geçtiğinde ekleme ve kaldırma seçenekleri yeniden doğrulayana kadar gizlenir. **Geçiş anahtarıyla doğrula** açık oturumdaki kimliğinizi doğrular. **Geçiş anahtarını kaldır** için doğru kayıt tarihini kontrol edin ve güncel doğrulama kullanın.
 - Kuruluş kimliğine taşınmış hesapta **Kuruluşunuzla giriş yapın** bağlantısını izleyin. Panel, bağlı sağlayıcıya veya kurumsal SAML girişine yönlendirir. Sağlayıcının bağlanması ve kimlik geçişi yetkili personel incelemesi gerektirir. Bu ekranda yerel doğrulayıcı ve geçiş anahtarı seçeneklerini aramayın. Özel sayfa okuyucusu için ayrıca [özel erişim](#ozel) gerekir.
 - Henüz bir platformun sahibi, sayfa üyesi veya atanmış ekip görevlisi olmayan yerel başvuru hesabında güncel doğrulama ile **Başvuru kurtarma kodu oluştur** görünebilir. Kodu güvenli yerde saklayıp **Tamam** ile dönün. Kod 30 gün içinde bir kez kullanılabilir. Yeni kod eskisini geçersiz kılar. Hesaba erişemiyorsanız [kurtarma adımlarına](customer-start-tr.md) bakın. Destek talebine kod eklemeyin.
 - Cihaz kaybı veya paylaşılan bilgisayar durumunda **Tüm oturumları kapat** işlemini onaylayın. Kendi oturumunuz da kapanır.
@@ -110,16 +123,27 @@ Platform rolü sonradan eklenen sayfalara da uygulanır. Sadece bir ürünün te
 
 ### Marka görünümünü önizleyin ve uygulayın
 
+Sayfa sahibi olarak **Genel bakış → Tema ve marka** kısayolunu veya **Sayfa ayarları → Marka görünümü** bağlantısını açın. Kısayol etkin, doğrulanmış ve hizmet süresi devam eden sayfalarda görünür. **Durum sayfası teması** altında istediğiniz kartı seçin. Klavyeyle seçim grubuna Tab ile geçip ok tuşlarıyla değiştirebilirsiniz.
+
+| Tema | Görünüm |
+| --- | --- |
+| Katmanlar | Açık zemin, saydam katmanlar ve yumuşak hatlar. Tema seçilmemiş sayfalar bu görünümle açılır. |
+| Sadece bende mi? | Lavanta zemin, konuşma balonu ve kalın çerçeveli durum özeti. |
+| Masaüstü 95 | Piksel manzara ve klasik pencere başlıkları. |
+| Röntgen | Keskin çizgiler ve turuncu ile maviyi birleştiren teknik çizim. |
+
+Seçiminiz durum sayfasının ve geçmişin görünümünü değiştirir. Sayfaya bağlı abonelik ekranları da temanın renk ve çerçeve dilini kullanır. Ölçümler, duyurular ve ziyaretçi dilleri aynı kalır. Önizlemeden önce **Tema, logo, vurgu rengi ve rozetin kapsamı** alanını kontrol edin.
+
 | Paket | Uygulanabilir değişiklik |
 | --- | --- |
 | Launch | Yalnızca sayfa görünümü. UptimeFinch rozeti kalır. |
-| Team | Logo, vurgu ve rozet için platform genelinde ortak tema. |
+| Team | Tasarım, logo, vurgu ve rozet platform genelinde ortaktır. |
 | Scale | Ortak tema düzenleme, bu sayfaya özel görünüm veya tanımlı ortak temayı kullanma. |
 
-1. **Marka görünümü** içinde **Sayfa başlığı** girin (en fazla 64 karakter). Vurgu rengi için **Orman**, **Okyanus**, **Mürdüm** veya **Grafit** seçin. Ortak temayı kullanırken renk, logo, açıklama ve rozeti değiştirmeyin. Scale’de bu alanları bağımsız düzenlemek için sayfa görünümünü seçin.
+1. **Marka görünümü** içinde **Sayfa başlığı** girin (en fazla 64 karakter). Vurgu rengi için **Orman**, **Okyanus**, **Mürdüm** veya **Grafit** seçin. Scale’de **Ortak temayı kullan** ile mevcut ortak ayarlara dönerken tasarım, renk, logo, açıklama ve rozeti değiştirmeyin. Bağımsız düzenleme için **Yalnızca bu sayfa** seçin.
 2. **Logo dosyası** olarak en fazla 1 MiB, boyutları en çok 2048 × 2048 olan sabit PNG veya WebP yükleyin. Başlık logoyu tanımlıyorsa **Açıklama** alanını boş bırakın. Aksi halde en fazla 120 karakterle açıklayın. Var olan logoyu kaldırmak için **Logoyu kaldır** seçeneğini tek başına kullanın. Uygun pakette **UptimeFinch rozetini gizle** seçilebilir.
 3. **Bu sayfadaki hizmetler** altında her hizmete 1’den itibaren benzersiz bir **Sıra** verin. İsteğe bağlı **Grup** adı en fazla 48 karakterdir ve tüm dillerde aynı görünür. Başlık, sıra ve gruplar seçili sayfaya aittir.
-4. **Değişiklikleri önizle** ile 30 dakikalık özel önizleme oluşturun. Yeni önizleme öncekini değiştirir. **Mevcut** ve **Önerilen** görünümleri, etkilenen adresleri ve her dil için **320 px**, **1360 px**, **Logosuz** seçeneklerini inceleyin. Ortak tema birden çok sayfayı etkileyebilir.
+4. **Değişiklikleri önizle** ile 30 dakikalık özel önizleme oluşturun. Yeni önizleme öncekini değiştirir. **Mevcut** ve **Önerilen** görünümleri, etkilenen adresleri ve her dil için **Telefon · 320 px**, **Masaüstü · 1360 px**, **Logosuz** seçeneklerini inceleyin. Telefon ve masaüstü arasında üst menüden geçebilir, **Önizlemeye dön** ile karşılaştırmayı yeniden açabilirsiniz. Ortak tema birden çok sayfayı etkileyebilir.
 5. **Etkilenen tüm sayfaları inceledim** kutusunu işaretleyip **Görünümü uygula** ile onaylayın veya **Uygulamadan dön** seçin. Süre dolduysa, sayfa değiştiyse veya başka bir sayfa doğrulama bekliyorsa sorunu giderip güncel önizleme oluşturun.
 6. Önceki sürüm varsa **Önceki sayfa ayarlarını incele** ya da **Önceki ortak temayı incele** ile geri dönüşü önizleyip yeniden onaylayın.
 

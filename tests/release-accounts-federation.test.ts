@@ -136,6 +136,9 @@ test('Signed OIDC at both release origins resolves only reviewed subjects despit
   assert.match(result.headers.get('location')!, /^\/identity\/complete\?lang=tr&resume=1$/u);
   assert.equal((await callback()).headers.get('location'), '/identity/retry?lang=en');
   const account = () => j.request('management', '/account', undefined, customerSession);
+  const preferences = await j.request('management', '/settings', undefined, customerSession);
+  assert.equal(preferences.status, 200);
+  assert.match(await preferences.text(), /Organization sign-in/u);
   const linked = await account();
   assert.equal(linked.status, 200);
   assert.doesNotMatch(await linked.text(), /action="\/account\/passkey"/u);
@@ -281,7 +284,12 @@ test('WebAuthn verifies a synthetic registration and signed assertion under the 
     ).toString('base64url'),
   });
   assert.equal(registration.status, 303);
+  assert.match(await (await user.get('/account')).text(), /Remove passkey/u);
   j.advance(6 * minute);
+  const stale = await (await user.get('/account')).text();
+  assert.match(stale, /Verify with passkey/u);
+  assert.match(stale, /Verify again to add or remove/u);
+  assert.doesNotMatch(stale, /Remove passkey|Add a passkey/u);
   const assertion = async (challenge: string, site: string, flags = 5) => {
     const client = Buffer.from(JSON.stringify({ type: 'webauthn.get', origin: site, challenge }));
     const assertionData = Buffer.concat([rpHash, Buffer.from([flags, 0, 0, 0, 1])]);

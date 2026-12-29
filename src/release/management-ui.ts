@@ -30,7 +30,7 @@ export function preserveZone(c: Context, target: string) {
   return c.req.query('zone') ? target + (target.includes('?') ? '&' : '?') + 'zone=' + termZone(c) : target;
 }
 export function termZone(c: Context) {
-  const zone = c.req.query('zone') ?? '';
+  const zone = c.req.query('zone') ?? c.get('displayZone') ?? '';
   return zones.includes(zone) ? zone : 'Europe/Istanbul';
 }
 const formatters = new Map<string, Intl.DateTimeFormat>();

@@ -10,6 +10,7 @@ import {
   form,
   hidden,
   input,
+  lang,
   link,
   minute,
   page,
@@ -33,6 +34,8 @@ import {
   savePreview,
   type Scope,
 } from './model.ts';
+import { defaultDesign } from './design.ts';
+import { designName, designPicker } from './picker.ts';
 import { decodeLogo, readLogoForm } from './codec.ts';
 
 type Theme = Scope['v'];
@@ -95,13 +98,14 @@ function edit(c: Context, scope: Scope, user: Actor, f?: URLSearchParams) {
       : '';
   return `<section><h2>${tr('Identity', 'Kimlik')}</h2>
     <p>${esc(s.host)} · ${words[v.mode]} · v${local[0]?.revision ?? 1}${s.plan === 'launch' ? '' : ' / ' + tr('Shared', 'Ortak') + ' v' + (shared[0]?.revision ?? 1)}</p>
-    ${sharedTheme ? `<p>${words.shared} · ${words.colors[sharedTheme.color]} · ${esc(sharedTheme.alt || logoLabel)}</p>` : ''}
+    ${sharedTheme ? `<p>${words.shared} · ${designName(c, sharedTheme.design ?? defaultDesign)} · ${words.colors[sharedTheme.color]} · ${esc(sharedTheme.alt || logoLabel)}</p>` : ''}
     <form enctype="multipart/form-data" action="${esc(url(c, '/brand/upload'))}" method="post">
       ${meta(scope)}${hidden('csrf', user.csrf)}
       ${input('title', tr('Page title', 'Sayfa başlığı'), value('title', s.title), 'required maxlength="64"')}
-      <label>${tr('Logo, accent and badge', 'Logo, vurgu rengi ve rozet')}<select name="mode">${s.plan === 'team' ? '' : option('page')}${s.plan === 'launch' ? '' : option('shared')}${s.plan === 'scale' && sharedTheme ? option('inherit') : ''}</select></label>
+      <label>${tr('Apply theme, logo, accent and badge to', 'Tema, logo, vurgu rengi ve rozetin kapsamı')}<select name="mode">${s.plan === 'team' ? '' : option('page')}${s.plan === 'launch' ? '' : option('shared')}${s.plan === 'scale' && sharedTheme ? option('inherit') : ''}</select></label>
       ${s.plan === 'launch' ? '' : `<p>${tr('Shared changes affect', 'Ortak değişikliklerden etkilenenler')} · ${scope.affected.map((x) => esc(x.host)).join(', ')}</p>`}
-      ${s.plan === 'scale' && sharedTheme ? '<p>' + tr('When using the shared theme, leave the accent, logo, description and badge unchanged. Choose a page theme to edit them here.', 'Ortak temayı kullanırken vurgu rengi, logo, açıklama ve rozeti değiştirmeyin. Bunları yalnızca bu sayfada düzenlemek için sayfa temasını seçin.') + '</p>' : ''}
+      ${s.plan === 'scale' && sharedTheme ? '<p>' + tr('When using the shared theme, leave the design, accent, logo, description and badge unchanged. Choose a page theme to edit them here.', 'Ortak temayı kullanırken tasarım, vurgu rengi, logo, açıklama ve rozeti değiştirmeyin. Bunları yalnızca bu sayfada düzenlemek için sayfa temasını seçin.') + '</p>' : ''}
+      ${designPicker(c, value('design', v.design ?? defaultDesign))}
       <label>${tr('Accent', 'Vurgu rengi')}<select name="color">${fontColor}</select></label>
       <label>${tr('Logo file', 'Logo dosyası')} · PNG / WebP · ≤ 1 MiB · ≤ 2048 × 2048<input type="file" name="logo" accept="image/png,image/webp"></label>
       ${clear}${input('alt', tr('Description · leave blank if the title describes the logo', 'Açıklama · başlık logoyu tanımlıyorsa boş bırakın'), value('alt', v.alt), 'maxlength="120"')}${badge}
@@ -116,7 +120,7 @@ function review(c: Context, scope: Scope, user: Actor, token: string, theme: The
     words = copy(c),
     query = target(scope, token);
   const compare = (item: Theme) =>
-    `<strong>${esc(item.title)}</strong> · ${words.colors[item.color]} · ${item.hideBadge ? tr('No badge', 'Rozet yok') : tr('With badge', 'Rozetli')} · ${esc(item.alt || (item.asset ? tr('Decorative logo', 'Dekoratif logo') : tr('No logo', 'Logo yok')))}<ol>${orderServices(
+    `<strong>${esc(item.title)}</strong> · ${designName(c, item.design ?? defaultDesign)} · ${words.colors[item.color]} · ${item.hideBadge ? tr('No badge', 'Rozet yok') : tr('With badge', 'Rozetli')} · ${esc(item.alt || (item.asset ? tr('Decorative logo', 'Dekoratif logo') : tr('No logo', 'Logo yok')))}<ol>${orderServices(
       scope,
       item
     )
@@ -130,17 +134,19 @@ function review(c: Context, scope: Scope, user: Actor, token: string, theme: The
         `<li>${esc(host)}<ul>${(JSON.parse(settings) as Scope['s']).languages
           .map(
             (l) =>
-              `<li><strong lang="${l}">${languages[l]}</strong> · ${[320, 1360, 0].map((width) => link(c, '/brand/view' + query + '&site=' + encodeURIComponent(id) + '&locale=' + l + '&width=' + width, width ? width + ' px' : tr('Without logo', 'Logosuz'))).join(' · ')}</li>`
+              `<li><strong lang="${l}">${languages[l]}</strong> ${[320, 1360, 0].map((width) => link(c, '/brand/view' + query + '&site=' + encodeURIComponent(id) + '&locale=' + l + '&width=' + width, width ? (width === 320 ? tr('Mobile', 'Telefon') : tr('Desktop', 'Masaüstü')) + ' · ' + width + ' px' : tr('Without logo', 'Logosuz'))).join(' ')}</li>`
           )
           .join('')}</ul></li>`
     )
     .join('');
   const hosts = targets.map((x) => x.host);
   return `<p>${tr('Private preview · 30 minutes', 'Özel önizleme · 30 dakika')}</p>
-    <section><h2>${tr('Current', 'Mevcut')}</h2>${compare(v)}</section>
+    <div class="brand-comparison"><section><h2>${tr('Current', 'Mevcut')}</h2>${compare(v)}</section>
     <section><h2>${tr('Proposed', 'Önerilen')}</h2>
     ${theme.asset ? `<img src="${esc('/brand/asset' + query)}" alt="${esc(theme.alt)}" width="64" height="64">` : ''}
-    ${compare(theme)}<ul>${views}</ul></section>
+    ${compare(theme)}</section></div>
+    <section><h2>${tr('Preview by language and screen size', 'Dile ve ekran boyutuna göre önizle')}</h2>
+      <ul class="brand-views">${views}</ul></section>
     <section><h2>${words[theme.mode]}</h2><p>${hosts.map((x) => esc(x)).join(', ')}</p>
     <p>${tr('Title and services change only on', 'Başlık ve hizmetlerin değişeceği tek sayfa')} ${esc(s.host)}</p>
     ${unavailable.length ? `<p role="alert">${tr('Verify these hosts before applying', 'Uygulamadan önce bu adresleri doğrulayın')} · ${unavailable.map((x) => esc(x.host)).join(', ')}</p>` : form(c, '/brand', meta(scope) + hidden('preview', token) + `<label><input type="checkbox" required name="confirm"> ${tr('I reviewed all affected pages', 'Etkilenen tüm sayfaları inceledim')}</label>` + button(tr('Apply appearance', 'Görünümü uygula'), 'apply'), user)}
@@ -182,7 +188,7 @@ function preview(c: Context, store: Store, parent: Scope, token: string, propose
     version: r.version,
     expires: store.now + minute,
     labels: publicLabels(store, r.id, binding),
-    brand: { logo, alt: theme.alt, hideBadge: theme.hideBadge, groups: theme.groups, ordered: !!theme.order.length },
+    brand: { design: theme.design, logo, alt: theme.alt, hideBadge: theme.hideBadge, groups: theme.groups, ordered: !!theme.order.length },
   };
   const image = esc('/brand/asset' + target(parent, token));
   let html = renderSnapshot(snap, l, store.now);
@@ -198,20 +204,21 @@ function preview(c: Context, store: Store, parent: Scope, token: string, propose
   if (width !== '0' && !c.req.query('frame')) {
     c.header(
       'Content-Security-Policy',
-      "default-src 'none'; frame-src 'self'; base-uri 'none'; frame-ancestors 'none'"
+      "default-src 'none'; style-src 'self'; font-src 'self'; frame-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
     );
-    const frame =
-      '/brand/view' +
-      target(parent, token) +
-      '&site=' +
-      encodeURIComponent(r.id) +
-      '&locale=' +
-      l +
-      '&width=' +
-      width +
-      '&frame=1';
+    const view = '/brand/view' + target(parent, token) + '&site=' + encodeURIComponent(r.id) + '&locale=' + l + '&width=';
+    const frame = view + width + '&frame=1';
+    const tr = t(c);
+    const next = width === '320' ? '1360' : '320';
     return c.html(
-      `<!doctype html><html lang="${esc(l)}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(theme.title)}</title><body><a href="${esc(url(c, '/brand' + target(parent, token)))}">${t(c)('Back to preview', 'Önizlemeye dön')}</a><br><iframe title="${esc(theme.title)}" src="${esc(frame)}" width="${esc(width)}" height="780"></iframe></body></html>`
+      `<!doctype html><html lang="${esc(l)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+      <title>${esc(theme.title)} · ${width} px</title><link rel="stylesheet" href="/ui/portal.css"></head>
+      <body class="portal preview-window"><header lang="${lang(c)}"><nav class="portal-bar">
+        ${link(c, '/brand' + target(parent, token), '← ' + tr('Back to preview', 'Önizlemeye dön'))}
+        <strong>${designName(c, theme.design ?? defaultDesign)} · <span lang="${l}">${languages[l]}</span> · ${width} px</strong>
+        ${link(c, view + next, next === '320' ? tr('Mobile view', 'Telefon görünümü') : tr('Desktop view', 'Masaüstü görünümü'), true)}
+      </nav></header>
+      <main tabindex="0" aria-label="${esc(s.host)}"><iframe title="${esc(theme.title)}" src="${esc(frame)}" width="${width}" height="780"></iframe></main></body></html>`
     );
   }
   if (c.req.query('frame')) {
@@ -272,6 +279,7 @@ export function brandRoutes(app: Hono, store: Store) {
       'base',
       'alt',
       'mode',
+      'design',
       'color',
       'hide',
       'remove',

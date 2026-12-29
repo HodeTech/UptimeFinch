@@ -1,3 +1,4 @@
+import { isDesign } from '../branding/design.ts';
 import { validateThreads } from '../editorial/timeline.ts';
 import { validStage } from '../editorial/display.ts';
 import type { HistoryDay, Published, ReaderData } from './types.ts';
@@ -68,7 +69,8 @@ function displaySettings(s: Snapshot, keys: Set<string>) {
   if (brand !== undefined) {
     if (
       !dictionary(brand) ||
-      !Object.keys(brand).every((k) => ['logo', 'alt', 'hideBadge', 'ordered', 'groups'].includes(k)) ||
+      !Object.keys(brand).every((k) => ['design', 'logo', 'alt', 'hideBadge', 'ordered', 'groups'].includes(k)) ||
+      (brand.design !== undefined && !isDesign(brand.design)) ||
       !line(s.title, 64) ||
       (brand.logo !== undefined && (typeof brand.logo !== 'string' || !/^[a-f0-9]{64}$/u.test(brand.logo))) ||
       (brand.alt !== '' && !line(brand.alt, 120)) ||

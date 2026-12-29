@@ -1,3 +1,4 @@
+import { artwork } from '../src/web/artwork.mjs';
 import { monitoringSection } from './monitoring.mjs';
 import { livePages, featured, publishing, availability } from './release.mjs';
 import { cpSync, lstatSync, chmodSync, utimesSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -30,7 +31,6 @@ const destination = shared ? '../artifacts/shared-site' : applications ? '../art
 rmSync(destination, { recursive: true, force: true });
 mkdirSync(destination, { recursive: true });
 const approvedAssets=[
-  "assets/alpine-finch.webp",
   "assets/brand/guide.txt",
   "assets/brand/uptimefinch-en.jpg",
   "assets/brand/uptimefinch-logo-full.svg",
@@ -42,9 +42,6 @@ const approvedAssets=[
   "assets/brand/uptimefinch-symbol-light.svg",
   "assets/brand/uptimefinch-symbol.png",
   "assets/brand/uptimefinch-tr.jpg",
-  "assets/summit.webp",
-  "assets/blossom.webp",
-  "assets/lakeside.webp",
   "assets/fonts/dm-sans-latin-ext-normal.woff2",
   "assets/fonts/dm-sans-latin-normal.woff2",
   "assets/fonts/dm-sans-license.txt",
@@ -53,8 +50,6 @@ const approvedAssets=[
   "assets/fonts/newsreader-latin-italic.woff2",
   "assets/fonts/newsreader-latin-normal.woff2",
   "assets/fonts/newsreader-license.txt",
-  "assets/in-flight.webp",
-  "assets/valley.webp"
 ];
 for (const file of [...approvedAssets, 'site.css', 'site.js', 'pages.css', 'pages.js', ...(release ? [] : ['preview.js'])]) {
   if(!lstatSync(file).isFile()) throw new Error('Unexpected resource');
@@ -162,22 +157,40 @@ function tour(t, urls) {
   </section>`;
 }
 
+function showThemes(t) {
+  const themes = [
+    ['layers', t('Layers', 'Katmanlar')],
+    ['comic', t('Is it just me?', 'Sadece bende mi?')],
+    ['desktop', t('Desktop 95', 'Masaüstü 95')],
+    ['xray', t('X-ray', 'Röntgen')],
+  ];
+  return `<section class="wrap themes">
+    <h2>${t('One status page, four looks.', 'Bir durum sayfası, dört tema.')}</h2>
+    <p>${t('Choose a theme and preview it with your logo, accent color and services before publishing.', 'Temanızı seçin. Yayımlamadan önce logonuz, vurgu renginiz ve hizmetlerinizle nasıl göründüğünü inceleyin.')}</p>
+    <ul>${themes.map(([id, name])=>`<li><div aria-hidden="true">${artwork[id].replaceAll('dots','theme-dots')}</div>${name}</li>`).join('')}</ul>
+  </section>`;
+}
+
 function landing(t, urls) {
   return `<main id="main">
     <section class="hero wrap" aria-labelledby="headline">
-      <picture class="landscape">
-        <source media="(max-width: 42rem)" srcset="assets/in-flight.webp">
-        <img src="assets/alpine-finch.webp" width="1840" height="855" alt="" fetchpriority="high">
-      </picture>
-      <h1 id="headline">${t('Status pages,<br><em>clear as day.</em>', 'Durum sayfaları,<br><em>sade ve net.</em>')}</h1>
-      <p>${t('Monitor services automatically, spot outages and share clear updates on your own status page.', 'Hizmetlerinizi otomatik izleyin. Kesintileri tespit edin ve müşterilerinizi kendi durum sayfanızda bilgilendirin.')}</p>
-      <div class="hero-actions">
-        ${release ? `<a class="button" href="#publishing">${t('How it works', 'Nasıl çalışır?')}</a>` : `<a class="button" href="#demo">${icon('play')}${t('Explore demo','Demoyu dene')}</a>`}
-        ${paused ? '' : `<a class="button outline" href="${urls.pricing}">${t('View plans','Paketleri gör')}</a>`}
+      <div class="cover-comic">
+        <div class="bubble">${t('Is it just<br>me?', 'Sadece<br>bende mi?')}</div>
+        ${artwork.comic}
+      </div>
+      <div class="cover-copy">
+        <p class="overline">${t('Service monitoring &amp; communication', 'Hizmet izleme ve iletişim')}</p>
+        <h1 id="headline">${t('Status pages,<br>clear as day.', 'Durum sayfaları,<br>sade ve net.')}</h1>
+        <p>${t('Monitor your services automatically. When something goes wrong, show customers what’s affected and what they can still do.', 'Hizmetlerinizi otomatik izleyin. Bir sorun çıktığında hangi hizmetlerin etkilendiğini ve müşterilerinizin neler yapabileceğini açıklayın.')}</p>
+        <div class="hero-actions">
+          ${release ? `<a class="button" href="#publishing">${t('How it works', 'Nasıl çalışır?')}</a>` : `<a class="button" href="#demo">${icon('play')}${t('Explore demo','Demoyu dene')}</a>`}
+          ${paused ? '' : `<a class="button outline" href="${urls.pricing}">${t('View plans','Paketleri gör')}</a>`}
+        </div>
       </div>
     </section>
     ${release ? '' : example(t)}
     ${monitoringSection(t, urls)}
+    ${showThemes(t)}
     ${release ? publishing(t, urls) + featured(t,urls) : tour(t,urls) + faq(t,urls)}
     ${closing(t, urls)}
   </main>`;
@@ -230,7 +243,7 @@ function render(tr, page,selected) {
   <title>UptimeFinch — ${title}</title>
   <meta name="description" content="${description}">
   <meta name="color-scheme" content="light">
-  <meta name="theme-color" content="#fffaef">
+  <meta name="theme-color" content="#ded4f6">
   ${release && !shared?`<link rel="canonical" href="https://uptimefinch.com/${canonical}">`:'<meta name="robots" content="noindex">'}
   <meta property="og:title" content="UptimeFinch — ${title}">
   <meta property="og:description" content="${description}">
@@ -238,7 +251,7 @@ function render(tr, page,selected) {
   <link rel="alternate" hreflang="en" href="${destinationFor(false,page,selected)}">
   <link rel="alternate" hreflang="tr" href="${destinationFor(true,page,selected)}">
   <link rel="icon" href="assets/brand/uptimefinch-symbol-full.svg" type="image/svg+xml">
-  <link rel="preload" href="assets/fonts/newsreader-latin-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/dm-sans-latin-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="site.css">
   <link rel="stylesheet" href="pages.css">
   <script defer src="site.js"></script>

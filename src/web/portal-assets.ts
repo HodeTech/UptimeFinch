@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { Hono } from 'hono';
+import { mascot } from './comic.mjs';
 
 // Only the branded portal entry points use these files. The independent public reader needs none of them.
 const packaged = import.meta.packagedPortal === true;
@@ -17,6 +18,7 @@ const resources = {
   'navigation.js': ['./navigation.js', 'text/javascript; charset=utf-8'],
   'workspace.css': ['./workspace.css', 'text/css; charset=utf-8'],
   'portal.css': ['./portal.css', 'text/css; charset=utf-8'],
+  'comic.svg': [null, 'image/svg+xml'],
   'logo.svg': ['../../website/assets/brand/uptimefinch-logo-full.svg', 'image/svg+xml'],
   'symbol.svg': ['../../website/assets/brand/uptimefinch-symbol-full.svg', 'image/svg+xml'],
   'return.webp': ['../../website/assets/return.webp', 'image/webp'],
@@ -43,7 +45,7 @@ export function portalFiles() {
   return Object.fromEntries(
     Object.entries(resources).map(([name, [path]]) => [
       name,
-      readFileSync(new URL(path, import.meta.url)).toString('base64'),
+      (path === null ? Buffer.from(mascot) : readFileSync(new URL(path, import.meta.url))).toString('base64'),
     ])
   );
 }

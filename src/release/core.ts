@@ -721,7 +721,7 @@ export function ip(c: Context) {
   return networkKey(address);
 }
 export const lang = (c: Context) => {
-  const explicit = c.get('ufLoginLocale') ?? c.req.query('lang');
+  const explicit = c.get('ufLoginLocale') ?? c.req.query('lang') ?? c.get('displayLanguage');
   if (explicit !== undefined) return explicit === 'tr' ? 'tr' : 'en';
   return preferredLanguage(c.req.header('accept-language'), ['en', 'tr'] as const, 'en');
 };
@@ -799,6 +799,7 @@ const portalPages = {
   management: [
     '/sso/start',
     '/',
+    '/settings',
     '/signin',
     '/account',
     '/recover',
@@ -845,6 +846,7 @@ function languageLink(c: Context, surface: Surface) {
       path === '/sso/start' ? ['domain', 'confirm'] : path.startsWith('/identity/') ? ['plan', 'resume'] : [];
     for (const key of Array.from(params.keys())) if (!allowed.includes(key)) params.delete(key);
   }
+  if (path === '/settings') params.delete('result');
   params.set('lang', alternate);
   return path + '?' + params;
 }
@@ -873,9 +875,11 @@ export function page(
     localeControl ??
     `<a lang="${tr ? 'en' : 'tr'}" hreflang="${tr ? 'en' : 'tr'}" href="${esc(alternate)}">${tr ? 'English' : 'Türkçe'}</a>`;
   const managementStyle =
+    (surface === 'management' && user?.operations && c.req.path === '/') ||
     surface === 'admin' ||
     [
       '/portfolio',
+      '/settings',
       '/billing',
       '/support',
       '/applications',

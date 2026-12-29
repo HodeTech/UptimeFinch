@@ -1,3 +1,5 @@
+import { defaultDesign } from '../branding/design.ts';
+import { subscriberDesignCss } from '../branding/reader-style.ts';
 import { escapeHtml as esc } from '../../web/html.ts';
 import { colors, languages, type Language } from '../public.ts';
 import { hidden } from '../core.ts';
@@ -238,14 +240,14 @@ footer{justify-content:center}
 [role=alert]{padding:1rem;background:#fff3ee;color:#853116;border-radius:.5rem}
 ul{padding-inline-start:1.25rem}
 `;
-export const brandStyle =
+export const brandStyle = subscriberDesignCss +
   Object.entries(colors)
     .map(([name, color]) => `[data-accent="${name}"]{--accent:${color}}`)
     .join('') +
   '[data-accent] strong,[data-accent] a{color:var(--accent)}[data-accent] button{background:var(--accent)}[data-accent] input{accent-color:var(--accent)}';
 export function screen(l: Language, title: string, body: string, brand?: PageInfo['brand'], links = '') {
   const name = esc(brand?.title ?? 'UptimeFinch');
-  const accent = brand ? ` data-accent="${esc(brand.color)}"` : '';
+  const accent = brand ? ` data-accent="${esc(brand.color)}" data-design="${esc(brand.design ?? defaultDesign)}"` : '';
   const badge = brand && !brand.hideBadge ? '<footer><small>UptimeFinch</small></footer>' : '';
   return `<!doctype html><html lang="${l}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · ${name}</title><link rel="stylesheet" href="/subscriber.css"></head><body${accent}><main>${links}<article><strong>${name}</strong><h1>${esc(title)}</h1>${body}</article>${badge}</main></body></html>`;
 }

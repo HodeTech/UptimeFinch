@@ -1,6 +1,6 @@
-# UptimeFinch illustration briefs
+# UptimeFinch illustration briefs · archive
 
-These illustrations use the built-in ImageGen tool. The second uses the first as a reference for print technique and color. The website serves WebP copies.
+These illustrations use the built-in ImageGen tool. The second uses the first as a reference for print technique and color. These WebP files belonged to the earlier design. See the [current visual direction](README.md#visual-direction) for the website and portals.
 
 ## [Chaffinch on the ridge](assets/alpine-finch.webp)
 

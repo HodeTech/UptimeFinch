@@ -9,6 +9,8 @@ export function applicationSite(cwd: string) {
     recursive: true,
     filter: (source) => !source.endsWith('/dist'),
   });
+  for (const name of ['artwork.mjs', 'comic.mjs'])
+    cpSync(new URL('../../src/web/' + name, import.meta.url), join(cwd, 'src/web/' + name));
   for (const name of ['catalog.json', 'catalog.mjs', 'application-intake.mjs', 'application-holds.json'])
     cpSync(new URL('../../src/domain/' + name, import.meta.url), join(cwd, 'src/domain/' + name));
   return (holds?: readonly Plan[], mode: 'applications' | 'release' | 'preview' = 'applications') => {

@@ -4,6 +4,10 @@
 
 The [commercial matrix](../product/portal-workspaces.md) adds applicant, billing and separate workforce controls. Before approval the applicant can only view, correct and resubmit their own proposal. The [initial membership procedure](../product/portal-workspaces.md#first-owner-and-seat-management) precedes ordinary privilege changes. The local invitation rehearsal below remains specific to synthetic staff.
 
+## Management display preferences
+
+The authenticated customer [settings form](../../src/release/customer-display.ts) writes `__Host-uf-display` only on explicit save. The host-only cookie has path `/`, Secure, HttpOnly and SameSite Strict. It holds a language selection and a supported display zone for 180 days. It survives sign-out and is shared by people using that browser profile. Reset removes it. The pilot ignores the zone. An explicit language or zone on a link overrides the relevant default. The cookie contains no identity, page, role or session data. Authority comes from the existing management session and each destination's checks. See the [customer guide](../guides/customer-workspace-tr.md#panel-tercihleri).
+
 ## Customer operations
 
 **22 December 2026 UTC · [Phase 04 qualification](../evidence/phase04-operations.md).** The [pilot](../decisions/14-cx33-release.md) stays invitation-only. In an isolated exercise a new applicant can use Management. An applicant owns a draft, never a live workspace by implication. The session idle limit is 15 minutes. The absolute limit is eight hours, shortened by upstream expiry. A sensitive command requires verification less than five minutes old. The service rechecks both session and authority after asynchronous work.

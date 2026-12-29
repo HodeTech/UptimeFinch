@@ -1,7 +1,8 @@
+import { seedMonitor } from '../tests/support/monitors.ts';
 import { browserPath } from './ui-browser.ts';
 import { applicationSite } from '../tests/support/application-site.ts';
 import { applicationPlans } from '../src/domain/application-intake.mjs';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
@@ -162,6 +163,9 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
       await page.evaluate("document.documentElement.style.fontSize=''");
     };
     const checkActivePlatform = async () => {
+      await check('/settings');
+      assert.ok(await page.locator('#platforms a[href^="/billing?"]').count());
+      assert.ok(await page.locator('#display select[name=zone]').count());
       await check('/team?domain=' + app.fields.domain);
       for (const view of ['requests', 'duties', 'advanced'])
         await check('/team?domain=' + app.fields.domain + '&view=' + view);
@@ -199,7 +203,7 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
       await context.close();
       continue;
     }
-    for (const path of ['/', '/applications', '/account', '/team', '/help']) await check(path);
+    for (const path of ['/', '/applications', '/account', '/settings', '/team', '/help']) await check(path);
     for (const path of [
       '/',
       '/applications',
@@ -497,4 +501,103 @@ test('all eight application hold combinations use the available columns at 320px
     }
   }
   assert.deepEqual(errors, []);
+});
+
+test('A multi-page customer can navigate, save and clear display defaults with and without JavaScript', async (t) => {
+  const env = release(t, true);
+  const { user } = await fixture(env, 'owner@one.test');
+  seedMonitor(env.store, user.principal, { plan: 'scale' });
+  seedMonitor(env.store, user.principal, { domain: 'example.org', page: 'next' });
+  const origin = origins.management;
+  const browser = await chromium.launch({ executablePath: browserPath() });
+  t.after(() => browser.close());
+  for (const scripts of [false, true]) {
+    const context = await browser.newContext({ locale: 'tr', javaScriptEnabled: scripts });
+    await context.addCookies([
+      {
+        name: '__Host-uf-session',
+        value: user.token.split('=')[1]!,
+        url: origin + '/',
+        secure: true,
+        httpOnly: true,
+      },
+    ]);
+    const errors: string[] = [];
+    await context.route('**/*', async (route) => {
+      const req = route.request();
+      const u = new URL(req.url());
+      if (u.origin !== origin) return route.abort();
+      const res = await env.apps.management.request(u.href, {
+        method: req.method(),
+        headers: { ...(await req.allHeaders()), 'x-real-ip': '192.0.2.1' },
+        body: req.postDataBuffer() ?? undefined,
+      });
+      if (!res.ok && res.status !== 303) errors.push(u.pathname + ' ' + res.status);
+      return route.fulfill({
+        status: res.status,
+        headers: Object.fromEntries(res.headers),
+        body: Buffer.from(await res.arrayBuffer()),
+      });
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(6000);
+    const inspect = async (name: string) => {
+      for (const width of [1360, 360, 320]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.evaluate('document.fonts.ready');
+        for (const size of ['100%', '200%']) {
+          await page.evaluate(`document.documentElement.style.fontSize='${size}'`);
+          assert.ok(
+            await page.evaluate('document.documentElement.scrollWidth<=innerWidth+1'),
+            name + ' ' + width + ' ' + size
+          );
+        }
+        await page.evaluate("document.documentElement.style.fontSize=''");
+        await page.evaluate('window.scrollTo({top:0,behavior:"instant"})');
+        if (scripts && process.env.UF_UI_CAPTURE === '1' && width !== 320) {
+          mkdirSync('artifacts/ux-check', { recursive: true });
+          await page.screenshot({
+            fullPage: true,
+            path: `artifacts/ux-check/customer-${name}-${width}.jpg`,
+            quality: 90,
+          });
+        }
+      }
+    };
+    await page.goto(origin + '/?lang=tr');
+    assert.deepEqual(errors, []);
+    await inspect('overview');
+    if (scripts) await page.locator('.section-menu').click();
+    await page.locator('#portal-nav a[href^="/settings"]').click();
+    await inspect('settings');
+    const selector = page.locator('.settings-switch select');
+    assert.equal(await selector.inputValue(), 'next');
+    await selector.selectOption('p');
+    const before = page.url();
+    await page.locator('.settings-switch button').click();
+    await page.waitForURL((u) => u.href !== before && u.searchParams.get('id') === 'p');
+    assert.equal(await selector.inputValue(), 'p');
+    await inspect('page');
+    await page.locator('#display select[name=language]').selectOption('en');
+    await page.locator('#display select[name=zone]').selectOption('Asia/Tokyo');
+    await page.locator('#display [value=display]').click();
+    await page.waitForURL('**/settings?result=saved&id=p#display');
+    assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+    assert.equal(await selector.inputValue(), 'p');
+    assert.equal(await page.locator('#display select[name=zone]').inputValue(), 'Asia/Tokyo');
+    await page.locator('#platforms a[href^="/billing"]').click();
+    await page.waitForURL((u) => u.pathname === '/billing');
+    assert.match(await page.locator('main').innerText(), /Asia\/Tokyo/u);
+    await page.goto(origin + '/settings');
+    await page.locator('#display [value=reset]').click();
+    await page.waitForURL('**/settings?result=reset#display');
+    assert.equal(
+      (await context.cookies(origin)).some((c) => c.name === '__Host-uf-display'),
+      false
+    );
+    assert.equal(await page.locator('html').getAttribute('lang'), 'tr');
+    assert.equal(await page.locator('#display select[name=zone]').inputValue(), 'Europe/Istanbul');
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
 });

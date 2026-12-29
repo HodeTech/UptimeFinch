@@ -144,8 +144,8 @@ export function editor(
       hidden('title', s.title) +
       hidden('color', s.color) +
       `<p><strong>${esc(s.title)}</strong></p><p>${tr(
-        'Use Branding to edit the title, accent color or service order. Add or remove services below.',
-        'Başlık, vurgu rengi veya hizmet sırası için Marka görünümü bölümünü kullanın. Aşağıda hizmet ekleyebilir veya kaldırabilirsiniz.'
+        'Use Branding to edit the theme, title, accent color or service order. Add or remove services below.',
+        'Tema, başlık, vurgu rengi veya hizmet sırası için Marka görünümü bölümünü kullanın. Aşağıda hizmet ekleyebilir veya kaldırabilirsiniz.'
       )}</p>`
     : `<p>${tr('Visitors see this name at the top of your page.', 'Ziyaretçiler bu adı durum sayfanızın en üstünde görür.')}</p>
    ${input('title', tr('Product name', 'Ürün adı'), s.title, 'required maxlength="64" placeholder="Acme"' + invalid('title'))}

@@ -1,3 +1,4 @@
+import { customerAccess } from './customer-access.ts';
 import type { Context } from 'hono';
 import { escapeHtml as esc } from '../web/html.ts';
 import { account, lang, link, page, t, url, type Store } from './core.ts';
@@ -10,24 +11,7 @@ function operationsGuide(c: Context, store: Store, id: string, legacy: readonly 
     chapters.push([key, title, steps, recovery]);
     links.set(key, path);
   }
-  const duties = store.db
-    .all<{ role: string }>(
-      `SELECT DISTINCT g.role FROM team_grant g JOIN platform_term t USING(domain)
- WHERE g.principal=? AND t.retired IS NULL AND (g.role<>'billing' OR g.page='')`,
-      [id]
-    )
-    .map((r) => r.role);
-  const owner = store.db.get<{ domain: string }>(
-    `SELECT domain FROM platforms JOIN platform_term USING(domain)
- WHERE owner=? AND retired IS NULL ORDER BY domain LIMIT 1`,
-    [id]
-  );
-  const scale = store.db.get(
-    `SELECT 1 FROM platforms JOIN platform_term USING(domain)
- WHERE owner=? AND retired IS NULL AND plan='scale' AND until>?`,
-    [id, store.now]
-  );
-  const member = !!owner || duties.length > 0;
+  const { duties, owner, member, scale, transfer } = customerAccess(store, id);
   add(
     'access',
     '/account',
@@ -124,12 +108,6 @@ function operationsGuide(c: Context, store: Store, id: string, legacy: readonly 
         'Okuyucu erişimi kesilirse yetkiyi ve güncel adresi kontrol edin. Özel içeriği herkese açık duyurulara eklemeyin.'
       )
     );
-  const transfer = store.db.get(
-    `SELECT 1 FROM pages p JOIN platform_term t USING(domain) WHERE p.state='active'
- AND t.retired IS NULL AND (p.owner=? OR EXISTS(SELECT 1 FROM team_grant g WHERE g.domain=p.domain
- AND g.page IN ('',p.id) AND g.principal=? AND g.role IN ('privacy','publisher','backup')))`,
-    [id, id]
-  );
   if (transfer)
     add(
       'migration',
@@ -302,7 +280,13 @@ export function help(c: Context, store: Store) {
     ],
   ] as const;
   const guide = user.operations ? operationsGuide(c, store, user.id, legacy) : undefined;
-  const chapters = guide?.chapters ?? legacy;
+  const chapters: Chapter[] = [...(guide?.chapters ?? legacy), [
+    'settings', tr('Account, display and page settings','Hesap, görünüm ve sayfa ayarları'),
+    tr('Open Settings and choose a status page by address. Available tools depend on your role. Page owners can preview themes and change visitor languages when publishing is available.',
+      'Ayarlar bölümünde adresine göre bir durum sayfası seçin. Araçlar rolünüze göre değişir. Yayın açıkken sayfa sahipleri temaları önizleyebilir ve ziyaretçi dillerini değiştirebilir.'),
+    tr('Save the default portal language under Display. This preference applies to everyone using this browser and can be reset at any time.',
+      'Varsayılan panel dilini Görünüm bölümünden kaydedin. Bu tarayıcıyı kullanan herkes için geçerli olan tercihi istediğiniz zaman sıfırlayabilirsiniz.')
+  ]];
   const q = (c.req.query('q') ?? '').trim().slice(0, 80);
   const normalize = (value: string) =>
     value.toLocaleLowerCase(lang(c)).normalize('NFD').replace(/\p{M}/gu, '').replaceAll('ı', 'i');
@@ -325,7 +309,7 @@ export function help(c: Context, store: Store) {
   const menu = `<nav aria-label="${topics}">${navigation}</nav>`;
   const aside = `<aside>${search}${clear}${navigation ? `<details><summary>${topics} · ${matches.length}</summary>${menu}</details>${menu}` : ''}</aside>`;
   const next = matches[Math.max(0, current) + 1];
-  const destination =
+  const destination = article?.[0] === 'settings' ? '/settings' :
     article?.[0] === 'monitoring' && user.monitored && (user.operations || user.scope)
       ? '/sources'
       : article && guide?.links.get(article[0]);

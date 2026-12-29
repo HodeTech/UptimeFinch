@@ -658,3 +658,24 @@ test('a manager switching platforms cannot reuse a member link or mix the two ro
   assert.equal((await http('owner', otherPlatform + '&view=invite&person=' + key)).status, 403);
   assert.equal((await http('spare', otherPlatform)).status, 403);
 });
+
+test('Page settings reflect effective editorial access and exclude neighboring platforms', async (t) => {
+  const { store, page, authorize, http } = fixture(t);
+  await authorize('owner', 'deputy', ['admin', 'publisher', 'custodian']);
+  page('a');
+  page('b', other);
+  store.config.hosts = ['status.' + domain, 'status.' + other];
+  const own = await (await http('owner', '/settings?id=a')).text();
+  assert.match(own, /\/brand\?id=a/u);
+  assert.doesNotMatch(own, /\/updates\?id=a|tab=delivery/u);
+  const publisher = await (await http('deputy', '/settings?id=a')).text();
+  assert.match(publisher, /\/updates\?id=a/u);
+  assert.match(publisher, /tab=delivery/u);
+  assert.match(publisher, /Primary publisher/u);
+  assert.doesNotMatch(publisher, /\/brand\?id=a|tab=design|status.example.net/u);
+  assert.equal((await http('deputy', '/settings?id=b')).status, 404);
+  await authorize('owner', 'spare', ['viewer'], 'deputy', 'a');
+  const read = await (await http('spare', '/settings?id=a')).text();
+  assert.match(read, /Viewer/u);
+  assert.doesNotMatch(read, /\/updates\?id=a|tab=delivery|\/brand\?id=a|\/billing\?domain=/u);
+});

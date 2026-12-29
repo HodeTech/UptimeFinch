@@ -7,6 +7,7 @@ const paths = {
   '/support': 'M4 14V9a8 8 0 1 1 16 0v8l-6 4 M3 11h4v6H3z M17 11h4v6h-4z',
   '/migration': 'M4 8h15l-4-4 M20 16H5l4 4',
   '/restricted': 'M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3',
+  '/settings': 'M3 6h6m4 0h8M3 12h12m4 0h2M3 18h3m4 0h11M9 4h4v4H9zM15 10h4v4h-4zM6 16h4v4H6z',
   '/account': 'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21a8 7 0 1 1 16 0',
   '/applications': 'M5 3h14v18H5z M9 8h6 M9 12h6 M9 16h3',
   '/team': 'M13 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M2 20a7 6 0 0 1 14 0 M16 5a4 4 0 0 1 0 7 M17 14q5 1 5 6',
@@ -50,6 +51,7 @@ export function destinations(user: Actor, tr: Translate, diagnostics: boolean) {
   }
   if (user.portal === 'management') {
     if (user.scope) routes.push({ path: '/setup', label: tr('New page', 'Yeni sayfa') });
+    routes.push({ path: '/settings', label: tr('Settings', 'Ayarlar') });
     routes.push({ path: '/help', label: tr('Guide', 'Rehber') });
     return routes;
   }
@@ -70,7 +72,10 @@ export const symbol = (path: Route) =>
   `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[path]}"/></svg>`;
 
 export function navigation(routes: Destination[], title: string, current: string, href: (path: string) => string, menu: string) {
-  const parent = current === 'workspace' ? '/' : current === '/opening' ? '/applications' : current.split('/').slice(0, 2).join('/');
+  let parent = current.split('/').slice(0, 2).join('/');
+  if (current === 'workspace') parent = '/';
+  if (current === '/opening') parent = '/applications';
+  if (current === '/retirement' && routes.some(r => r.path === '/settings')) parent = '/settings';
   const items = routes.map(({ path, label }) => {
     const state =
       current === path

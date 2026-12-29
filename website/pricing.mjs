@@ -22,7 +22,7 @@ function dimensions(t) {
 function highlights(t, urls) {
   const copy = [
     [t('One product and a small team.', 'Tek ürün yöneten küçük ekipler için.'),
-      t('Your domain, logo and colors', 'Kendi alan adınız, logonuz ve renkleriniz'),
+      t('Four themes, your domain, logo and colors', 'Dört tema, alan adınız, logonuz ve renkleriniz'),
       t('90 days of service history', '90 günlük hizmet geçmişi')],
     [t('Multiple services, one response team.', 'Birden çok hizmeti yöneten ekipler için.'),
       t('Incident templates and approvals', 'Olay şablonları ve onay süreci'),

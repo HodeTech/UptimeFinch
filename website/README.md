@@ -8,7 +8,7 @@ The private portals use the same logo, symbol, illustration and font sources as 
 
 ## Packaged website
 
-Use `node website/build.mjs --release` for the six public destinations in `artifacts/release-site`. The home page uses the flying finch on narrow screens and the larger alpine print on wide screens. Pricing, FAQ and contact each have their own integrated landscape. The two management illustrations are served by the portal. Review desktop, tablet and mobile crops with the navigation visible.
+Use `node website/build.mjs --release` for the six public destinations in `artifacts/release-site`. All profiles use the same two-frame “Is it just me?” introduction, with visible status-page copy. Shared illustrations come from [the character](../src/web/comic.mjs) and [the theme set](../src/web/artwork.mjs). Include these modules when copying the website build inputs in isolation.
 
 The packaged profiles contain no simulated incident sequence, visitor counts or subscriber example. Only the standalone and local journey previews include demonstrations. The [monitoring presentation](monitoring.mjs) is common to all profiles. It describes HTTP/HTTPS, real traffic, automatic detection, service history and visibility rules. Keep it aligned with [service monitoring](../docs/runbooks/service-monitoring.md). A website visit never starts a check.
 
@@ -34,7 +34,7 @@ Open `http://127.0.0.1:43819/` or `http://127.0.0.1:43819/tr.html`. The generate
 - `build.mjs` renders the six main destinations and one setup preview per plan in English and Turkish. It produces the downloadable brand kit from the local brand and fonts directories.
 - `example.mjs` holds the service history, scenarios and notification examples.
 - `identity.mjs` renders the two brand guides. Keep the palette in sync with `site.css` and `assets/brand/guide.txt`.
-- `assets/brand` includes outlined SVG masters, transparent PNGs and two 1200 × 630 share cards.
+- `assets/brand` includes outlined SVG masters, transparent PNGs and two 1200 × 630 share cards. To refresh them, run `node website/build.mjs`, then `node --import tsx scripts/website-share.ts` from the repository root with a local Chromium browser. Review both images and rebuild the site and downloadable kit.
 - `assets/fonts` carries the English and Turkish web subsets from Fontsource Variable 5.3.1. Newsreader uses optical size 60 and weight 410. The wordmark uses custom spacing and outlines from DM Sans at 740. Both font licenses ship with the kit.
 
 ## Preview journeys
@@ -57,9 +57,9 @@ The contact page accepts only known plan identifiers from the query string. Buil
 
 ## Visual direction
 
-The orange breast and two dark wing shapes link the small mark to the illustrated chaffinch. Pine carries the primary action. Use restrained italics for the second part of a headline. In service reports, prioritize specific actions and timestamps over the editorial voice of the marketing page.
+Keep the original finch logo and brand colors. Use bold DM Sans headings, dark outlines, lavender and peach on the website and in both portals. The four [customer themes](../docs/evidence/appearance-themes.md) are illustrated on the home page. Decoration carries no service state. Check the navigation, reading order and focus rings at narrow and wide sizes and with enlarged text.
 
-The landscape illustrations were created with the built-in ImageGen tool. The [art briefs](art-direction.md) describe the original scenes and their five companions. All images and fonts are served locally.
+The [original landscape briefs](art-direction.md) remain archived. The website package omits the unused WebP landscapes. The downloadable kit retains the historic fonts and logo masters. All current artwork is local.
 
 ## Preview boundary
 

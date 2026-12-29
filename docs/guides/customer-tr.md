@@ -2,6 +2,8 @@
 
 **Sürüm kapsamı** · UptimeFinch `9b3ad52` · 28 Aralık 2026 · Yönetim paneli ve müşteri işlemleri
 
+**29 Aralık 2026 · Yerel geliştirme sürümü** [Sayfa görünümü ve dört tema](customer-workspace-tr.md#marka-görünümünü-önizleyin-ve-uygulayın) ile [müşteri paneli ayarları](customer-workspace-tr.md#panel-tercihleri) henüz Master sürümüne veya canlı ortama aktarılmadı.
+
 Ürününüzü durum sayfasına bağlamak için önce hangi hizmetleri göstereceğinizi seçin. Ardından kimlerin bunları yönetebileceğini ve her hizmetin durumunun nasıl belirleneceğini tanımlayın. İç ürünler ve dış müşteriler için alan adı, veri paylaşımı ve yayın onayları aynı titizlikle kontrol edilir.
 
 **Başlamadan önce kurulumunuzu öğrenin.** Bu rehber özelliklerin bulunduğu yazılım sürümünü anlatır. [Sürüm kayıtlarında](../evidence/pr-9-remediation.md#merge-and-verification) paylaşımlı CX33 bakımda, müşteri işlemleri izole ortamda sınanmış, gerçek e-posta, ödeme alma ve herkese açılış beklemededir. Giriş veya başvuru kapalıysa yeni hesap açmak için farklı adresler denemeyin. Kuruluşunuzun UptimeFinch sorumlusundan etkin ortam ve yetki bilgisini alın.

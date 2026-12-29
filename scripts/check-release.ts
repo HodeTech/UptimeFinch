@@ -105,6 +105,13 @@ try {
   const heldGuide = await closed.admin.request(origins.admin + '/help?lang=tr');
   assert.equal(heldGuide.status, 503);
   assert.equal(heldGuide.headers.get('retry-after'), '3600');
+  for (const method of ['GET','POST']) {
+    const blocked = await closed.management.request(origins.management + '/settings', {
+      method, headers: {origin:origins.management}
+    });
+    assert.equal(blocked.status,503);
+    assert.equal(blocked.headers.get('set-cookie'),null);
+  }
   let shared = true;
   await page.context().route('**/*', async (route) => {
     const req = route.request(),
@@ -316,11 +323,12 @@ try {
         await page.locator('.menu-toggle').click();
       }
       if (file === 'index.html' || file === 'tr.html') {
-        const image = width === 320 ? 'in-flight.webp' : 'alpine-finch.webp';
+        assert.equal(await page.locator('.hero .comic:visible').count(), 1);
+        assert.equal(await page.locator('.themes li').count(), 4);
         const downloads = await page.evaluate<string[]>(
           String.raw`performance.getEntriesByType('resource').map(r => r.name).filter(name => /(?:alpine-finch|in-flight)\.webp$/.test(name))`
         );
-        assert.deepEqual(downloads, [origins.site + '/assets/' + image]);
+        assert.deepEqual(downloads, [], 'Do not download the retired landscape backgrounds');
       }
       await layout();
       await page.evaluate("document.documentElement.style.fontSize = '200%'");
@@ -705,6 +713,19 @@ try {
       await submit('/logout');
       await page.goto(origins.management + '/?lang=tr');
       await capture('returning');
+      await page.click('main a[href^="/settings?id="]');
+      for (const locale of ['tr', 'en']) {
+        if (locale === 'en') await page.goto(page.url().replace('lang=tr', 'lang=en'));
+        assert.equal(await page.locator('html').getAttribute('lang'), locale);
+        assert.ok(await page.locator('#pages a[href^="/brand?id="]').count());
+        await layout();
+        await accessibility();
+        await enlarged();
+        if (locale === 'tr') await capture('settings-page');
+      }
+      await page.goto(origins.management + '/settings?lang=tr');
+      await capture('settings');
+      await page.goto(origins.management + '/?lang=tr');
       await page.click('a[href^="/page?id="]');
       await capture('workspace');
       await accessibility();
@@ -771,6 +792,26 @@ try {
           await layout();await accessibility();await enlarged();
         }
       }
+      await capture('themes');
+      const brandForm = page.url();
+      assert.equal(await page.locator('[name=design]').count(), 4);
+      assert.equal(await page.locator('[name=design]:checked').getAttribute('value'), 'layers');
+      for (const design of ['comic', 'desktop', 'xray', 'layers']) {
+        if (design === 'comic') await page.locator('[name=design]:checked').press('ArrowRight');
+        else await page.locator('.design-choice:has([value=' + design + '])').click();
+        assert.equal(await page.locator('[name=design]:checked').getAttribute('value'), design);
+        await submit('/brand/upload','preview');
+        await accessibility();
+        if (design === 'comic') await capture('compare');
+        const link = await page.locator('a[href*="locale=tr"][href*="width=320"]').first().getAttribute('href');
+        await page.goto(new URL(link + '&frame=1', origins.management).href);
+        assert.equal(await page.locator('body').getAttribute('data-design'), design);
+        await capture('theme-' + design);
+        await layout();
+        await accessibility();
+        await enlarged();
+        await page.goto(brandForm);
+      }
       await page.locator('[name=logo]').setInputFiles({
         name:'example.png',mimeType:'image/png',
         buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')
@@ -786,10 +827,20 @@ try {
         await page.locator('a[href*="width='+width+'"]').first().click();
         const frame=page.frameLocator('iframe');
         await frame.locator('main').waitFor();
+        await layout();
+        const viewport = await frame.locator('html').evaluate(
+          (e: { ownerDocument: { defaultView: { innerWidth: number } } }) => e.ownerDocument.defaultView.innerWidth
+        );
+        assert.equal(viewport, width);
+        if (width === 320) await capture('preview-mobile');
         assert.equal(await frame.locator('img').first().evaluate(async (image:{decode():Promise<void>;naturalWidth:number})=>{await image.decode();return image.naturalWidth>0;}),true);
         assert.equal(await frame.locator('html').evaluate((e:{scrollWidth:number;clientWidth:number})=>e.scrollWidth<=e.clientWidth+1),true);
       }
-      await page.goto(view);
+      await page.locator('.preview-window nav a.button').click();
+      await page.frameLocator('iframe').locator('main').waitFor();
+      assert.equal(await page.locator('iframe').getAttribute('width'), '320');
+      await page.locator('.preview-window nav a:not(.button)').click();
+      assert.equal(page.url(),view);
       await page.check('[name=confirm]');
       await submit('/brand','apply');
       for (const locale of ['en','tr']) {

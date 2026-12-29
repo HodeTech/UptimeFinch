@@ -1,36 +1,4 @@
 @font-face {
-  font-family: "Newsreader";
-  src: url("assets/fonts/newsreader-latin-normal.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+20AC, U+2122;
-}
-@font-face {
-  font-family: "Newsreader";
-  src: url("assets/fonts/newsreader-latin-ext-normal.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-  unicode-range: U+011E-011F, U+0130, U+015E-015F;
-}
-@font-face {
-  font-family: "Newsreader";
-  src: url("assets/fonts/newsreader-latin-italic.woff2") format("woff2");
-  font-weight: 400;
-  font-style: italic;
-  font-display: swap;
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+20AC, U+2122;
-}
-@font-face {
-  font-family: "Newsreader";
-  src: url("assets/fonts/newsreader-latin-ext-italic.woff2") format("woff2");
-  font-weight: 400;
-  font-style: italic;
-  font-display: swap;
-  unicode-range: U+011E-011F, U+0130, U+015E-015F;
-}
-@font-face {
   font-family: "DM Sans";
   src: url("assets/fonts/dm-sans-latin-normal.woff2") format("woff2");
   font-weight: 100 1000;
@@ -49,16 +17,19 @@
 :root {
   color-scheme: light;
   overflow-wrap: anywhere;
-  --ink: #142f2b;
-  --pine: #205c48;
+  --ink: #211c29;
+  --pine: #443060;
   --finch: #db7238;
-  --mist: #e3ede5;
+  --mist: #e8e0f9;
   --paper: #fffaef;
-  --body: #fbfaf5;
-  --muted: #52635e;
-  --line: #dce3dd;
-  --serif: "Newsreader", Georgia, serif;
-  --art-height: clamp(38.75rem, 46.47vw, 52rem);
+  --body: #fffef6;
+  --lavender: #ded4f6;
+  --peach: #ffbe91;
+  --panel: 2px solid var(--ink);
+  --shadow: 5px 5px var(--ink);
+  --muted: #504658;
+  --line: #c9c2cc;
+  --heading: "DM Sans", system-ui, sans-serif;
   --pad: clamp(1.2rem, 8.6vw, 9.8rem);
   color: var(--ink);
   font: 100%/1.55 "DM Sans", system-ui, sans-serif;
@@ -83,7 +54,7 @@ html:not(.pages-ready) .page-tool, html:not(.preview-ready) .preview-tool,
 .skip:focus { clip-path: none; width: auto; height: auto; top: 1rem; left: 1rem; padding: .75rem; background: white; z-index: 10 }
 .icon { width: 1.25rem; height: 1.25rem; flex: none }
 .wrap { width: min(100% - var(--pad) * 2, 76rem); margin-inline: auto }
-h1, h2, blockquote { font: 400 clamp(3rem, 4.7vw, 4.7rem)/1.02 var(--serif); letter-spacing: -.042em }
+h1, h2, blockquote { font: 760 clamp(3rem, 4.7vw, 4.7rem)/1.02 var(--heading); letter-spacing: -.042em }
 h1 { font-size: clamp(5rem, 7.25vw, 8rem); line-height: 1.015 }
 em { color: var(--pine); font-weight: inherit }
 .button, button.copy, .follow {
@@ -133,17 +104,42 @@ details[open] .chevron { transform: rotate(180deg) }
 .options a { justify-content: space-between; border-radius: .68rem; padding: .6rem .85rem }
 .options a:hover, .options [aria-current] { color: var(--pine); background: #f0f5f1 }
 
-/* The illustration sets the horizon. Preserve the bird's proportions on tablets. */
-.landscape { position: absolute; z-index: -1; inset: 0 0 auto; height: var(--art-height); overflow: hidden; background: #fdf3e1 }
-.landscape img { width: 100%; height: 100%; object-fit: cover; object-position: 64% center; display: block }
-.landscape::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, #fffdf543, #fffdf508 23%, transparent 85%, #fbfaf520 93%, var(--body)) }
-.hero { padding-block: clamp(3rem,4.3vw,5.3rem) 3.7rem; min-height: calc(var(--art-height) - 11.2rem) }
-.hero h1:lang(tr) { font-size: clamp(4.3rem,6.3vw,6.9rem) }
-.hero p { margin-top: 1.05rem; font-size: clamp(1.15rem,1.46vw,1.36rem); color: #344740; letter-spacing: -.023em; max-width: min(25em,44%); line-height: 1.5; text-wrap: pretty }
+/* Two frames of the same story, with the question kept as selectable text. */
+.mast { border-bottom:var(--panel) }
+body:where(.home, .interior:has(.page-intro))::before { content:""; position:absolute; inset:0 0 auto; height:12rem; background:var(--lavender); z-index:-1 }
+.button, button.copy, .follow { border-radius:3rem; border-width:2px }
+.outline, .follow { border-color:var(--ink) }
+.hero { display:grid; grid-template-columns:45% minmax(0,1fr); align-items:center; gap:7%; padding-block:clamp(3.25rem,6.4vw,6.5rem) clamp(2rem,4vw,4rem); background:var(--lavender); box-shadow:0 0 0 100vmax var(--lavender); clip-path:inset(-12rem -100vmax 0) }
+.cover-comic { position:relative; isolation:isolate }
+.cover-comic::before { content:""; position:absolute; inset:10% -5% 0; background:radial-gradient(#44306060 .85px,transparent 1px) 0 0/5px 5px; mask-image:radial-gradient(ellipse,black,transparent 71%); z-index:-1 }
+.bubble { background:var(--body); text-align:center; font-weight:970; letter-spacing:-.061em; line-height:.94; font-size:min(5.7vw,5.2rem); padding: .51em .1em .61em; text-transform:uppercase; border:3px solid; border-radius:54% 51%; transform:rotate(-7deg) skewX(-12deg); box-shadow:-.04em .09em }
+.bubble::after { position:absolute; content:""; bottom:-.38em; left:42%; width:.53em; height:.53em; border:3px solid; border-width:0 3px 3px 0; background:inherit; border-radius:0 0 90% 0; transform:skewX(26deg) rotate(6deg); box-shadow:.05em .08em }
+.cover-comic .comic { display:block; width:82%; margin:11% auto 0 }
+.cover-copy { padding:clamp(1.2rem,2.8vw,2.65rem); background:var(--peach); border:var(--panel); box-shadow:7px 7px var(--ink) }
+.cover-copy .overline { color:inherit; font-weight:700; border-bottom:1px solid; margin:0 0 1.35rem; padding-bottom:1rem }
+.cover-copy h1 { font-size:clamp(2rem,4.25vw,4rem); line-height:1.02; letter-spacing:-.065em; font-weight:820 }
+.cover-copy h1 + p, .themes p { max-width:45em; margin-top:1.2rem; font-size:clamp(1rem,1.35vw,1.22rem) }
+.themes { border-block:var(--panel); padding-block:clamp(2.6rem,5vw,5rem) }
+.themes ul { padding:0; margin:2rem 0 0; display:grid; gap:1.35rem; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); list-style:none }
+.themes li { border:var(--panel); box-shadow:4px 4px var(--ink); font-size:1.12rem; font-weight:740; text-align:center; padding-bottom:.8rem }
+.themes li div { background:#d9f0eb; display:grid; place-items:center; height:10rem; margin-bottom:.8rem; border-bottom:var(--panel) }
+.themes li:nth-child(2) div { background:var(--lavender) }
+.themes li:nth-child(3) div { background:#1a3786 }
+.themes li:nth-child(4) div { background:#ffbe91 }
+.themes svg { width:100%; height:9rem }
+@container (max-width:53em) {
+  .hero { display:flex; flex-direction:column; gap:1.55rem; padding-block:2.25rem 3rem }
+  .cover-comic { display:flex; align-items:center; width:min(100%,33rem) }
+  .bubble { font-size:min(7vw,2.85rem); width:60%; border-width:2px }
+  .cover-comic .comic { width:42%; margin:1rem 0 -1.3rem -1%; transform:rotate(6deg) }
+  .cover-copy { max-width:35rem }
+  .cover-copy h1 { font-size:clamp(1.65rem,7.2vw,3rem) }
+}
+
 .hero-actions { gap: .95rem; margin-top: 2rem }
 .hero-actions .play { width: 1.32rem; height: 1.32rem }
-.hero-actions .button:first-child { background: var(--pine); padding-left: 1.26rem }
-.hero-actions .button:first-child:hover { background: var(--ink) }
+.hero-actions .button:first-child { background: var(--ink); padding-left: 1.26rem }
+.hero-actions .button:first-child:hover { background: var(--pine) }
 
 /* A self-contained, fictional public status page */
 .demo {
@@ -240,11 +236,11 @@ dialog .button { width: 100% }
 details[open] .plus path { d: path("M4 12h16") }
 .steps p, .faq p { color: var(--muted); padding: 0 .75rem 1.35rem 0; line-height: 1.68; font-size: 1.06rem }
 .steps p { padding-left: 2.25rem }
-.desk { grid-template-columns: minmax(0,1fr); background: #e0eae1 url("assets/valley.webp") center bottom/cover; display: grid; align-items: center; border-radius: 1.2rem; padding: 4rem clamp(2rem,3.5vw,3.75rem); min-height: 30rem; overflow: hidden }
+.desk { grid-template-columns: minmax(0,1fr); background: var(--mist); display: grid; align-items: center; border-radius: 1.2rem; padding: 4rem clamp(2rem,3.5vw,3.75rem); min-height: 30rem; overflow: hidden }
 .note { min-width: 0; background: #fffefa; border: 1px solid #142f2b26; box-shadow: 0 1rem 2.5rem #142f2b23; border-radius: .85rem; padding: clamp(1.45rem,2.3vw,2.35rem); transform: rotate(-2deg) }
 .postmark, .reading { font-size: .88rem; display: flex; align-items: center; gap: .5rem; font-weight: 600; color: var(--pine) }
 .postmark time { margin-left: auto; font-size: .82rem; font-weight: 500 }
-.note h3 { margin: 1.55rem 0 .6rem; font: 400 2.35rem/1.05 var(--serif); letter-spacing: -.035em }
+.note h3 { margin: 1.55rem 0 .6rem; font: 400 2.35rem/1.05 var(--heading); letter-spacing: -.035em }
 .note p { color: var(--muted); margin-bottom: 1.45rem }
 .reading, .note-foot { border-top: 1px solid var(--line); padding-top: .75rem; margin-top: .75rem; color: var(--ink) }
 .reading b { color: var(--pine); font-weight: 600; margin-left: auto }
@@ -252,7 +248,7 @@ details[open] .plus path { d: path("M4 12h16") }
 .note-foot { font-size: .93rem; font-weight: 600 }
 .faq { grid-template-columns: .7fr 1.3fr; align-items: start; border-top: 1px solid #cfd9d1; padding-top: clamp(4rem,7.5vw,7.5rem) }
 .faq details:first-child summary { padding-top: .25rem }
-.contact { text-align: center; padding: clamp(5rem,8vw,12rem) var(--pad) clamp(9rem,13vw,18rem); background: linear-gradient(var(--body),transparent 28%), url("assets/valley.webp") center bottom/cover; min-height: 37vw }
+.contact { text-align:center; padding:clamp(3.5rem,6vw,7rem) var(--pad); background:var(--lavender); border-top:var(--panel) }
 .contact p { max-width: 32em; margin: 1rem auto 1.7rem; color: #344740; font-size: 1.14rem; text-wrap: balance }
 .address { display: flex; justify-content: center; gap: .6rem }
 button.copy { width: 3.25rem; padding: 0 }
@@ -278,14 +274,17 @@ footer span { margin-right: auto; opacity: .8 }
 .sample img { width: 70% }
 .logotypes h3 { margin: .9rem 0 .3rem }
 .kit section a { font-size: .94rem; font-weight: 560; color: var(--pine); margin-right: 1rem; display: inline-block; padding-block: .5rem }
-.palette { grid-template-columns: repeat(5, minmax(0,1fr)) }
+.palette { grid-template-columns: repeat(4, minmax(0,1fr)) }
 .palette button { text-align: left; font-size: .9rem }
 .palette b { display: block; font-size: 1.05rem }
 .palette span { border-radius: .8rem; display: block; aspect-ratio: 1.25; margin-bottom: .85rem; border: 1px solid #142f2b26; background: var(--ink) }
-.palette button:nth-child(2) span { background: var(--pine) }
+.palette button:first-child span { background: #142f2b }
+.palette button:nth-child(2) span { background: #205c48 }
 .palette button:nth-child(3) span { background: var(--finch) }
-.palette button:nth-child(4) span { background: var(--mist) }
+.palette button:nth-child(4) span { background: #e3ede5 }
 .palette button:nth-child(5) span { background: var(--paper) }
+.palette button:nth-child(7) span { background: var(--lavender) }
+.palette button:nth-child(8) span { background: var(--peach) }
 .palette .icon { width: 1rem; vertical-align: middle }
 blockquote { font-size: clamp(2rem,3.4vw,3.25rem); background: var(--mist); padding: 6%; margin: 2rem 0 1.15rem; border-radius: 1rem }
 blockquote span { display: block; font: 400 1.05rem/1.6 "DM Sans",sans-serif; letter-spacing: 0; margin-top: .8rem }
@@ -302,34 +301,20 @@ blockquote span { display: block; font: 400 1.05rem/1.6 "DM Sans",sans-serif; le
   *, *::before, *::after { transition: none !important; animation: none !important }
 }
 @media (min-width: 112rem) {
-  .landscape { background: linear-gradient(#fdf3e1 70%, #d7ded0 97%); }
-  .landscape img { object-position: 50% 48%; max-width: 112rem; margin: auto; mask-image: linear-gradient(to right, transparent, black 5% 95%, transparent) }
 }
 @media (max-width: 75rem) {
-  :root { --pad: 6vw; --art-height: 36.5rem }
-  .hero { padding-top: 2.8rem; padding-bottom: 3.8rem }
-  .hero p { font-size: 1.12rem }
   .hero-actions { margin-top: 1.65rem }
   .demo { width: min(85%,57rem) }
   .mast { min-height: 5.7rem }
-  .landscape img { object-position: 56% center }
   .tour { gap: 3rem }
 }
 @media (max-width: 62rem) {
-  :root { --pad: 5vw; --art-height: 35rem }
   .mast nav { gap: 1.45rem }
   .mast { gap: .95rem; font-size: .9rem }
   .wordmark img { width: 9.7rem }
   .actions { gap: 1rem }
-  .hero h1 { font-size: 7.65vw }
-  .hero h1:lang(tr) { font-size: 6.75vw }
-  .hero p { max-width: 46%; font-size: 1.0625rem }
   .hero-actions { gap: .6rem }
   .hero-actions .button { padding-inline: 1rem; font-size: .94rem; min-height: 2.9rem }
-  .landscape img { position: absolute; bottom: 0; height: auto; max-height: 100% }
-  .landscape { background: #fcf3e3 }
-  .landscape img { mask-image: linear-gradient(transparent 0,black 17%) }
-  .hero { padding-bottom: 4.4rem; min-height: calc(var(--art-height) - 9.6rem) }
   .demo { width: 90% }
   .scenarios button { padding-inline: .75rem }
   .tour { grid-template-columns: 1fr 1fr; gap: 2rem }
@@ -359,14 +344,13 @@ blockquote span { display: block; font: 400 1.05rem/1.6 "DM Sans",sans-serif; le
   .desk { min-height: 24rem; padding: 2rem; justify-items: center }
   .note { max-width: 23rem; padding: 1.55rem }
   .faq { grid-template-columns: 1fr; max-width: 37rem }
-  .contact { background-size: cover, auto 100%; background-color: #fdf2df; background-repeat: no-repeat }
+
   .logotypes, .sharing { grid-template-columns: 1fr }
   .sample { aspect-ratio: 2.7 }
   .sample img { max-width: 18rem }
   .palette { grid-template-columns: repeat(3,1fr) }
 }
 @media (max-width: 42rem) {
-  :root { --pad: 5.4vw; --art-height: clamp(15rem, 60vw, 23rem) }
   .home { background: linear-gradient(#fff6e7 0 18rem, var(--body) 32rem) }
   .mast { min-height: 4.6rem }
   .actions { gap: .9rem }
@@ -376,12 +360,6 @@ blockquote span { display: block; font: 400 1.05rem/1.6 "DM Sans",sans-serif; le
   html:not(.ready) .mast nav { padding-bottom: .8rem }
   html:not(.ready) .mast a.narrow { display: inline-flex !important }
   .wordmark img { width: 9.45rem }
-  .hero { min-height: auto; padding-top: 2.1rem; padding-bottom: calc(var(--art-height) - .35rem); text-align: center; position: relative; width: 100% }
-  .landscape { inset: auto 0 -1.5rem; height: calc(var(--art-height) + 2.6rem); mask-image: linear-gradient(transparent, black 16% 90%, transparent) }
-  .landscape img { height: 100%; object-position: 96% center; mask-image: none }
-  .hero h1 { font-size: clamp(3.1rem,13.6vw,5.2rem); line-height: 1 }
-  .hero h1:lang(tr) { font-size: clamp(2.65rem,12.6vw,4.8rem) }
-  .hero p { max-width: min(90%,26rem); margin: 1.05rem auto 0; font-size: 1.045rem; text-wrap: balance; line-height: 1.48 }
   .hero-actions { justify-content: center; margin-top: 1.45rem }
   .hero-actions .button { font-size: .95rem; padding-inline: 1.1rem }
   .demo { --space: 1.2rem; width: 92%; border-radius: 1.1rem }
@@ -410,7 +388,6 @@ blockquote span { display: block; font: 400 1.05rem/1.6 "DM Sans",sans-serif; le
   .controls { border-radius: 0 0 1.1rem 1.1rem }
   .tour, .faq { padding-block: 4.25rem }
   .tour { scroll-margin-top: 0 }
-  .contact { padding-top: 4.8rem; padding-bottom: 8.5rem }
   .contact p { font-size: 1.06rem }
   footer .wrap { justify-content: center; gap: 1.15rem; padding-block: 1.7rem }
   footer span { order: 3; flex-basis: 100%; text-align: center; font-size: .84rem }
@@ -424,7 +401,6 @@ blockquote span { display: block; font: 400 1.05rem/1.6 "DM Sans",sans-serif; le
 @media (max-width: 25rem) {
   .hero-actions .button { padding-inline: .92rem; font-size: .9rem; gap: .4rem }
   .hero-actions { gap: .45rem }
-  .hero p { font-size: 1rem }
   .mast { gap: .35rem }
   .wordmark img { width: 8.6rem }
   .actions { gap: .5rem }
@@ -445,8 +421,6 @@ blockquote span { display: block; font: 400 1.05rem/1.6 "DM Sans",sans-serif; le
   .contact h2 { font-size: 2.66rem }
 }
 @media (max-width: 22rem) {
-  .hero h1 { font-size: 13.2vw }
-  .hero h1:lang(tr) { font-size: 12.3vw }
   .hero-actions .button { padding-inline: .73rem }
   .hero-actions .button:first-child { padding-left: .75rem }
   .hero-actions .play { width: 1rem }
@@ -464,11 +438,7 @@ blockquote span { display: block; font: 400 1.05rem/1.6 "DM Sans",sans-serif; le
 /* Keep the desktop illustration below enlarged headlines. */
 @media (min-width: 42.01rem) {
   @container (max-width: 50em) {
-    .hero { position: relative; width: 100%; padding: 1.8rem var(--pad) 40vw; text-align: center }
-    .hero p { max-width: 28em; margin-inline: auto }
     .hero-actions { justify-content: center }
-    .landscape { inset: auto 0 -4vw; height: 45vw; mask-image: linear-gradient(transparent, black 20%) }
-    .landscape img { height: 100% }
   }
 }
 /* Follow enlarged text as well as the viewport. Keep both navigation menus reachable. */
@@ -487,7 +457,6 @@ blockquote span { display: block; font: 400 1.05rem/1.6 "DM Sans",sans-serif; le
 @container (max-width: 18em) {
   .mast .actions { width: 100%; margin: 0 }
   .mast .account-link { order: 1; width: 100% }
-  .hero h1, .hero h1:lang(tr) { font-size: 2rem }
   .desk, .note { padding: .5rem }
   .steps summary, .faq summary { gap: .35rem }
   .steps p { padding-inline: 0 }

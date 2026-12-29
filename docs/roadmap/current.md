@@ -2,6 +2,8 @@
 
 **28 December 2026, Istanbul · Master `9b3ad52`.** [PR 9 merged](../evidence/pr-9-remediation.md#merge-and-verification) the Phase 06 follow-up, HodeConnect REST v2 and security work. The shared CX33 remains held. The merge did not trigger deployment.
 
+**Local follow-up · 29 December 2026, Istanbul.** [Website and portal redesign with four owner-selectable reader themes](../evidence/appearance-themes.md) extends F03-01 on `development`. The [customer settings review](../evidence/customer-panel.md) also covers page selection, application progress and display preferences. Reader compatibility must be checked before deployment. Hosted gates remain open.
+
 **In progress · [F06-01](phase06-continuity-and-production-acceptance.md#f06-01--choose-the-runtime-from-measurements).** Platform and the host owner need a fresh, uninterrupted [72-hour baseline](../runbooks/shared-cx33.md#continuous-sampling) from the verified collector on the intended volume. The [26 December read-only observation](../evidence/phase06-execution.md#external-evidence-and-next-actions) used a separate system collector. Reconcile the installation history, compare hosted runtimes and confirm isolation, recovery capacity and duty coverage within zero incremental spend.
 
 [End-to-end phase review](../evidence/phase-model-review.md) · [Completed work](completed-works.md) · [Deferred findings](deferred-tasks.md) · [Feature inventory in Turkish](../reviews/product-capabilities-tr.md) · [Verification cases](../evidence/verification.md) · [Release procedure](../runbooks/release.md)

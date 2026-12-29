@@ -38,7 +38,7 @@ function access(c: Context, store: Store, f?: URLSearchParams) {
   return { b, g, s };
 }
 const css =
-    'body{margin:0 auto;max-width:45rem;padding:clamp(1rem,5vw,3rem);font:1.1rem/1.6 system-ui;color:#162c39;overflow-wrap:anywhere}h1{line-height:1.2}a{color:#075c81}button{margin-top:1rem;padding:.65rem 1rem;background:#075c81;color:white;border-radius:.4rem;border:0;font:inherit}a:focus-visible,button:focus-visible{outline:3px solid #965300;outline-offset:4px}';
+    'body{margin:0 auto;max-width:45rem;padding:clamp(1rem,5vw,3rem);font:1.1rem/1.6 system-ui;color:#211c29;overflow-wrap:anywhere;background:#ded4f6}main{padding:clamp(1rem,4vw,2.5rem);background:#fffef6;box-shadow:5px 5px;border:2px solid}h1{line-height:1.2;letter-spacing:-.04em}a{color:#422c65}button{margin-top:1rem;padding:.65rem 1rem;background:#211c29;color:white;border-radius:2rem;border:0;font:inherit}a:focus-visible,button:focus-visible{outline:3px solid #965300;outline-offset:4px}';
 function screen(c: Context, content: string) {
   c.header(
     'content-security-policy',
