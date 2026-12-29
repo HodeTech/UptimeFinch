@@ -375,8 +375,12 @@ blockquote span { display: block; font: 400 1.05rem/1.6 "DM Sans",sans-serif; le
   .service { margin-top: 1.15rem }
   .service h3 { font-size: 1rem; gap: .4rem }
   .state { font-size: .86rem; gap: .35rem }
-  .history { height: 1.7rem; margin-top: .45rem }
+  .history { height: auto; margin-top: .45rem }
+  .bars, .history input { height: 1.7rem }
   .bars { gap: 3px }
+  /* Let enlarged labels wrap below the bars without covering the service or moving the slider. */
+  .history .tip { display: none }
+  .history.inspect .tip { display: block; position: static; transform: none; margin-top: .5rem }
   .bars i:nth-child(-n+60), .long { display: none }
   .short { display: inline !important }
   .scale { flex-wrap: wrap; margin-top: .65rem; row-gap: .65rem }

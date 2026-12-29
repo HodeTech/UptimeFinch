@@ -656,6 +656,16 @@ export class Store {
   }
 }
 export const cookie = '__Host-uf-session';
+function checkedSession(store: Store, id: string, digest: string) {
+  if (store.config.operations) {
+    const session = sessionState(store, id, digest, true);
+    check(session, 401);
+    return session;
+  }
+  check(localAllowed(store, id) && !store.db.get('SELECT 1 FROM account_session WHERE digest=?', [digest]), 401);
+  return undefined;
+}
+
 export function account(c: Context, store: Store, portal: Surface, form?: URLSearchParams): Actor {
   const digest = sha256Hex(getCookie(c, cookie) ?? '');
   const row = store.db.get<Omit<Actor, 'roles'> & { factor: string }>(
@@ -667,13 +677,7 @@ export function account(c: Context, store: Store, portal: Surface, form?: URLSea
   const person = portal === 'admin' ? store.person(row.email) : undefined;
   if (portal === 'admin') check(person && device(c, person) && safeEqualText(factor, store.credential(person)), 403);
   if (form) check(safeEqualText(row.csrf, field(form, 'csrf')), 403);
-  const session = store.config.operations ? sessionState(store, actor.id, digest, true) : undefined;
-  if (store.config.operations) check(session, 401);
-  else
-    check(
-      localAllowed(store, actor.id) && !store.db.get('SELECT 1 FROM account_session WHERE digest=?', [digest]),
-      401
-    );
+  const session = checkedSession(store, actor.id, digest);
   if (portal === 'management') applyDisplay(c, !!session);
   const scope =
     portal === 'management' && !session

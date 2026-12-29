@@ -640,6 +640,8 @@ test('demo history labels stay in view with enlarged text and keyboard navigatio
       const bounds = await tip.boundingBox();
       const track = await history.boundingBox();
       assert.ok(bounds && track && bounds.x >= track.x - 1 && bounds.x + bounds.width <= track.x + track.width + 1);
+      const bars = await history.locator('.bars').boundingBox();
+      assert.ok(bars && bounds.y >= bars.y + bars.height - 1);
       const expected = { Home: 60, ArrowRight: 75, End: 89 };
       assert.equal(await control.inputValue(), String(expected[key]));
       assert.equal(await control.getAttribute('aria-valuetext'), await tip.textContent());

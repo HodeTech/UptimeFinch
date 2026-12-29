@@ -218,9 +218,9 @@ export async function renderExamples(output: string) {
         const skeleton = renderSnapshot(snap, lang, now)
           .replace('<link rel="stylesheet" href="/status.css">', () => '<style>' + style + '</style>')
           .replace(/ href="https?:\/\/[^"]*"/g, ' aria-disabled="true"');
-        for (const mode of ['full', 'bars', 'compact']) {
+        for (const [mode, suffix] of Object.entries({ full: '', bars: '-bars', compact: '-compact' })) {
           const html = insertServices(skeleton, top, section(mode));
-          const file = design + '-' + lang + '-' + state + (mode === 'full' ? '' : '-' + mode) + '.html';
+          const file = design + '-' + lang + '-' + state + suffix + '.html';
           writeFileSync(join(output, 'view', file), html);
         }
       }

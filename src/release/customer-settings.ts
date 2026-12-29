@@ -139,6 +139,53 @@ function pageSummary(
     ${hint ? '<p class="settings-hint">' + hint + '</p>' : ''}`;
 }
 
+function ownerControls(
+  c: Context,
+  store: Store,
+  { r, contract, settings }: ReturnType<typeof getPage>,
+  live: boolean,
+  add: (target: string, label: string, description: string) => void
+) {
+  if (!contract) return;
+  const tr = t(c);
+  const id = r.id;
+  const key = encodeURIComponent(id);
+  const path = '/page?id=' + key;
+  add(
+    path + '&tab=design',
+    tr('Page and services', 'Sayfa ve hizmetler'),
+    settings.services.length +
+      tr(settings.services.length === 1 ? ' service' : ' services', ' hizmet') +
+      tr(' · Page details and address', ' · Sayfa bilgileri ve adres')
+  );
+  if (live && canCustomize(store, settings.plan, contract.plan)) {
+    add(
+      '/brand?id=' + key,
+      tr('Theme and branding', 'Tema ve marka'),
+      designName(c, subscriberBrand(store, id).design ?? defaultDesign) +
+        tr(' · Preview and edit', ' · Önizle ve düzenle')
+    );
+    add(
+      '/languages?id=' + key,
+      tr('Visitor languages', 'Ziyaretçi dilleri'),
+      [settings.primary, ...settings.languages.filter((l) => l !== settings.primary)]
+        .map((l) => languages[l])
+        .join(' · ')
+    );
+  }
+  if (live)
+    add(
+      '/sources?id=' + key,
+      tr('Monitoring', 'İzleme'),
+      tr('Service checks, data sources and connections', 'Hizmet kontrolleri, veri kaynakları ve bağlantılar')
+    );
+  add(
+    path + '&tab=term',
+    tr('Plan and promotion', 'Paket ve kampanya'),
+    tr('Service ends ', 'Hizmet bitişi · ') + date(contract.until)
+  );
+}
+
 function pageControls(c: Context, store: Store, user: Actor, id: string) {
   const info = getPage(store, id, user);
   const { r, role, contract, settings } = info;
@@ -164,41 +211,7 @@ function pageControls(c: Context, store: Store, user: Actor, id: string) {
           'Yayın yapılamıyor. Hizmet süresini ve adres doğrulamasını kontrol edin.'
         )
   );
-  if (owner) {
-    add(
-      path + '&tab=design',
-      tr('Page and services', 'Sayfa ve hizmetler'),
-      settings.services.length +
-        tr(settings.services.length === 1 ? ' service' : ' services', ' hizmet') +
-        tr(' · Page details and address', ' · Sayfa bilgileri ve adres')
-    );
-    if (live && canCustomize(store, settings.plan, contract.plan)) {
-      add(
-        '/brand?id=' + key,
-        tr('Theme and branding', 'Tema ve marka'),
-        designName(c, subscriberBrand(store, id).design ?? defaultDesign) +
-          tr(' · Preview and edit', ' · Önizle ve düzenle')
-      );
-      add(
-        '/languages?id=' + key,
-        tr('Visitor languages', 'Ziyaretçi dilleri'),
-        [settings.primary, ...settings.languages.filter((l) => l !== settings.primary)]
-          .map((l) => languages[l])
-          .join(' · ')
-      );
-    }
-    if (live)
-      add(
-        '/sources?id=' + key,
-        tr('Monitoring', 'İzleme'),
-        tr('Service checks, data sources and connections', 'Hizmet kontrolleri, veri kaynakları ve bağlantılar')
-      );
-    add(
-      path + '&tab=term',
-      tr('Plan and promotion', 'Paket ve kampanya'),
-      tr('Service ends ', 'Hizmet bitişi · ') + date(contract.until)
-    );
-  }
+  if (owner) ownerControls(c, store, info, live, add);
   if (owner || (user.operations && live && teamRole(store, r.domain, user.id, 'admin'))) {
     const team = teamPath(r.domain, '', live ? id : '');
     add(

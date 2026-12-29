@@ -11,7 +11,7 @@ for (const key of designs)
   for (const lang of ['tr', 'en'])
     for (const scene of ['issue', 'resolved'])
       for (const mode of ['', '-bars', '-compact']) files.push([key, lang, scene + mode].join('-') + '.html');
-assert.deepEqual(readdirSync(new URL(uri('view/'))).sort(), files.sort());
+assert.deepEqual(new Set(readdirSync(new URL(uri('view/')))), new Set(files));
 
 function surface(panel, lang) {
   if (lang === 'tr') return (panel ? 'panel' : 'site') + '/temalar.html';
@@ -182,8 +182,8 @@ async function review(p, engine, ui, view) {
   await p.evaluate(() => document.fonts.ready.then(() => true));
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   if (panel) {
-    if (!(await q('#uf-chart').isChecked())) await q('#uf-chart').check();
-    if (!(await q('#uf-rate').isChecked())) await q('#uf-rate').check();
+    await q('#uf-chart').check();
+    await q('#uf-rate').check();
   }
 
   await verifyControls(p, ui, width);

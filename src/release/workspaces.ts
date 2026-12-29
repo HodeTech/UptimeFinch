@@ -122,7 +122,8 @@ export function overview(c: Context, store: Store, user: Actor) {
     const brand = canCustomize(store, r.setupPlan, r.plan)
       ? link(c, '/brand?id=' + r.id, tr('Theme and branding', 'Tema ve marka') + ' →')
       : '';
-    const pending = r.pending ? ' · ' + r.pending + tr(r.pending === 1 ? ' request' : ' requests', ' talep') : '';
+    const requestLabel = tr(r.pending === 1 ? ' request' : ' requests', ' talep');
+    const pending = r.pending ? ' · ' + r.pending + requestLabel : '';
     return brand + link(c, '/sources?id=' + r.id, tr('Monitoring', 'İzleme') + pending + ' →');
   };
   return (
