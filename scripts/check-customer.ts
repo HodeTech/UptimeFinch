@@ -1,7 +1,8 @@
-import { browserPath } from './ui-browser.ts';
+import { seedMonitor } from '../tests/support/monitors.ts';
+import { browserPath, textSize } from './ui-browser.ts';
 import { applicationSite } from '../tests/support/application-site.ts';
 import { applicationPlans } from '../src/domain/application-intake.mjs';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
@@ -13,6 +14,10 @@ import { Continuity } from '../src/release/operations/continuity.ts';
 import { day, origins } from '../src/release/core.ts';
 import { fixture, reviewers } from '../tests/support/admissions.ts';
 import { release } from '../tests/support/release.ts';
+import { createServer } from 'node:https';
+import { getRequestListener } from '@hono/node-server';
+import { restrictedFixture, keys } from '../tests/support/restricted.ts';
+import { origin as restrictedOrigin } from '../src/release/restricted/federation.ts';
 
 test('Customer and staff journeys at narrow widths, no-script controls and keyboard submission', async (t) => {
   const env = release(t, true);
@@ -147,7 +152,7 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
         if (violations.length) errors.push(path + JSON.stringify(violations));
       }
       for (const size of ['100%', '200%']) {
-        await page.evaluate("document.documentElement.style.fontSize='" + size + "'");
+        await textSize(page, size);
         if (!(await page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')))
           errors.push(
             path +
@@ -162,6 +167,9 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
       await page.evaluate("document.documentElement.style.fontSize=''");
     };
     const checkActivePlatform = async () => {
+      await check('/settings');
+      assert.ok(await page.locator('#platforms a[href^="/billing?"]').count());
+      assert.ok(await page.locator('#display select[name=zone]').count());
       await check('/team?domain=' + app.fields.domain);
       for (const view of ['requests', 'duties', 'advanced'])
         await check('/team?domain=' + app.fields.domain + '&view=' + view);
@@ -199,13 +207,15 @@ test('Customer and staff journeys at narrow widths, no-script controls and keybo
       await context.close();
       continue;
     }
-    for (const path of ['/', '/applications', '/account', '/team', '/help']) await check(path);
+    for (const path of ['/', '/applications', '/account', '/settings', '/team', '/help']) await check(path);
     for (const path of [
       '/',
       '/applications',
       '/account',
       '/team',
       '/team?platform=example',
+      '/help',
+      '/help?topic=applications',
       '/sources',
       '/sources?pending=1',
       '/support',
@@ -495,4 +505,211 @@ test('all eight application hold combinations use the available columns at 320px
     }
   }
   assert.deepEqual(errors, []);
+});
+
+test('A multi-page customer can navigate, save and clear display defaults with and without JavaScript', async (t) => {
+  const env = release(t, true);
+  const { user } = await fixture(env, 'owner@one.test');
+  seedMonitor(env.store, user.principal, { plan: 'scale' });
+  seedMonitor(env.store, user.principal, { domain: 'example.org', page: 'next' });
+  const origin = origins.management;
+  const browser = await chromium.launch({ executablePath: browserPath() });
+  t.after(() => browser.close());
+  for (const scripts of [false, true]) {
+    const context = await browser.newContext({ locale: 'tr', javaScriptEnabled: scripts });
+    await context.addCookies([
+      {
+        name: '__Host-uf-session',
+        value: user.token.split('=')[1]!,
+        url: origin + '/',
+        secure: true,
+        httpOnly: true,
+      },
+    ]);
+    const errors: string[] = [];
+    await context.route('**/*', async (route) => {
+      const req = route.request();
+      const u = new URL(req.url());
+      if (u.origin !== origin) return route.abort();
+      const res = await env.apps.management.request(u.href, {
+        method: req.method(),
+        headers: { ...(await req.allHeaders()), 'x-real-ip': '192.0.2.1' },
+        body: req.postDataBuffer() ?? undefined,
+      });
+      if (!res.ok && res.status !== 303) errors.push(u.pathname + ' ' + res.status);
+      return route.fulfill({
+        status: res.status,
+        headers: Object.fromEntries(res.headers),
+        body: Buffer.from(await res.arrayBuffer()),
+      });
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(6000);
+    const inspect = async (name: string) => {
+      for (const width of [1360, 360, 320]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.evaluate('document.fonts.ready');
+        for (const size of ['100%', '200%']) {
+          await textSize(page, size);
+          if (name === 'overview' && width === 320 && size === '200%') {
+            const lines = await page.evaluate<number>(`(() => {
+              const el = document.querySelector('.overview-tools h2');
+              return el.offsetHeight / parseFloat(getComputedStyle(el).lineHeight);
+            })()`);
+            assert.ok(lines <= 4, 'Page count wrapped to ' + lines + ' lines');
+          }
+          assert.ok(
+            await page.evaluate('document.documentElement.scrollWidth<=innerWidth+1'),
+            name + ' ' + width + ' ' + size
+          );
+        }
+        await page.evaluate("document.documentElement.style.fontSize=''");
+        await page.evaluate('window.scrollTo({top:0,behavior:"instant"})');
+        if (scripts && process.env.UF_UI_CAPTURE === '1' && width !== 320) {
+          mkdirSync('artifacts/ux-check', { recursive: true });
+          await page.screenshot({
+            fullPage: true,
+            path: `artifacts/ux-check/customer-${name}-${width}.jpg`,
+            quality: 90,
+          });
+        }
+      }
+    };
+    await page.goto(origin + '/?lang=tr');
+    assert.deepEqual(errors, []);
+    await inspect('overview');
+    if (scripts) await page.locator('.section-menu').click();
+    await page.locator('#portal-nav a[href^="/settings"]').click();
+    await inspect('settings');
+    const selector = page.locator('.settings-switch select');
+    assert.equal(await selector.locator('option').count(), 2);
+    assert.equal(await selector.locator('option[value=next]').count(), 1);
+    await selector.selectOption('p');
+    const before = page.url();
+    await page.locator('.settings-switch button').click();
+    await page.waitForURL((u) => u.href !== before && u.searchParams.get('id') === 'p');
+    assert.equal(await selector.inputValue(), 'p');
+    await inspect('page');
+    await page.locator('#display select[name=language]').selectOption('en');
+    await page.locator('#display select[name=zone]').selectOption('Asia/Tokyo');
+    await page.locator('#display [value=display]').click();
+    await page.waitForURL('**/settings?result=saved&id=p#display');
+    assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+    assert.equal(await selector.inputValue(), 'p');
+    assert.equal(await page.locator('#display select[name=zone]').inputValue(), 'Asia/Tokyo');
+    await page.locator('#platforms a[href^="/billing"]').click();
+    await page.waitForURL((u) => u.pathname === '/billing');
+    assert.match(await page.locator('main').innerText(), /Asia\/Tokyo/u);
+    await page.goto(origin + '/settings');
+    await page.locator('#display [value=reset]').click();
+    await page.waitForURL('**/settings?result=reset#display');
+    assert.equal(
+      (await context.cookies(origin)).some((c) => c.name === '__Host-uf-display'),
+      false
+    );
+    assert.equal(await page.locator('html').getAttribute('lang'), 'tr');
+    assert.equal(await page.locator('#display select[name=zone]').inputValue(), 'Europe/Istanbul');
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
+test('demo history labels stay in view with enlarged text and keyboard navigation', async (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'uf-history-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const root = applicationSite(cwd)([], 'preview');
+  const browser = await chromium.launch({ executablePath: browserPath() });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 320, height: 800 } });
+  await page.route('**/*', (route) => {
+    const url = new URL(route.request().url());
+    return url.origin === origins.site ? route.fulfill({ path: join(root, url.pathname) }) : route.abort();
+  });
+  for (const file of ['index', 'tr']) {
+    await page.goto(origins.site + '/' + file + '.html');
+    await textSize(page);
+    await page.evaluate('document.fonts.ready');
+    assert.ok(await page.evaluate('document.documentElement.scrollWidth <= innerWidth'));
+    const history = page.locator('.history').first();
+    const control = history.locator('input');
+    const tip = history.locator('.tip');
+    await control.focus();
+    for (const [key, times] of [['Home', 1], ['ArrowRight', 15], ['End', 1]] as const) {
+      for (let i = 0; i < times; i++) await control.press(key);
+      assert.ok(await tip.isVisible());
+      const bounds = await tip.boundingBox();
+      const track = await history.boundingBox();
+      assert.ok(bounds && track && bounds.x >= track.x - 1 && bounds.x + bounds.width <= track.x + track.width + 1);
+      const bars = await history.locator('.bars').boundingBox();
+      assert.ok(bars && bounds.y >= bars.y + bars.height - 1);
+      const expected = { Home: 60, ArrowRight: 75, End: 89 };
+      assert.equal(await control.inputValue(), String(expected[key]));
+      assert.equal(await control.getAttribute('aria-valuetext'), await tip.textContent());
+    }
+    await control.press('Escape');
+    assert.ok(await tip.isHidden());
+  }
+});
+
+for (const lang of ['en', 'tr']) test('restricted reader follows native downloads and redirects · ' + lang, async (t) => {
+  const j = await restrictedFixture(t);
+  const binding = await j.approve(await j.propose());
+  const viewer = await j.grant(binding);
+  await j.grant(binding, j.owner, 'guard', 'custodian');
+  await j.allow(binding, viewer);
+  // Use a disposable HTTPS listener so Chromium follows the actual 303 and processes Set-Cookie.
+  const { key, certificate } = keys();
+  const server = createServer({ key, cert: certificate }, getRequestListener(j.reader.fetch));
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const host = new URL(restrictedOrigin).hostname;
+  const browser = await chromium.launch({
+    executablePath: browserPath(),
+    args: ['--host-resolver-rules=MAP ' + host + ' 127.0.0.1:' + address.port + ', MAP * ~NOTFOUND',
+      '--disable-background-networking', '--no-proxy-server'],
+  });
+  t.after(() => browser.close());
+  const path = restrictedOrigin + '/page/' + binding.id + '?lang=' + lang;
+  async function open(custodian = false) {
+    const login = await j.login(binding, custodian ? { subject: 'guard', role: 'custodian' } : {});
+    const context = await browser.newContext({ javaScriptEnabled: lang === 'tr', ignoreHTTPSErrors: true, serviceWorkers: 'block' });
+    const [name, value] = login.cookie.split('=');
+    await context.addCookies([{ name: name!, value: value!, url: restrictedOrigin + '/', secure: true, sameSite: 'Strict' }]);
+    const page = await context.newPage();
+    page.setDefaultTimeout(5000);
+    const response = await page.goto(path);
+    assert.equal(response?.status(), 200);
+    assert.equal(response.headers()['referrer-policy'], 'same-origin');
+    return page;
+  }
+  const page = await open();
+  const [attachment] = await Promise.all([
+    page.waitForEvent('download'), page.locator('a[href^="/attachment/"]').click(),
+  ]);
+  assert.equal(attachment.suggestedFilename(), 'attachment.txt');
+  assert.equal(await attachment.failure(), null);
+  await attachment.delete();
+  const [file] = await Promise.all([
+    page.waitForEvent('download'),
+    page.locator('form[action^="/export/"] button').click(),
+  ]);
+  assert.equal(file.suggestedFilename(), 'report.json');
+  assert.equal(await file.failure(), null);
+  await file.delete();
+  await page.reload();
+  assert.equal(await page.locator('form[action^="/export/"]').count(), 0);
+  await page.locator('form[action^="/logout/"] button').click();
+  await page.waitForURL(restrictedOrigin + '/signed-out?lang=' + lang);
+  assert.equal(await page.textContent('h1'), lang === 'tr' ? 'Oturum kapatıldı' : 'Signed out');
+  assert.ok(!(await page.context().cookies()).some(c => c.name === '__Host-uf-private'));
+  assert.equal((await page.goto(path))?.status(), 403);
+  const current = await open();
+  const guard = await open(true);
+  await guard.locator('form[action^="/hold/"] button').click();
+  await guard.waitForURL(restrictedOrigin + '/withdrawn?lang=' + lang);
+  assert.equal(await guard.textContent('h1'), lang === 'tr' ? 'Sayfa geri çekildi' : 'Page withdrawn');
+  assert.ok(!(await guard.context().cookies()).some(c => c.name === '__Host-uf-private'));
+  assert.equal((await current.goto(path))?.status(), 403);
 });

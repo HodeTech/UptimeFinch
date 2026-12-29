@@ -110,7 +110,7 @@ function screen(c: Context, store: Store, a: Actor, draft?: URLSearchParams) {
      ${text('evidence', tr('Review digest (SHA-256)', 'İnceleme özeti (SHA-256)'), 64, tr('Use the 64 lowercase hexadecimal characters from the privacy and metadata review.', 'Gizlilik ve üst veri incelemesinde üretilen 64 karakteri girin. Yalnızca 0–9 ve a–f kullanın.'), 'pattern="[a-f0-9]{64}" spellcheck="false"')}</fieldset>
      <fieldset><legend>${tr('Private content', 'Özel içerik')}</legend>
      ${area('report', tr('Report text', 'Rapor metni'), tr('Describe the service condition for authorized viewers.', 'Yetkili okuyucular için hizmetin durumunu açıklayın.'))}
-     ${area('attachment', tr('Attachment text', 'Ek dosyanın metni'), tr('Paste plain text for the separately approved download.', 'Ayrı bir onayla indirilebilecek ekin içeriğini düz metin olarak girin.'))}</fieldset>`;
+     ${area('attachment', tr('Attachment text', 'Ek dosyanın metni'), tr('Authorized viewers can download this plain text directly. Only the single-use JSON export needs separate approval.', 'Yetkili okuyucular bu düz metni doğrudan indirebilir. Yalnızca tek kullanımlık JSON dışa aktarımı ayrı onay gerektirir.'))}</fieldset>`;
     return `<details class="work-more private-setup"${draft ? ' open' : ''}><summary>${tr('Set up or replace a private page', 'Özel sayfa oluştur veya değiştir')}</summary>
     <p>${instructions}</p>
     ${

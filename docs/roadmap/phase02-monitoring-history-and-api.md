@@ -69,7 +69,7 @@ Pin mapping, source and method per UTC minute. Implement the [measurement rules]
 
 Recompute [worked vectors](../reference/examples.md) independently through day and month boundaries. Two failed locations produce raw down, a pass plus a missing vote gives unknown, and recovery requires three clean minutes. A failing family with a healthy gateway must leave unrelated families unchanged. Verify low volume, empty sets, saturation, dependency overlap and an interrupted replay. Keep public percentages off pending the [numeric approval](../decisions/07-public-numeric-approval.md) and required coverage.
 
-**Verification case.** Replay the table below using both event order and reversed receipt order with fixed receipt timestamps. At N=20, one failure degrades and 16 failures give raw down. A complete zero bucket proves collection only. At t+120s include the receipt. Compare an independent run with receipt at t+121s. That evidence affects revised history only. Reject unseen revisions after t+24h.
+**Verification case.** Replay the [November 2026 inputs](../../tests/release-metrics-month.ts) using both event order and reversed receipt order with fixed receipt timestamps. At N=20, one failure degrades and 16 failures give raw down. A complete zero bucket proves collection only. At t+120s include the receipt. Compare an independent run with receipt at t+121s. That evidence affects revised history only. Reject unseen revisions after t+24h.
 
 ### F02-04 · Detect automatically and notify the right people
 

@@ -26,6 +26,10 @@ export function activeStaff(store: Store, to: string) {
   return !!store.person(to) && !!p && accountActive(store, p.id);
 }
 
+export function operationsMailEnabled(store: Store) {
+  return store.config.hodeConnect?.operations?.mode === 'send';
+}
+
 function send(
   store: Store,
   a: OperationAuthority,
@@ -33,7 +37,7 @@ function send(
   address?: string,
   expires = store.now + day
 ) {
-  if (store.config.hodeConnect?.operations?.mode !== 'send') return;
+  if (!operationsMailEnabled(store)) return;
   const to =
     address ??
     store.db.get<{ email: string }>("SELECT email FROM principals WHERE id=? AND portal='management'", [a.actor])

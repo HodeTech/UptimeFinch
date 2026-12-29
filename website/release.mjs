@@ -178,8 +178,8 @@ function pricing(t, urls) {
 function benefits(t) {
   return [
     ['globe', t('Your address and identity','Adresiniz ve markanız'),
-      t('Use your domain, logo and colors. Keep customers informed even when they cannot sign in to your app.',
-        'Kendi alan adınızı, logonuzu ve renklerinizi kullanın. Uygulamanıza giriş yapılamasa da müşterilerinize bilgi verin.')],
+      t('Choose one of four themes and use your domain, logo and accent color. Keep customers informed even when they cannot sign in to your app.',
+        'Dört temadan birini seçin. Kendi alan adınızı, logonuzu ve vurgu renginizi kullanın. Uygulamanıza giriş yapılamasa da müşterilerinize bilgi verin.')],
     ['feather', t('Maintenance and incidents','Bakım ve olay duyuruları'),
       t('Prepare maintenance updates in advance. Explain the impact on each service in the languages your customers use.',
         'Bakım duyurularını önceden hazırlayın. Hangi hizmetin nasıl etkilendiğini müşterilerinizin kullandığı dillerde anlatın.')],

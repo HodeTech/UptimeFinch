@@ -10,7 +10,7 @@ import { runDelivery } from '../src/release/subscribers/worker.ts';
 import { Telemetry } from '../src/release/telemetry.ts';
 import { gauges } from '../src/release/diagnostics.ts';
 import axe from 'axe-core';
-import { browserPath } from './ui-browser.ts';
+import { browserPath, textSize } from './ui-browser.ts';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { publishOne } from '../src/release/publication.ts';
@@ -34,7 +34,7 @@ const staff = {
   roles: ['review', 'sales', 'support', 'integrations', 'operations', 'promotions', 'revokePromotions'] as const,
 };
 const second = { ...staff, email: 'bob@example.test', factor: generateTotpSecret(), name: 'Bob' };
-let fixtureTime:number|undefined;
+let fixtureTime = Date.UTC(2026, 11, 29, 9, 10, 5);
 const store = new Store(':memory:', {
   monitoring:{targets:[],grants:[]},
   hosts: ['status.example.com'],
@@ -45,7 +45,7 @@ const store = new Store(':memory:', {
   customers: [
     { access: 'owner', email: 'customer@example.test', customer: 'company', platform: 'acme', domain: 'example.com' },
   ],
-},()=>fixtureTime??Date.now());
+},() => fixtureTime);
 const monitor = new Telemetry('synthetic');
 const apps = portals(store, monitor);
 const journal = new Journal(':memory:', store.clock, true);
@@ -102,6 +102,16 @@ try {
     secret: randomToken(), from: 'notifications@uptimefinch.com',
   });
   const closed = portals(held);
+  const heldGuide = await closed.admin.request(origins.admin + '/help?lang=tr');
+  assert.equal(heldGuide.status, 503);
+  assert.equal(heldGuide.headers.get('retry-after'), '3600');
+  for (const method of ['GET','POST']) {
+    const blocked = await closed.management.request(origins.management + '/settings', {
+      method, headers: {origin:origins.management}
+    });
+    assert.equal(blocked.status,503);
+    assert.equal(blocked.headers.get('set-cookie'),null);
+  }
   let shared = true;
   await page.context().route('**/*', async (route) => {
     const req = route.request(),
@@ -110,6 +120,7 @@ try {
     if (u.origin === 'https://status.example.com') {
       // Each device has its own synthetic client budget. Exercise the real reader limits.
       const client = readerClient(req.frame().page());
+      fixtureTime += 250; // Exercise the reader at four requests per synthetic second.
       const response = await status.request(u.href,{headers:{'x-real-ip':client}});
       if (!response.ok) bad.push(response.status);
       return route.fulfill({
@@ -208,7 +219,7 @@ try {
   const enlarged=async()=>{
     const previous=page.viewportSize()!;
     await page.setViewportSize({width:320,height:900});
-    await page.evaluate("document.documentElement.style.fontSize='200%'");
+    await textSize(page);
     await layout();
     await accessibility();
     await page.evaluate("document.documentElement.style.fontSize=''");
@@ -273,7 +284,7 @@ try {
         await layout();
       }
       if (width === 320) await accessibility();
-      await page.evaluate("document.documentElement.style.fontSize = '200%'");
+      await textSize(page);
       await layout();
       if (width === 320) await accessibility();
     }
@@ -313,15 +324,15 @@ try {
         await page.locator('.menu-toggle').click();
       }
       if (file === 'index.html' || file === 'tr.html') {
-        const image = width === 320 ? 'in-flight.webp' : 'alpine-finch.webp';
+        assert.equal(await page.locator('.hero .comic:visible').count(), 1);
+        assert.equal(await page.locator('.themes li svg:visible').count(), 4);
         const downloads = await page.evaluate<string[]>(
-          String.raw`performance.getEntriesByType('resource').map(r => r.name).filter(name => /(?:alpine-finch|in-flight)\.webp$/.test(name))`
+          String.raw`performance.getEntriesByType('resource').map(r => r.name).filter(name => /(?:alpine-finch|in-flight|return|refuge|ridge)\.webp$/.test(name))`
         );
-        assert.deepEqual(downloads, [origins.site + '/assets/' + image]);
+        assert.deepEqual(downloads, [], 'Do not download the retired landscape backgrounds');
       }
       await layout();
-      await page.evaluate("document.documentElement.style.fontSize = '200%'");
-      assert.equal(await page.evaluate('getComputedStyle(document.documentElement).fontSize'), '32px');
+      await textSize(page);
       await layout();
       if (width === 320) await accessibility();
       await page.locator('.language summary').click();
@@ -502,6 +513,21 @@ try {
     await capture(admin ? 'operations' : 'overview');
     await layout();
     await accessibility();
+    if (admin) {
+      await navigatePortal('/help');
+      await layout();
+      await accessibility();
+      await capture('admin-guide');
+      await page.fill('[type=search]', 'iletişim kutusu');
+      await page.click('form[action="/help"] button');
+      await page.waitForURL('**/help?lang=tr&q=*');
+      assert.equal(await page.locator('.chapter a[href^="/inbox"]').count(), 1);
+      await page.click('a[hreflang=en]');
+      await page.waitForURL('**/help?lang=en&topic=inbox');
+      assert.equal(await page.inputValue('[type=search]'), '');
+      await page.click('a[hreflang=tr]');
+      await page.waitForURL('**/help?lang=tr&topic=inbox');
+    }
     await navigatePortal(admin ? '/inbox' : '/help');
     await layout();
     await accessibility();
@@ -646,7 +672,6 @@ try {
       const scope={page:activePage,binding:identity(store,activePage).binding,key:services(store,activePage)[0]!.publicKey};
       const source={kind:'traffic' as const,series:'checkout',targetRevision:'marker-one',producer:'gateway',region:'all' as const};
       const target={...scope,source,map:'map-one',release:'build-one',marker:'ready',owner:'team'};
-      fixtureTime=store.now;
       store.config.monitoring!.targets.push({...target,expires:store.now+86400000});
       const slot=Math.floor((store.now-1)/60000)*60000-120000;
       const registration={...target,from:slot,to:null,dependsOn:[],revision:'first'};
@@ -687,6 +712,19 @@ try {
       await submit('/logout');
       await page.goto(origins.management + '/?lang=tr');
       await capture('returning');
+      await page.click('main a[href^="/settings?id="]');
+      for (const locale of ['tr', 'en']) {
+        if (locale === 'en') await page.goto(page.url().replace('lang=tr', 'lang=en'));
+        assert.equal(await page.locator('html').getAttribute('lang'), locale);
+        assert.ok(await page.locator('#pages a[href^="/brand?id="]').count());
+        await layout();
+        await accessibility();
+        await enlarged();
+        if (locale === 'tr') await capture('settings-page');
+      }
+      await page.goto(origins.management + '/settings?lang=tr');
+      await capture('settings');
+      await page.goto(origins.management + '/?lang=tr');
       await page.click('a[href^="/page?id="]');
       await capture('workspace');
       await accessibility();
@@ -753,6 +791,27 @@ try {
           await layout();await accessibility();await enlarged();
         }
       }
+      await capture('themes');
+      const brandForm = page.url();
+      assert.equal(await page.locator('[name=design]').count(), 4);
+      assert.equal(await page.locator('[name=design]:checked').getAttribute('value'), 'layers');
+      for (const design of ['comic', 'desktop', 'xray', 'layers']) {
+        if (design === 'comic') await page.locator('[name=design]:checked').press('ArrowRight');
+        else await page.locator('.design-choice:has([value=' + design + '])').click();
+        assert.equal(await page.locator('[name=design]:checked').getAttribute('value'), design);
+        await submit('/brand/upload','preview');
+        await accessibility();
+        if (design === 'comic') await capture('compare');
+        const link = await page.locator('a[href*="locale=tr"][href*="width=320"]').first().getAttribute('href');
+        await page.goto(new URL(link + '&frame=1', origins.management).href);
+        assert.equal(await page.locator('body').getAttribute('data-design'), design);
+        await capture('theme-' + design);
+        await layout();
+        await accessibility();
+        await enlarged();
+        await page.goto(brandForm);
+      }
+      await page.locator('.design-choice:has([value=comic])').click();
       await page.locator('[name=logo]').setInputFiles({
         name:'example.png',mimeType:'image/png',
         buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')
@@ -768,10 +827,20 @@ try {
         await page.locator('a[href*="width='+width+'"]').first().click();
         const frame=page.frameLocator('iframe');
         await frame.locator('main').waitFor();
+        await layout();
+        const viewport = await frame.locator('html').evaluate(
+          (e: { ownerDocument: { defaultView: { innerWidth: number } } }) => e.ownerDocument.defaultView.innerWidth
+        );
+        assert.equal(viewport, width);
+        if (width === 320) await capture('preview-mobile');
         assert.equal(await frame.locator('img').first().evaluate(async (image:{decode():Promise<void>;naturalWidth:number})=>{await image.decode();return image.naturalWidth>0;}),true);
         assert.equal(await frame.locator('html').evaluate((e:{scrollWidth:number;clientWidth:number})=>e.scrollWidth<=e.clientWidth+1),true);
       }
-      await page.goto(view);
+      await page.locator('.preview-window nav a.button').click();
+      await page.frameLocator('iframe').locator('main').waitFor();
+      assert.equal(await page.locator('iframe').getAttribute('width'), '320');
+      await page.locator('.preview-window nav a:not(.button)').click();
+      assert.equal(page.url(),view);
       await page.check('[name=confirm]');
       await submit('/brand','apply');
       for (const locale of ['en','tr']) {
@@ -813,7 +882,6 @@ try {
       load(store,[bucket(registration,slot,19,1)]);
       assert.equal(evaluateOne(store),'observed');
       assert.ok(publishOne(store, dir));
-      fixtureTime=undefined;
       const plain=await page.context().newPage();
       const client=await page.context().newCDPSession(plain);
       await client.send('Emulation.setScriptExecutionDisabled',{value:true});
@@ -855,6 +923,7 @@ try {
     await page.setViewportSize({ width, height: 900 });
     for (const code of ['en', 'tr', 'de', 'fr', 'es']) {
       await page.goto('https://status.example.com/?lang=' + code);
+      assert.equal(await page.locator('body').getAttribute('data-design'), 'comic');
       assert.equal(await page.locator('#measurements').count(),1);
       await page.locator('header a[href^="/history"]').click();
       await page.locator('main form').waitFor({state:'visible'});
@@ -877,7 +946,7 @@ try {
       await page.waitForURL(subscriberOrigin + '/**');
       assert.equal(await page.getAttribute('html', 'lang'), code);
       if (width === 320 && code === 'de') {
-        await page.evaluate("document.documentElement.style.fontSize = '200%'");
+        await textSize(page);
         await layout();
       }
       await page.check('[name=mode][value=selected]');
@@ -985,7 +1054,7 @@ try {
     }
   }
   assert.deepEqual(bad, []);
-  assert.ok(scans >= 169, 'Accessibility scan regression');
+  assert.ok(scans >= 193, 'Expected at least 193 accessibility scans, observed ' + scans);
   console.log(scans + ' accessibility scans passed.');
   console.log('Native contact, email + authenticator, locale, guide, inbox and sign-out passed.');
 } finally {

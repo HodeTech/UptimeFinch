@@ -1,12 +1,14 @@
 # UptimeFinch hangi özellikleri sunuyor?
 
-**27 Aralık 2026 · İstanbul · Master `abb25c7` · [PR #8 ve doğrulama sonuçları](../evidence/pr-8-remediation.md#merge-and-verification).** İlk beş faz ve Faz 06’nın yerel hazırlıkları Master’a alındı. [Yol haritasındaki](../roadmap/current.md#delivery-phases) 40 sonucun 29’u tamamlandı (%72,5). Kalan 11 madde gerçek ortam kanıtı ve sorumlu onayı gerektiriyor. PR #8 sunucuya dağıtılmadı. PR #2’nin `87787ee` ile birleştirildiği doğrulandı. Bu sürümün incelenen sunucuya dağıtıldığı doğrulanamadı.
+**28 Aralık 2026 · İstanbul · Master `9b3ad52` · [PR #9 ve doğrulama sonuçları](../evidence/pr-9-remediation.md#merge-and-verification).** İlk beş faz ile Faz 06’nın yerel hazırlıkları ve takip çalışmaları Master’a alındı. [Yol haritasındaki](../roadmap/current.md#delivery-phases) 40 sonucun 29’u tamamlandı (%72,5). Kalan 11 madde gerçek ortam kanıtı ve sorumlu onayı gerektiriyor. Master doğrulaması ikinci denemede geçti. GitHub’ın ürettiği pilot paket ile yerel paket birebir eşleşti. PR #9 sunucuya dağıtılmadı. Mevcut kurulumun hangi sürümü çalıştırdığı ayrıca doğrulanmalı.
+
+**29 Aralık 2026 · Yerel geliştirme sürümü.** Web sitesi ile müşteri ve admin panellerinde “Sadece bende mi?” görünümü kullanılıyor. Sayfa sahibi [dört durum sayfası temasından](../guides/customer-workspace-tr.md#marka-görünümünü-önizleyin-ve-uygulayın) birini seçebilir. [Okuyucu uyumluluğu](../evidence/appearance-themes.md) yerel olarak sınandı. Canlıya geçiş bekliyor.
 
 **Devam eden iş · [F06-01](../roadmap/phase06-continuity-and-production-acceptance.md#f06-01--choose-the-runtime-from-measurements).** 26 Aralık’ta paylaşımlı sunucunun bağlantı kimliği doğrulandı. [İlk ölçüm](../evidence/phase06-execution.md#external-evidence-and-next-actions) sistemdeki Python ile başladı. Kapasite kararı için doğrulanmış ölçüm aracıyla kesintisiz 72 saatlik kayıt gerekiyor. Ek maliyet oluşturmadan pilotun yalıtımını, bağımsız yedekten geri dönüş imkânını ve nöbet düzenini doğrulamak gerekiyor. Paylaşımlı pakette müşteri erişimi, canlı izleme ve e-posta gönderimi kapalı.
 
-**[PR #9 incelemesi](../evidence/pr-9-remediation.md).** HodeConnect REST v2 entegrasyonu yerel ortamda denendi. `d180c58` sürümünde iki GitHub kontrolü geçti, SonarCloud kalite kapısı başarısız oldu. Düzeltmelerden sonra `6f03b2c` için kalite kapısı geçti. Birleştirmeden önce son sürümün sonuçları kontrol edilmeli. Gerçek gönderim kapalı.
+**[PR #9 ile tamamlanan işler](../evidence/pr-9-remediation.md#merge-and-verification).** HodeConnect REST v2, paket bazında başvuru kontrolü ve kapasite ölçümü eklendi. Okuyucunun bellek kullanımı sınırlandı. Ödenmemiş havale siparişleri için yedi günlük süre ve geri çekme akışı getirildi. Yerel provada metrik toplayıcı ayrı bir hesapla çalıştı. Geri yükleme aracı yedek envanterinin imzasını ve denetim kayıtlarının bütünlüğünü doğruladı.
 
-**[Kalite ve kabul](../roadmap/current.md#acceptance-register).** Birleştirilen sürümde 806 uygulama testi ve 18 site testi geçti. PR #8 ve Master için SonarCloud kalite koşulları sağlandı. PR’ın LCOV raporunda ölçülen satırların %95,58’i çalıştırıldı. Kapsam raporunun SonarCloud’a aktarımını doğrulamak, açık bulguları değerlendirmek ve kullanıcı kabul testini tamamlamak gerekiyor.
+**[Kalite ve kabul](../roadmap/current.md#acceptance-register).** PR’ın son sürümünde 959 uygulama testi ve 19 site testi geçti. Doğrulanan PR kapsam raporunda ölçülen satırların %95,74’ü çalıştırıldı. SonarCloud kalite kapısı hem PR hem Master için geçti. PR’da açık bulgu kalmadı. Master genelinde 501 kod bakım bulgusu var. Master iş akışında SonarCloud’a kapsam aktarımı atlandı. Aktarımı doğrulamak, bakım bulgularını değerlendirmek ve ürün sahibinin kullanıcı kabul testini tamamlamak gerekiyor.
 
 ## Başvuru ve havale onayı · 25 Aralık 2026 · Master
 
@@ -30,7 +32,7 @@
 
 - Yönetim Paneli’nde **Ekip erişimi** bölümünden platformu seçin. Tek bir durum sayfası için Genel bakış bölümündeki **Ekip erişimi** bağlantısını kullanın. Yöneticiler üyeleri e-posta adresiyle arayabilir, sayfa ve role göre süzebilir. Üyeler kendi rollerini ve davetlerini görür.
 - Yeni üyeden kendi hesabındaki **Hesap kodum** bölümünden kodunu paylaşmasını isteyin. **Üye davet et** ile kapsamı ve rolleri seçin. Mevcut üyede **Yönet → Rol ekle** yolunu izleyin. Tüm platformu seçerseniz yetkiler ileride açılacak sayfalarda da geçerli olur.
-- **İstekler** bölümünden onayı takip edin. Onaydan sonra alıcı **Davetlerim** bölümünden kabul eder. Davet e-postası gönderilmez. Tek sayfada yalnızca o sayfaya verilen roller kaldırılabilir. Platformdan gelen bir rol için **Tüm rolleri gör** bağlantısını kullanın.
+- **İstekler** bölümünden onayı takip edin. Onaydan sonra alıcı **Davetlerim** bölümünden kabul eder. İşlem e-postası kanalı açıksa onaydan sonra davet e-postası gönderilebilir. Kanal kapalıysa davet yalnızca panelden takip edilir. Tek sayfada yalnızca o sayfaya verilen roller kaldırılabilir. Platformdan gelen bir rol için **Tüm rolleri gör** bağlantısını kullanın.
 - **Görevler** bölümünde eksik yönetici, kurtarma sorumlusu ve yayıncı görevlerini kontrol edin. Rol değiştirirken erişimin sürmesi için önce yeni rolün kabul edilmesini bekleyin. Son onayla kaldırma hemen uygulanır ve kişinin açık oturumları kapanır.
 
 ## Hizmet başvurusu ve dil yönetimi · 25 Aralık 2026 · Master
@@ -99,11 +101,11 @@
 
 [Faz 01’in beş geliştirme işi](../roadmap/phase01-subscriptions-and-notifications.md) tamamlandı. Sayfaya veya belirli hizmetlere abone olma, doğrulama, tercih yönetimi, çıkış ve silme istekleri beş dilde kullanılabiliyor. İki müşterili provada yazıcı durduğunda da abonelikten çıkış ve doğru durum sayfasına dönüş çalıştı. Prova yalnızca sentetik adresler ve yerel test sunucusuyla yapıldı.
 
-[HodeConnect REST v2](../integrations/hodeconnect.md) ile giriş, kayıt, kurtarma, ekip uyarıları, paket süresi, davetler, başvuru, destek ve iletişim bildirimleri için 13 işlem türünde Türkçe ve İngilizce içerikler [yerel ortamda sınandı](../evidence/hodeconnect.md). Gerçek e-posta gönderimi kapalıdır. Abone bildirimlerinde tek tıkla ayrılma ve sağlayıcı kabul kanıtı bekleniyor.
+[HodeConnect REST v2](../integrations/hodeconnect.md) ile giriş, kayıt, kurtarma, ekip uyarıları, paket süresi, davetler, başvuru, destek ve iletişim bildirimleri için 13 işlem türünde Türkçe ve İngilizce içerikler [yerel ortamda sınandı](../evidence/hodeconnect.md). Gerçek e-posta gönderimi kapalıdır. [Sentetik ortamda tek tıkla abonelikten ayrılma](../evidence/hodeconnect-m4f.md#reviewed-product-contract) doğrulandı. Canlı bildirimler için imzalı ileti başlıkları, bağımsız sağlayıcı kabul kanıtı ve gönderim onayı gerekiyor.
 
 Davetli ekipler UptimeFinch pilotunda kendi alan adlarında beş dilde hizmet duyurusu yayımlayabiliyor. Kesinti tespiti ve ölçüm geçmişi yerelde doğrulandı. Canlı izleme ve abone e-postaları için ayrı kabul gerekiyor. Ücretli, kendi kendine satın alınabilir bir hizmet olarak genel satışa hazır değil.
 
-Tablolar [Master’daki site](../../website/release.mjs), [yayın paketi](../../scripts/package-release.mjs) ve [tarayıcı kontrolleri](../../scripts/check-release.ts) temelinde hazırlandı. PR #3–#8 kapsamındaki özellikler için özel kurulumda ayrıca doğrulama gerekiyor. [Kabul kaydı](../roadmap/current.md#acceptance-register) bu adımları geliştirme işlerinden ayrı izliyor.
+Tablolar [Master’daki site](../../website/release.mjs), [yayın paketi](../../scripts/package-release.mjs) ve [tarayıcı kontrolleri](../../scripts/check-release.ts) temelinde hazırlandı. PR #3–#9 kapsamındaki özellikler için özel kurulumda ayrıca doğrulama gerekiyor. [Kabul kaydı](../roadmap/current.md#acceptance-register) bu adımları geliştirme işlerinden ayrı izliyor.
 
 ## Master · Fiyat ekranında bugün gösterilebilecekler
 
@@ -160,7 +162,7 @@ Davetli pilotta ilk sayfa için iki onay tamamlanınca deneme başlar. Faz 04 ba
 
 Güncel iş sırası, kabul ölçütleri ve bağımlılıklar [altı fazlı planda](../roadmap/current.md) izlenir. Buradaki dört başlık ürün ihtiyaçlarını gruplar.
 
-**26 Aralık · [Yerel doğrulama](../evidence/phase06-execution.md).** `development` dalında kapasite ölçümü, izleme alarmları ve yönetici tanılama ekranı güncellendi. Başvuruya kapatılan paketler site ve portal seçeneklerinden birlikte kaldırılabiliyor. Tüm paketler kapandığında kullanıcı, kaydedemediği bilgileri klavyeyle seçip kopyalayabiliyor. Önceden gönderilmiş siparişler ve yetkili havale incelemesi korunuyor. Bu sürümde başvuru paketlerinden hiçbiri ayrıca kapatılmadı. Paylaşımlı kurulum paketi bakım kilidiyle çalışıyor. Önceki test ortamı üretim kurulumundan ayrı değerlendiriliyor.
+**[PR #9 ile birleştirilen yerel çalışmalar](../evidence/phase06-execution.md).** Kapasite ölçümü, izleme alarmları ve yönetici tanılama ekranı güncellendi. Başvuruya kapatılan paketler site ve portal seçeneklerinden birlikte kaldırılabiliyor. Tüm paketler kapandığında kullanıcı, kaydedemediği bilgileri klavyeyle seçip kopyalayabiliyor. Önceden gönderilmiş siparişler ve yetkili havale incelemesi korunuyor. Bu sürümde başvuru paketlerinden hiçbiri ayrıca kapatılmadı. Paylaşımlı kurulum paketi bakım kilidiyle çalışıyor. Önceki test ortamı üretim kurulumundan ayrı değerlendiriliyor.
 
 **Paylaşımlı CX33 için hazırlık.** [Yerel paket](../evidence/phase06-preparation.md) boş veritabanlarıyla ve bakım kilidiyle başlar. Site ve portallar örnek veri sunmaz. Giriş, başvuru ve gerçek gönderim kapalıdır. Bağımsız duyuru, yedek ve kurtarma araçları yerel olarak doğrulandı. Sırada mevcut kurulumun, kaynakların ve bağımsız yedek alanının ek maliyet oluşturmadan yeterli olup olmadığını doğrulamak var. Ödeme sağlayıcısı bağlantısı ve tahsilat kapsam dışında. HodeConnect ile canlı gönderim ayrı onay bekliyor.
 

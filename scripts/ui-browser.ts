@@ -1,3 +1,5 @@
+import assert from 'node:assert/strict';
+import type { Page } from 'playwright-core';
 import type { ChildProcess } from 'node:child_process';
 import { readFileSync, accessSync, constants } from 'node:fs';
 import path from 'node:path';
@@ -77,4 +79,10 @@ export async function waitForBrowser(browser: ChildProcess, profile: string, tim
   } finally {
     browser.off('error', onError);
   }
+}
+
+export async function textSize(page: Page, size = '200%') {
+  await page.evaluate('document.documentElement.style.fontSize=' + JSON.stringify(size));
+  const actual = await page.evaluate('getComputedStyle(document.documentElement).fontSize');
+  assert.equal(actual, size === '200%' ? '32px' : '16px', 'Root text size ' + size);
 }

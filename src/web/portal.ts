@@ -1,6 +1,6 @@
 import { escapeHtml as esc } from './html.ts';
 
-export const portalHead = `<meta name="theme-color" content="#fbfaf5"><meta name="robots" content="noindex">
+export const portalHead = `<meta name="theme-color" content="#ded4f6"><meta name="robots" content="noindex">
   <link rel="icon" type="image/svg+xml" href="/ui/symbol.svg">
   <link rel="stylesheet" href="/ui/portal.css">`;
 

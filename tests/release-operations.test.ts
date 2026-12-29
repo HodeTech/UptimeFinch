@@ -22,7 +22,7 @@ test('bounded operation labels, redacted diagnostics and correlated provider out
   const apps = portals(store, monitor);
   const email = 'secret@example.test',
     message = 'sensitive message body';
-  const bad = await monitor.route('admin', apps.admin, new Request(origins.admin + '/help?contact=' + email));
+  const bad = await monitor.route('admin', apps.admin, new Request(origins.admin + '/unknown-route?contact=' + email));
   assert.equal(bad.status, 404);
   const req = new Request(origins.site + '/contact', {
     method: 'POST',
@@ -45,6 +45,10 @@ test('bounded operation labels, redacted diagnostics and correlated provider out
   assert.ok((await denied.text()).includes(denied.headers.get('x-request-id')!));
   const op = await signIn('admin', 'bo@two.test'),
     agent = await signIn('admin', 'alice@one.test');
+  const guide = await monitor.route('admin', apps.admin, new Request(
+    origins.admin + '/help?contact=' + email + '&q=' + encodeURIComponent(message), { headers: { cookie: op.token } }
+  ));
+  assert.equal(guide.status, 200);
   monitor.sample(gauges(store));
   const view = (cookie: string) =>
     monitor.route('admin', apps.admin, new Request(origins.admin + '/diagnostics', { headers: { cookie } }));

@@ -36,7 +36,8 @@ test('Both private portals serve the official identity at their own origin, inde
       ['logo.svg', 'image/svg+xml'],
       ['portal.css', 'text/css'],
       ['dm-sans-ext.woff2', 'font/woff2'],
-      ['ridge.webp', 'image/webp'],
+      ['comic.svg', 'image/svg+xml'],
+      ['workspace.css', 'text/css'],
     ] as const) {
       const asset = await app.request(origin + '/ui/' + name);
       assert.equal(asset.status, 200);

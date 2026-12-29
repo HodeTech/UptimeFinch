@@ -1,0 +1,77 @@
+/* Synthetic service display. The four visual themes inherit their own sheet and heading. */
+#services{--up:#228765;--down:#d33f37;--planned:#b85a06;--unknown:#818b94;--slow:#a4601b;container-type:inline-size}
+#services .heading{margin:1.55rem 0 .9rem}
+.range-controls{display:inline-flex;align-items:center;border-radius:9px;padding:3px;gap:2px;border:1px solid #22392b30;background:#fff}
+.range-controls label{text-decoration:none;margin:0;cursor:pointer;background:white;color:#405149;padding:.5rem .9rem;min-height:2.25rem;font:650 .9rem/1.25 system-ui,sans-serif;border-radius:6px}
+.range-controls input:checked+label{color:white;background:#173f36}
+.range-controls input:focus-visible+label{outline:3px solid #7552db;outline-offset:2px}
+.range-controls input:not(:checked)+label:hover{background:#e8f1ed}
+[data-design=comic] .range-controls{border:2px solid #211c29;background:#fffef6;border-radius:2rem}
+[data-design=comic] .range-controls label{text-decoration:none;background:transparent;color:#211c29;border-radius:2rem}
+[data-design=comic] .range-controls input:checked+label{background:#211c29;color:#fffef6}
+[data-design=xray] .range-controls,[data-design=xray] .range-controls label,[data-design=desktop] .range-controls,[data-design=desktop] .range-controls label{text-decoration:none;border-radius:0}
+[data-design=xray] .range-controls input:checked+label{background:#143fbd}
+[data-design=desktop] .range-controls{background:#e5e5e5;border:2px outset white;padding:1px}
+[data-design=desktop] .range-controls label{text-decoration:none;font-family:monospace;background:#eeeeea;color:#192137;border:2px outset #fff;padding:.35rem .6rem}
+[data-design=desktop] .range-controls input:checked+label{background:#d1d6e0;border-style:inset;color:#17275a}
+#services .sheet{overflow:visible;padding:0 clamp(1rem,2vw,1.6rem)}
+#services .service{margin:0;padding:1.12rem 0;position:relative}
+#services .service+.service{border-top:1px solid #1b3d3029}
+#services .service-head,.health-legend,.now-tag,.pc,.health-dates,.health-notes{display:flex;align-items:center;flex-wrap:wrap}
+.service-head{gap:.45rem 1rem}
+#services .service-head h3{margin:0;font-size:1.1rem;line-height:1.3;letter-spacing:-.02em}
+#services .now-tag{gap:.38rem;font-size:.84rem;line-height:1.35;color:#12634a;font-weight:600}
+#services .now-tag.down{color:#aa302b}
+.now-tag:before,.health-legend b:before{content:"";display:inline-block;flex:none;width:.58rem;height:.58rem;border-radius:50%;background:var(--swatch)}
+.up{--swatch:var(--up)}.down{--swatch:var(--down)}.planned{--swatch:var(--planned)}.unknown{--swatch:var(--unknown)}.slow{--swatch:var(--slow)}
+#services .pc{margin-left:auto;gap:.5rem;color:#46514d;font-size:.825rem}
+#services .pc strong{font-size:1rem;color:#172c28;letter-spacing:-.01em;font-weight:720;font-variant-numeric:tabular-nums}
+#services .health-bars{display:grid;position:relative;grid-template-columns:repeat(90,minmax(0,1fr));gap:0;height:2.25rem;margin-top:.37rem;align-items:stretch}
+#services .health-bars i{display:flex;align-items:center;font-style:normal;cursor:help;outline:none}
+#services .health-bars i:before{content:"";height:1.48rem;display:block;width:calc(100% - clamp(1px,.24cqw,3px));margin:auto;background:var(--swatch);border-radius:2px}
+#services .health-bars i.down:before{height:1.88rem}
+#services .health-bars i.planned:before{height:1.73rem}
+[data-design=desktop] #services .health-bars i:before,[data-design=xray] #services .health-bars i:before{border-radius:0}
+#services .health-bars i:is(:hover,:focus-visible):before{outline:2px solid #211c29;outline-offset:1px}
+.health-bars i:is(:hover,:focus-visible):after{content:attr(aria-label);background:#211c29;color:white;font-weight:540;font-size:.84rem;line-height:1.4;box-shadow:0 3px 9px #201c2e31;padding:.5rem .75rem;position:absolute;bottom:calc(100% + .3rem);border-radius:.5rem;z-index:2;width:max-content;max-width:100%;box-sizing:border-box;pointer-events:none;left:clamp(0%,calc(var(--pos)*1% - 8.7rem),max(0px,100% - 17.4rem));text-align:left}
+#services .health-bars i:is(:hover,:focus-visible):after{width:min(17.4rem,100%);text-align:center}
+#services .health-dates{justify-content:space-between;gap:.2rem;font-size:.778rem;line-height:1.35;color:#4c5c55;font-variant-numeric:tabular-nums}
+.health-notes{gap:.5rem 1rem;justify-content:space-between;margin-top:1.1rem;font-size:.84rem}
+.health-legend{gap:.5rem 1.15rem}
+.health-legend b{display:inline-flex;align-items:center;gap:.38rem;font-weight:530}
+.health-legend b:before{border-radius:2px;width:.68rem;height:.68rem}
+#services .period30,#services:has(#uf30:checked) .period90,#services:has(#uf30:checked) .health-bars i:nth-child(-n+60){display:none}
+#services:has(#uf30:checked) .period30{display:inline}
+#services:has(#uf30:checked) .health-bars{grid-template-columns:repeat(30,minmax(0,1fr))}
+#services:has(#uf30:checked) .health-bars i{--pos:var(--short)!important}
+#services .metric-guide{margin-top:.5rem;font-size:.875rem}
+#services .metric-guide summary{display:inline-flex;align-items:center;gap:.5rem;min-height:2.5rem}
+#services .metric-guide summary:before{content:"+";font-size:1.1rem}
+#services .metric-guide[open] summary:before{content:"−"}
+#services .metric-guide p{margin:0 0 .9rem;max-width:75ch}
+@container(max-width:38rem){
+ #services .service-head{gap:.18rem .62rem;display:grid;grid-template-columns:1fr auto}
+ #services .pc{grid-column:2;grid-row:1/3;align-items:flex-end;flex-direction:column;gap:.08rem;font-size:.74rem}
+ #services .pc strong{font-size:.96rem}
+ #services .now-tag{grid-row:2;font-size:.8rem}
+ #services .service{padding:.9rem 0}
+ .health-legend{gap:.4rem .8rem}
+ .health-notes{font-size:.79rem}
+ #services .range-controls label{text-decoration:none;padding:.5rem .63rem;font-size:.84rem}
+ #services .health-bars i:before{border-radius:1px}
+ #services .health-dates{font-size:.735rem}
+}
+@container(max-width:22rem){
+ #services .heading h2{font-size:1.18rem}
+ #services .range-controls label{text-decoration:none;font-size:.8rem;padding:.5rem}
+ #services .heading{gap:.55rem}
+ #services .sheet{padding-inline:.75rem}
+}
+@container(max-width:15.5rem){
+ #services .service-head{display:flex;align-items:start;flex-direction:column;gap:.4rem}
+ #services .pc{margin:0;align-items:start}
+ #services .health-bars{height:1.9rem}
+ #services .health-bars i:before{width:80%}
+}
+
+.range-controls input{position:absolute;clip-path:inset(50%);width:1px;height:1px}

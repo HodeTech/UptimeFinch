@@ -247,6 +247,31 @@ type CustomerItem = Pick<Application, 'id' | 'host' | 'updated' | 'plan' | 'stat
   workspace: string | null;
   opened: string | null;
 };
+function customerItems(store: Store, user: Actor) {
+  return store.db.all<CustomerItem>(
+      `SELECT a.id,a.host,a.plan,a.updated,a.state,EXISTS(SELECT 1 FROM admission_unpaid WHERE application=a.id) unpaid,
+       CASE WHEN t.retired IS NULL AND p.until>? AND w.ready<=? THEN w.id END workspace,
+       CASE WHEN t.retired IS NULL AND p.until>? THEN live.id END opened
+       FROM admission_application a
+       LEFT JOIN admission_workspace w ON w.application=a.id AND w.owner=a.owner
+       LEFT JOIN platforms p ON p.domain=w.domain AND p.owner=w.owner
+       LEFT JOIN platform_term t ON t.domain=p.domain
+       LEFT JOIN pages live ON live.id=w.id AND live.owner=a.owner AND live.state='active' AND live.domain=t.domain
+       WHERE a.owner=? ORDER BY a.state IN ('draft','submitted','changes','preparing') DESC,a.updated DESC,a.id LIMIT 25`,
+      [store.now, store.now, store.now, user.id]
+    );
+}
+
+// A submitted transfer or a returned application must stay reachable even with other live pages.
+export function applicationProgress(c: Context, store: Store, user: Actor) {
+  if (staffDomain(store, user.id)) return '';
+  const current = customerItems(store, user).filter(x =>
+    x.state !== 'declined' && (x.state !== 'ready' || (x.workspace && !x.opened))
+  );
+  if (!current.length) return '';
+  return `<div class="application-progress"><p class="eyebrow">${t(c)('Applications in progress', 'Devam eden başvurular')}</p>
+    ${current.map(x => item(c, x)).join('')}</div>`;
+}
 function item(c: Context, x: CustomerItem) {
   const tr = t(c);
   const next = {
@@ -385,18 +410,7 @@ export function customer(
         '</p>'
     );
   if (!id) {
-    const rows = store.db.all<CustomerItem>(
-      `SELECT a.id,a.host,a.plan,a.updated,a.state,EXISTS(SELECT 1 FROM admission_unpaid WHERE application=a.id) unpaid,
-       CASE WHEN t.retired IS NULL AND p.until>? AND w.ready<=? THEN w.id END workspace,
-       CASE WHEN t.retired IS NULL AND p.until>? THEN live.id END opened
-       FROM admission_application a
-       LEFT JOIN admission_workspace w ON w.application=a.id AND w.owner=a.owner
-       LEFT JOIN platforms p ON p.domain=w.domain AND p.owner=w.owner
-       LEFT JOIN platform_term t ON t.domain=p.domain
-       LEFT JOIN pages live ON live.id=w.id AND live.owner=a.owner AND live.state='active' AND live.domain=t.domain
-       WHERE a.owner=? ORDER BY a.state IN ('draft','submitted','changes','preparing') DESC,a.updated DESC,a.id LIMIT 25`,
-      [store.now, store.now, store.now, user.id]
-    );
+    const rows = customerItems(store, user);
     const allowed = choices(store);
     const canStart = Object.keys(allowed).length > 0;
     const create = canStart && rows.every((x) => x.state === 'ready' || x.state === 'declined')

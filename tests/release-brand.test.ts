@@ -5,8 +5,8 @@ import test, { type TestContext } from 'node:test';
 import { minute, origins } from '../src/release/core.ts';
 import { publishOne } from '../src/release/publication.ts';
 import { reader } from './support/reader.ts';
-import { type Snapshot } from '../src/release/public.ts';
-import { validateBrand, cleanBrands } from '../src/release/branding/model.ts';
+import { validSnapshot, type Snapshot } from '../src/release/public.ts';
+import { validateBrand, cleanBrands, visibleBrand } from '../src/release/branding/model.ts';
 import { services } from '../src/release/identity.ts';
 import { release } from './support/release.ts';
 import { seedMonitor } from './support/monitors.ts';
@@ -56,9 +56,10 @@ async function fixture(t: TestContext, plan: 'team' | 'launch' | 'scale' = 'scal
       ['group_' + names[1]!.publicKey]: 'Billing',
     };
   }
-  function upload(values: Record<string, string>, file?: Buffer) {
+  function upload(values: Record<string, string>, file?: Buffer, duplicateDesign?: string) {
     const form = new FormData();
     for (const [k, v] of Object.entries(values)) form.append(k, v);
+    if (duplicateDesign) form.append('design', duplicateDesign);
     if (file) form.append('logo', new Blob([new Uint8Array(file)], { type: 'image/png' }), 'brand.png');
     return apps.management.request(origins.management + '/brand/upload', {
       method: 'POST',
@@ -114,6 +115,8 @@ test('Private artwork and sorted services reach only the current claim, then rem
   assert.equal(frame.status, 200);
   const wrapper = await frame.text();
   assert.match(wrapper, /<html lang="tr">/u);
+  assert.match(wrapper, /<header lang="en">/u);
+  assert.match(wrapper, /Back to preview/u);
   assert.doesNotMatch(wrapper, /unused|ignored/u);
   const source = wrapper.match(/<iframe [^>]*src="([^"]+)" width="320"/u)![1]!.replaceAll('&amp;', '&');
   assert.equal((await owner.get(source)).status, 200);
@@ -160,7 +163,7 @@ test('Private artwork and sorted services reach only the current claim, then rem
 
 test('Shared palette uses independent host references and excludes Scale overrides or other owners', async (t) => {
   const { owner, store, read, flush, fields, upload, review, base } = await fixture(t);
-  const share = await review(await upload({ ...(await fields()), mode: 'shared', hide: 'on' }, png));
+  const share = await review(await upload({ ...(await fields()), mode: 'shared', hide: 'on', design: 'comic' }, png));
   assert.match(await (await owner.get(share.path)).text(), /status-b.example.com/u);
   const preview = await owner.get('/brand/view' + share.query + '&site=b&locale=tr&width=320&frame=1');
   assert.match(await preview.text(), /Example/u);
@@ -168,12 +171,15 @@ test('Shared palette uses independent host references and excludes Scale overrid
   assert.equal((await share.apply()).status, 303);
   flush();
   assert.ok(read('b').brand?.logo);
+  assert.equal(read('b').brand?.design, 'comic');
+  assert.equal(read('c').brand?.design, undefined);
   assert.notEqual(read('b').brand?.logo, read().brand?.logo);
   assert.equal(read('b').title, 'Example');
   assert.deepEqual(read('b').services, ['Web', 'API']);
   assert.equal(read('c').color, 'forest');
   const inherit = { ...(await fields('b')), mode: 'inherit', hide: 'on' };
   assert.equal((await upload(inherit)).status, 303);
+  assert.equal((await upload({ ...inherit, design: 'xray' })).status, 422);
   const conflict = await upload({ ...inherit, color: 'plum' });
   assert.equal(conflict.status, 422);
   assert.match(await conflict.text(), /Select a page theme/u);
@@ -182,12 +188,13 @@ test('Shared palette uses independent host references and excludes Scale overrid
   flush();
   assert.equal(read('b').brand, undefined);
   assert.equal(read().color, 'forest');
-  const custom = await review(await upload({ ...(await fields('b')), color: 'plum' }));
+  const custom = await review(await upload({ ...(await fields('b')), color: 'plum', design: 'desktop' }));
   assert.equal((await custom.apply()).status, 303);
   const shared = await review(await upload({ ...(await fields()), mode: 'shared' }));
   assert.equal((await shared.apply()).status, 303);
   flush();
   assert.equal(read('b').color, 'plum');
+  assert.equal(read('b').brand?.design, 'desktop');
   const stale = await review(await upload(await fields()));
   store.db.run("UPDATE platforms SET plan='launch' WHERE domain='example.com'");
   assert.equal((await owner.get(stale.path)).status, 409);
@@ -279,4 +286,83 @@ test('A title edit preserves Team defaults and a failed sibling verification blo
   assert.equal((await shared.apply()).status, 403);
   assert.equal(db.get('SELECT 1 FROM brand_visible WHERE pending=1'), undefined);
   assert.equal(read().color, 'forest');
+});
+
+test('A page owner can preview each layout privately, publish it to all reader views and undo it', async (t) => {
+  const { owner, store, site, flush, read, fields, upload, review, base } = await fixture(t, 'launch');
+  const initial = read();
+  const address = 'https://' + initial.host;
+  const { screen } = await import('../src/release/subscribers/views.ts');
+  const visible = () => visibleBrand(store, 'p', initial.binding!)?.brand.design;
+  const publicBody = async (path: string) => {
+    const response = await site.request(address + path);
+    assert.equal(response.status, 200);
+    return response.text();
+  };
+  assert.equal(initial.brand, undefined);
+  assert.ok(validSnapshot(initial, initial.host));
+  assert.match(await publicBody('/'), /data-design="layers"/u);
+  let previous = 'layers';
+  for (const design of ['comic', 'desktop', 'xray', 'layers']) {
+    const request = await review(await upload({ ...await fields(), design }));
+    const preview = await owner.get('/brand/view' + request.query + '&locale=tr&width=320&frame=1');
+    assert.equal(preview.status, 200);
+    const expected = `data-design="${design}"`;
+    assert.ok((await preview.text()).includes(expected));
+    assert.equal(visible(), previous);
+    assert.equal((await request.apply()).status, 303);
+    assert.equal(visible(), previous);
+    flush();
+    assert.equal(visible(), design);
+    const publicBrand = visibleBrand(store, 'p', initial.binding!)!.brand;
+    assert.ok(screen('tr', 'Tercihler', '', publicBrand).includes(expected));
+    const current = read();
+    assert.equal(current.brand?.design, design === 'layers' ? undefined : design);
+    assert.ok(validSnapshot(current, current.host));
+    assert.equal(read('b').brand, undefined);
+    for (const path of ['/?lang=tr', '/history?lang=en']) {
+      const html = await publicBody(path);
+      assert.ok(html.includes(expected));
+      assert.doesNotMatch(html, /<style\b|\sstyle=|<script\b/iu);
+    }
+    previous = design;
+  }
+  const rollback = await review(await owner.post('/brand', { id: 'p', action: 'undo', base: await base() }));
+  assert.equal((await rollback.apply()).status, 303);
+  flush();
+  assert.equal(read().brand?.design, 'xray');
+  const oldForm = await review(await upload(await fields()));
+  assert.equal((await oldForm.apply()).status, 303);
+  flush();
+  assert.equal(read().brand?.design, 'xray');
+});
+
+test('Only approved layout keys reach shared pages, including a design-only Team change', async (t) => {
+  const { read, fields, upload, review, flush } = await fixture(t, 'team');
+  const first = { ...await fields(), design: 'comic' };
+  assert.equal((await upload(first, undefined, 'xray')).status, 400);
+  assert.equal((await upload({ ...first, design: 'unknown' })).status, 422);
+  assert.equal(read('b').brand, undefined);
+  for (const design of ['comic', 'desktop']) {
+    const request = await review(await upload({ ...await fields(), design }));
+    assert.equal((await request.apply()).status, 303);
+    flush();
+    assert.equal(read('b').brand?.design, design);
+    assert.equal(read('c').brand, undefined);
+  }
+  const current = read();
+  for (const design of ['unknown', '', null, ['comic'], 12]) {
+    const bad = { ...current, brand: { ...current.brand, design } } as Snapshot;
+    assert.equal(validSnapshot(bad, current.host), false);
+  }
+});
+
+test('Brand revision validation preserves legacy defaults and rejects unknown stored designs', async t => {
+  const { fields, upload, review, db } = await fixture(t);
+  const request = await review(await upload({...await fields(), design:'comic'}));
+  assert.equal((await request.apply()).status,303);
+  db.run("UPDATE brand_revision SET settings=json_remove(settings,'$.design')");
+  validateBrand(db.raw);
+  db.run("UPDATE brand_revision SET settings=json_set(settings,'$.design','unsupported')");
+  assert.throws(()=>validateBrand(db.raw));
 });

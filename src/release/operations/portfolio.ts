@@ -346,6 +346,7 @@ function detail(c: Context, store: Store, user: Actor, row: Term, zone: string, 
          owner
            ? `<div class="work-actions">
           ${user.monitored && valid && !expired ? link(c, '/sources?id=' + encodeURIComponent(p.id), tr('Monitoring', 'İzleme')) : ''}
+          ${link(c, '/settings?id=' + encodeURIComponent(p.id), tr('Page settings', 'Sayfa ayarları'))}
           ${link(c, '/page?id=' + encodeURIComponent(p.id), tr('Manage page', 'Sayfayı yönet'), true)}</div>`
            : ''
        }</li>`;
@@ -399,7 +400,7 @@ export function portfolioRoutes(management: Hono, admin: Hono, store: Store) {
     app.get(path, (c) => {
       const user = account(c, store, portal),
         manager = authority(user),
-        zone = c.req.query('zone') ?? 'Europe/Istanbul';
+        zone = c.req.query('zone') ?? c.get('displayZone') ?? 'Europe/Istanbul';
       check(zones.includes(zone));
       const domain = c.req.query('domain');
       const main = domain ? detail(c, store, user, term(store, domain), zone, manager) : list(c, store, user, zone);

@@ -1,9 +1,10 @@
+import { mascot } from '../src/web/comic.mjs';
 import { icon } from './icons.mjs';
 import { plans } from './offers.mjs';
 
 export function intro(title, text, extra = '') {
   return `<div class="page-intro">
-    <div class="wrap"><h1>${title}</h1><p>${text}</p>${extra}</div>
+    <div class="wrap"><div><h1>${title}</h1><p>${text}</p>${extra}</div>${mascot}</div>
   </div>`;
 }
 
@@ -135,7 +136,9 @@ export function contactPage(t, urls) {
         <div class="letter-actions"><button type="submit" class="button">${t('Send message','Gönder')}${icon('mail')}</button></div>
         </fieldset><p>${t('Text only. We keep your message for 90 days after closure to follow up on your request.', 'Yalnızca metin gönderebilirsiniz. Takip için mesajınız talep kapandıktan sonra 90 gün saklanır.')}</p>
       </form>
-      <section class="mailbox" id="privacy"><h2>${paused ? t('Terms and privacy', 'Koşullar ve gizlilik') : t('Pilot terms and privacy','Pilot koşulları ve gizlilik')}</h2><p>${t('Use your own verified work account and only authorized domains. On public pages, anyone can see published service names and updates. HodeTech processes account and contact details for access, support and service operation. Request access, correction or deletion using this form. Your agreement governs service and data handling.','Doğrulanmış iş hesabınızı ve yalnızca yetkili olduğunuz alan adlarını kullanın. Açık sayfalarda yayımlanan hizmet adlarını ve duyuruları herkes görebilir. HodeTech hesap ve iletişim bilgilerini erişim, destek ve hizmet işletimi için işler. Erişim, düzeltme veya silme talebiniz için bu formu kullanın. Hizmet ve veri işleme koşullarını sözleşmeniz belirler.')}</p></section>
+      <section class="mailbox" id="privacy"><h2>${paused ? t('Terms and privacy', 'Koşullar ve gizlilik') : t('Pilot terms and privacy','Pilot koşulları ve gizlilik')}</h2><p>${t('Use your own verified work account and only authorized domains. On public pages, anyone can see published service names and updates. HodeTech processes account and contact details for access, support and service operation. Request access, correction or deletion using this form. Your agreement governs service and data handling.','Doğrulanmış iş hesabınızı ve yalnızca yetkili olduğunuz alan adlarını kullanın. Açık sayfalarda yayımlanan hizmet adlarını ve duyuruları herkes görebilir. HodeTech hesap ve iletişim bilgilerini erişim, destek ve hizmet işletimi için işler. Erişim, düzeltme veya silme talebiniz için bu formu kullanın. Hizmet ve veri işleme koşullarını sözleşmeniz belirler.')}</p>
+      <p>${t('If you save display preferences, the management portal stores your language choice and, where available, time zone in a cookie for 180 days. Anyone using this browser shares these preferences. Clear them under Settings → Display → Reset.',
+        'Görünüm tercihlerinizi kaydederseniz yönetim paneli dil seçimini ve varsa saat dilimini 180 gün boyunca bir çerezde saklar. Bu tarayıcıyı kullanan herkes aynı tercihleri kullanır. Ayarlar → Görünüm → Sıfırla ile çerezi kaldırabilirsiniz.')}</p></section>
     </div>
   </main>`;
 }

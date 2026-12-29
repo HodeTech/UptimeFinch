@@ -1,3 +1,4 @@
+import { defaultDesign, isDesign, type Design } from './design.ts';
 import { AppError } from '../../lib/errors.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
@@ -11,7 +12,7 @@ import { randomToken } from '../../lib/crypto.ts';
 import { stageLogo, type Variants } from './files.ts';
 import { checkPng } from './variant.ts';
 
-type Palette = { color: keyof typeof colors; hideBadge: boolean; alt: string; asset: string | null };
+type Palette = { design?: Design; color: keyof typeof colors; hideBadge: boolean; alt: string; asset: string | null };
 type Settings = Palette & {
   defaultPalette?: true;
   related?: string;
@@ -43,6 +44,7 @@ function parse(row: Pick<Revision, 'settings' | 'asset'>): Settings {
       ['launch', 'team', 'scale'].includes(v.plan) &&
       ['page', 'shared', 'inherit'].includes(v.mode) &&
       Object.hasOwn(colors, v.color) &&
+      (v.design === undefined || isDesign(v.design)) &&
       typeof v.hideBadge === 'boolean' &&
       typeof v.alt === 'string' &&
       clean(v.alt, 120, 0) === v.alt &&
@@ -79,7 +81,8 @@ function validateVisibleBrands(db: DatabaseSync) {
       typeof brand?.title === 'string' &&
         oneLine(brand.title) === brand.title &&
         typeof brand.hideBadge === 'boolean' &&
-        Object.hasOwn(colors, brand.color),
+        Object.hasOwn(colors, brand.color) &&
+        (brand.design === undefined || isDesign(brand.design)),
       503
     );
     check(
@@ -142,7 +145,7 @@ function revisions(store: Store, r: PageRecord, binding: number) {
   );
 }
 function style(v: Palette): Palette {
-  return { asset: v.asset, alt: v.alt, hideBadge: v.hideBadge, color: v.color };
+  return { design: v.design ?? defaultDesign, asset: v.asset, alt: v.alt, hideBadge: v.hideBadge, color: v.color };
 }
 function effective(store: Store, r: PageRecord, s: Setup, binding: number) {
   const local = revisions(store, r, binding);
@@ -167,7 +170,7 @@ function effective(store: Store, r: PageRecord, s: Setup, binding: number) {
 export function subscriberBrand(store: Store, page: string) {
   const { r, settings, contract } = getPage(store, page);
   const { v } = effective(store, r, { ...settings, plan: contract?.plan ?? 'launch' }, identity(store, page).binding);
-  return { title: v.title, color: v.color, hideBadge: v.hideBadge };
+  return { title: v.title, color: v.color, hideBadge: v.hideBadge, design: v.design };
 }
 
 export function brandScope(store: Store, page: string, actor: Actor) {
@@ -236,6 +239,9 @@ function candidate(scope: Scope, f: URLSearchParams, asset: string | null): Sett
       (mode === 'page' && s.plan !== 'team') ||
       (mode === 'inherit' && s.plan === 'scale' && sharedTheme)
   );
+  // Pre-selector forms can only preserve the current layout.
+  const design = f.has('design') ? field(f, 'design') : v.design;
+  check(isDesign(design), 422);
   const color = field(f, 'color') as keyof typeof colors;
   check(Object.hasOwn(colors, color));
   const hideBadge = field(f, 'hide') === 'on';
@@ -254,13 +260,13 @@ function candidate(scope: Scope, f: URLSearchParams, asset: string | null): Sett
   const alt = field(f, 'alt').trim();
   if (
     mode === 'inherit' &&
-    (field(f, 'remove') === 'on' || color !== v.color || hideBadge !== v.hideBadge || alt !== v.alt)
+    (field(f, 'remove') === 'on' || design !== v.design || color !== v.color || hideBadge !== v.hideBadge || alt !== v.alt)
   )
     throw new AppError(422, 'invalid', 'Shared theme controls conflict', { detail: { key: 'inherit' } });
   const chosen =
     mode === 'inherit'
       ? style(sharedTheme!)
-      : { asset, color, hideBadge, alt: asset && alt && alt !== title ? oneLine(alt, 120) : '' };
+      : { design, asset, color, hideBadge, alt: asset && alt && alt !== title ? oneLine(alt, 120) : '' };
   return { ...v, ...chosen, title, mode, groups, order: order.toSorted((a, b) => a.index - b.index).map((x) => x.key) };
 }
 export function loadAsset(store: Store, r: PageRecord, asset: string) {
@@ -422,6 +428,7 @@ export function applyTheme(store: Store, scope: Scope, actor: Actor, token: stri
           asset: null,
           alt: '',
           hideBadge: false,
+          design: defaultDesign,
           defaultPalette: true,
           order: [],
           groups: {},
@@ -445,7 +452,7 @@ export function applyTheme(store: Store, scope: Scope, actor: Actor, token: stri
 }
 export function recordVisibleBrand(store: Store, page: string, s: Snapshot) {
   const value = JSON.stringify({
-    brand: { title: s.title, color: s.color, hideBadge: s.brand?.hideBadge ?? false },
+    brand: { title: s.title, color: s.color, design: s.brand?.design ?? defaultDesign, hideBadge: s.brand?.hideBadge ?? false },
     primary: s.primary,
     languages: s.languages,
     catalog: s.data!.components.map((x) => ({ publicKey: x.key, label: x.label })),
@@ -485,8 +492,10 @@ export function presentBrand(store: Store, r: PageRecord, s: Setup, payload: Sna
   }
   const groups = Object.fromEntries(components.flatMap((x) => (v.groups[x.key] ? [[x.key, v.groups[x.key]!]] : [])));
   payload.color = v.color;
-  if (v.asset || v.hideBadge || v.order.length || Object.keys(groups).length)
+  const design = v.design === defaultDesign ? undefined : v.design;
+  if (design || v.asset || v.hideBadge || v.order.length || Object.keys(groups).length)
     payload.brand = {
+      ...(design ? { design } : {}),
       alt: v.alt === s.title ? '' : v.alt,
       hideBadge: v.hideBadge,
       groups,

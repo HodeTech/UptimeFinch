@@ -3,6 +3,7 @@ import { escapeHtml as esc } from '../../web/html.ts';
 import { PLANS, type Plan } from '../../domain/plans.ts';
 import { hidden, link, lang, t, url, check, type Actor, type Store } from '../core.ts';
 import { currentSession } from '../accounts/sessions.ts';
+import { operationsMailEnabled } from '../hodeconnect/operations.ts';
 import { directory, identity, scopeLabel, effective, chips, type Directory } from './directory.ts';
 import { teamRole } from './authority.ts';
 import { labels, teamPath } from './controls.ts';
@@ -221,7 +222,7 @@ function manage(c: Context, store: Store, user: Actor, domain: string, draft?: U
       break;
     case 'invite':
       c.set('teamInvite', !team.expired);
-      panel = invite(c, user, team, scope, member, draft);
+      panel = invite(c, user, team, scope, operationsMailEnabled(store), member, draft);
       break;
     case 'member':
       check(member, 403);

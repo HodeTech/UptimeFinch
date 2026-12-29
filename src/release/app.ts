@@ -1,3 +1,5 @@
+import { customerDisplay } from './customer-display.ts';
+import { customerSettings } from './customer-settings.ts';
 import { accountRoutes } from './accounts/routes.ts';
 import { admissionRoutes } from './admissions/routes.ts';
 import { teamRoutes } from './team/routes.ts';
@@ -43,12 +45,15 @@ import { billingRoutes } from './commerce/routes.ts';
 import { promotions } from './promotions.ts';
 import { diagnostics } from './diagnostics.ts';
 import { effect, type Telemetry } from './telemetry.ts';
+import { adminGuide } from './admin-guide.ts';
 import { help } from './help.ts';
 
 declare module 'hono' {
   interface ContextVariableMap {
     ufDiagnostics?: boolean;
     ufLoginLocale?: string;
+    displayLanguage?: 'tr' | 'en';
+    displayZone?: string;
     editingPage?: boolean;
     managedPage?: string;
     heldProfile?: boolean;
@@ -80,7 +85,8 @@ function operations(c: Context, user: Actor, store: Store) {
     '/diagnostics': tr('Delivery, queues and recent errors', 'Teslimat, kuyruklar ve son hatalar'),
     '/': '',
     '/setup': '',
-    '/help': '',
+    '/settings': '',
+    '/help': tr('Steps and permissions for your tools', 'Menülerinize göre işlemler ve yetkiler'),
   };
   function pending(path: string) {
     // Bound the dashboard queries independently of the queue size.
@@ -100,7 +106,7 @@ function operations(c: Context, user: Actor, store: Store) {
         `<a href="${url(c, path)}">${symbol(path)}<span>${label}<small>${descriptions[path]}</small></span>${pending(path)}<span aria-hidden="true">→</span></a>`
     )
     .join('');
-  return `<p class="lead">${tr('Your review queues and platform tools.', 'Sorumlu olduğunuz iş kuyrukları ve yönetim araçları.')}</p><div class="operations">${links}</div>`;
+  return `<p class="ops-head">${tr('Your review queues and platform tools.', 'Sorumlu olduğunuz iş kuyrukları ve yönetim araçları.')}</p><div class="operations">${links}</div>`;
 }
 
 // The shared placement has no sender. Never collect unserviceable requests.
@@ -160,6 +166,8 @@ export function portals(store: Store, metrics?: Telemetry) {
     accessHold(management, 'management');
     accessHold(admin, 'admin');
   }
+  customerDisplay(management, store);
+  management.get('/settings', (c) => customerSettings(c, store));
   receive(site, store);
   if (store.config.operations) {
     accountRoutes(management, admin, store);
@@ -197,6 +205,7 @@ export function portals(store: Store, metrics?: Telemetry) {
       return c.html(page(c, surface, tr('Overview', 'Genel bakış'), overview(c, store, actor), actor));
     });
   }
+  admin.get('/help', (c) => adminGuide(c, store));
   management.get('/help', (c) => help(c, store));
   if (metrics) diagnostics(admin, store, metrics);
   inbox(admin, store);

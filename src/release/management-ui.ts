@@ -1,3 +1,4 @@
+import { zones } from './display-defaults.ts';
 import type { Context } from 'hono';
 import { escapeHtml as esc } from '../web/html.ts';
 import { url, t, day } from './core.ts';
@@ -25,12 +26,12 @@ export function meter(label: string, used: number, limit: number, note = '') {
 }
 
 // Show a short local deadline in the summary. Precise timestamps are available in the term details.
-export const zones = ['Europe/Istanbul', 'Europe/London', 'America/New_York', 'Asia/Tokyo', 'UTC'];
+export { zones };
 export function preserveZone(c: Context, target: string) {
   return c.req.query('zone') ? target + (target.includes('?') ? '&' : '?') + 'zone=' + termZone(c) : target;
 }
 export function termZone(c: Context) {
-  const zone = c.req.query('zone') ?? '';
+  const zone = c.req.query('zone') ?? c.get('displayZone') ?? '';
   return zones.includes(zone) ? zone : 'Europe/Istanbul';
 }
 const formatters = new Map<string, Intl.DateTimeFormat>();

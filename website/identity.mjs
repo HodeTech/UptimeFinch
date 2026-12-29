@@ -6,6 +6,12 @@ const palette = [
   ['Finch','İspinoz','#DB7238'],
   ['Mist','Sis','#E3EDE5'],
   ['Paper','Kâğıt','#FFFAEF'],
+  ['Outline','Kontur','#211C29'],
+  ['Lavender','Lavanta','#DED4F6'],
+  ['Peach','Şeftali','#FFBE91'],
+  ['Plum','Erik','#443060'],
+  ['Lilac','Leylak','#E8E0F9'],
+  ['Portal','Panel','#422C65'],
 ];
 export function identity(t) {
   const usage = [
@@ -30,15 +36,15 @@ export function identity(t) {
     </section>
     <section>
       <h2>${t('Colors','Renkler')}</h2>
-      <p>${t('Ink for text, pine for actions and a small flash of orange for the finch. Service states always pair color with a label.', 'Metinlerde mürekkep, eylemlerde çam yeşili ve ispinozda küçük bir turuncu dokunuş. Hizmet durumlarını her zaman renk ve metinle birlikte belirtin.')}</p>
+      <p>${t('The finch keeps its original colors. The website and portals pair dark outlines with lavender and peach. Service states always pair color with a label.', 'İspinoz özgün renklerini korur. Web sitesi ve panellerde koyu kontur, lavanta ve şeftali tonları kullanılır. Hizmet durumlarını her zaman renk ve metinle birlikte belirtin.')}</p>
       <div class="palette">${palette.map(([en,tr,hex])=>`<button data-copy="${hex}" aria-label="${t('Copy','Kopyala')} ${t(en,tr)} ${hex}"><span></span><b>${t(en,tr)}</b>${hex} ${icon('copy')}</button>`).join('')}</div>
       <div class="feedback" role="status"></div>
     </section>
     <section class="specimen">
       <h2>${t('Type and tone','Tipografi ve üslup')}</h2>
-      <p>${t('Newsreader carries the headlines. DM Sans keeps service names, times and actions easy to scan. Set public updates in plain, specific language.', 'Başlıklarda Newsreader, hizmet adlarında, saatlerde ve eylemlerde DM Sans kullanın. Durumu somut örneklerle, herkesin anlayabileceği bir dille anlatın.')}</p>
+      <p>${t('We use bold DM Sans for headings and regular DM Sans for text on our website and portals. Set public updates in plain, specific language.', 'Web sitesi ve panellerde başlıklar için kalın, metinler için normal DM Sans kullanın. Durumu somut örneklerle, herkesin anlayabileceği bir dille anlatın.')}</p>
       <blockquote>${t('Start with <em>the impact.</em>', '<em>Etkiden</em> başlayın.')}<span>${t('Explain what still works and when readers can expect another update.', 'Nelerin çalışmaya devam ettiğini ve bir sonraki duyuruyu ne zaman yayımlayacağınızı belirtin.')}</span></blockquote>
-      <a href="assets/fonts/newsreader-license.txt">Newsreader · OFL</a><a href="assets/fonts/dm-sans-license.txt">DM Sans · OFL</a>
+      <a href="assets/fonts/dm-sans-license.txt">DM Sans · OFL</a>
     </section>
     <section>
       <h2>${t('Sharing UptimeFinch','Paylaşım görselleri')}</h2>

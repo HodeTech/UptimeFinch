@@ -1,3 +1,5 @@
+import { defaultDesign, type Design } from './branding/design.ts';
+import { designCss, illustration } from './branding/reader-style.ts';
 import { preferredLanguage } from '../lib/language.ts';
 import { details, plannedLabel, windowStatus, validStage, type Edition } from './editorial/display.ts';
 import { threadTarget } from './reader-data/history-query.ts';
@@ -55,7 +57,7 @@ export interface Notice {
 }
 export interface Snapshot {
   data?: import('./reader-data/types.ts').ReaderData;
-  brand?: { logo?: string; alt: string; hideBadge: boolean; ordered?: boolean; groups: Record<string, string> };
+  brand?: { design?: Design; logo?: string; alt: string; hideBadge: boolean; ordered?: boolean; groups: Record<string, string> };
   labels?: Record<string, Partial<Record<Language, string>>>;
   subscribe?: boolean;
   page?: string;
@@ -342,7 +344,7 @@ const readerCss = `
   footer{gap:.4rem 1rem;margin-top:1.5rem}
  }
 `;
-const statusCss = readerCss + historyCss +
+const statusCss = readerCss + historyCss + designCss +
   Object.entries(colors).map(([name, color]) => 'body.palette-' + name + '{--accent:' + color + '}').join('') +
   '.reader-error main{padding-top:12vh}.reader-error h1{margin:1.2rem 0}';
 export function statusStyles(c: Context) {
@@ -466,7 +468,7 @@ function reportSections(
     : '';
   return { planned, previous, more, updates: highlight + currentHeading + current.map(report).join('') };
 }
-function renderReports(s: Snapshot, l: Language, monitored: string, now: number) {
+function renderReports(s: Snapshot, l: Language, monitored: string, now: number, title: string) {
   const w = words[l],
     h = headings[l],
     date = dates.get(l)!.format;
@@ -530,8 +532,9 @@ function renderReports(s: Snapshot, l: Language, monitored: string, now: number)
   const when = lead
     ? ({ en: 'Reported', tr: 'Bildirim zamanı', de: 'Gemeldet', fr: 'Signalé le', es: 'Notificado' } as const)[l]
     : h[2];
-  return `<div class="summary ${lead?.kind ?? ''}"><div><span class="kind">${summary}</span>
+  return `<div class="cover"><div><h1>${title}</h1><div class="summary ${lead?.kind ?? ''}"><div><span class="kind">${summary}</span>
     <div class="shortcuts"><a href="#services">${w[8]} ↓</a>${more}</div></div>${published !== undefined ? `<div><small>${when}</small>${time(published)}</div>` : ''}</div>
+    </div>${illustration(s.brand?.design ?? defaultDesign, l)}</div>
     ${updates}
     ${monitored}${planned}<section id="services"><div class="heading"><h2>${h[1]}</h2>${first ? '<small>' + w[10] + '</small>' : ''}</div>${first ? manualContext(l, measured) : ''}<div class="sheet">${serviceList(services)}</div></section>
     ${previous}`;
@@ -587,9 +590,9 @@ export function renderSnapshot(
   let updates = '';
   if (s.items.some((n) => !upcomingWindow(n, now))) updates = `<a href="${home}#updates">${w[1]}</a>`;
   else if (s.items.length) updates = `<a href="${home}#planned">${plannedLabel[l]}</a>`;
-  const body = archive?.body ?? `<h1>${title}</h1>${renderReports(s, l, monitored, now)}`;
+  const body = archive?.body ?? renderReports(s, l, monitored, now, title);
   return `<!doctype html><html lang="${l}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(s.title)} · ${esc(section)}</title>
-    <link rel="stylesheet" href="/status.css"></head><body class="palette-${s.color}">
+    <link rel="stylesheet" href="/status.css"></head><body class="palette-${s.color}" data-design="${esc(s.brand?.design ?? defaultDesign)}">
     <a class="skip" href="#main">${copy(l).skip}</a><header><div class="wrap"><strong class="identity">${identityMark(s)}<span>${esc(s.title)}</span></strong>
     <nav aria-label="${w[0]}"><a href="${home}#main"${archive ? '' : ' aria-current="page"'}>${h[0]}</a><a href="${home}#services">${h[1]}</a>${updates}${nav}${subscribe}</nav>
     ${s.languages.length > 1 ? `<nav aria-label="${{ en: 'Language', tr: 'Dil', fr: 'Langue', de: 'Sprache', es: 'Idioma' }[l]}">${languageLinks}</nav>` : ''}</div></header>

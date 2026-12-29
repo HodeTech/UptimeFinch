@@ -62,7 +62,7 @@ export function pageInfo(store: Store, page: string, binding: number) {
   const visible = visibleBrand(store, page, binding);
   // An applied first theme is still private until reader readback.
   const brand = visible?.brand ?? (r.dirty
-    ? { title: 'UptimeFinch', color: 'forest' as const, hideBadge: false }
+    ? { title: 'UptimeFinch', color: 'forest' as const, hideBadge: false, design: undefined }
     : subscriberBrand(store, page));
   const labels = visible || r.dirty ? visible?.labels : publicLabels(store, page, binding);
   const current = services(store, page);

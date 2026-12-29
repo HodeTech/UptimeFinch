@@ -2,6 +2,10 @@
 
 **27 December 2026 UTC · [F06-02](../roadmap/current.md#engineering-tasks) · Local synthetic qualification only.** [Owner direction](../reviews/owner.md#hodeconnect-integration) · [ADR-24](../decisions/24-hodeconnect-m4f.md) · [Delivery form and triggers](../integrations/hodeconnect.md) · [Earlier evidence](hodeconnect.md)
 
+## UptimeFinch merge check
+
+**27 December 2026 UTC.** [Master `9b3ad52`](pr-9-remediation.md#merge-and-verification) passed `npm run check:hodeconnect -- ../HodeConnect` in clean sibling copies. The producer was `5380b20` with Git tree `4e6b76311e6babcd0f3c9439ff00136411653380`. The OpenAPI digest below matched before running the test. Workforce sign-in, all 30 samples and five additional groups passed. This result applies only to that pair. A different producer revision requires a new source, digest and pairing check.
+
 ## Reviewed product contract
 
 **27 December 2026 UTC · HodeConnect PR 7.** Local tests paired UptimeFinch `37686ff6c327a0f314e3e63f7daaceb70d8c0c11` against HodeConnect `5380b20ad756aad5bf9e99445b99a0d989e9ae8f`. The SHA-256 of the committed `contracts/v2.openapi.json` bytes is `910e986c465db221a78cb42680043b0cac8d5ab6aaabe4d472336a6b06013488`. Both match the requested candidate. The sibling was at `99c036ac54e08cb0ff3130dd7778b33ae7422323` with the same product digest and unchanged messaging code. Its staff and test changes were outside this qualification. The [harness](../../scripts/check-hodeconnect.mjs) checks the exact commit and the product file in its selected archive. A full archive digest cannot identify that subset.
@@ -68,6 +72,8 @@ UptimeFinch `539c07c4baa264aafbe2bb59d97f9dcc690ee6a2` introduced the integratio
 | 2 | `28e7d22b4b6111da5dfac73422a92312b215d10e` | Require fresh reader authority after restart, honor expired grants and long waits, check earlier uncertain jobs before submission, isolate restoration from stale cancellation evidence, reject conflicting revisions before side effects and retain the sealed classification after erasure. Clarify staff inbox states in TR and EN |
 
 ## Verification log
+
+This log is the original M4f run. The later [reviewed product contract](#reviewed-product-contract) and [Master pairing](#uptimefinch-merge-check) have their own revisions and counts.
 
 Run from the UptimeFinch root with npm 10.9.8 unless otherwise specified. Each command in a row has the indicated exit code. Counts from overlapping test selections are separate observations. Paired sink counts are per clean run.
 

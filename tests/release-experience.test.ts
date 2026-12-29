@@ -56,6 +56,11 @@ test('The guide keeps the chosen chapter and search within the signed-in workspa
   const missing = await (await owner.get('/help?lang=tr&q=%3Cb%3E')).text();
   assert.match(missing, /Eşleşen konu yok/);
   assert.doesNotMatch(missing, /<b>/);
+  for (const body of [html, search, missing, await (await owner.get('/help?lang=en')).text()]) {
+    assert.doesNotMatch(body, /href="\/applications/u);
+    assert.match(body, /(?:contact|iletisim)\.html\?topic=general/u);
+    assert.doesNotMatch(body, /href="\/support/u);
+  }
 });
 
 test('A long announcement never pushes an incident below its text', () => {
@@ -205,4 +210,26 @@ test('A newer general bulletin cannot relabel an earlier incident and links with
   assert.ok(!summary.includes(new Date(at).toISOString()));
   assert.match(html, /UTC · #2/);
   assert.match(html, /UTC · #1/);
+});
+
+for (const operations of [false, true]) test('Guide destinations work in each profile · operations ' + operations, async (t) => {
+  const { signIn } = release(t, operations);
+  const owner = await signIn('management', 'owner@one.test');
+  for (const lang of ['tr', 'en']) {
+    const root = '/help?lang=' + lang;
+    const html = await (await owner.get(root)).text();
+    const chapters = new Set([...html.matchAll(/href="\/help\?topic=([\w-]+)/gu)].map(m => m[1]));
+    assert.ok(chapters.has('settings'));
+    for (const chapter of chapters) {
+      const article = await (await owner.get(root + '&topic=' + chapter)).text();
+      assert.match(article, /aria-current="page"/u);
+      if (!operations) assert.doesNotMatch(article, /Open Applications|Başvurular bölümünden|href="\/applications/u);
+      const section = article.split('<section class="chapter">')[1]!.split('</section>')[0]!;
+      if (chapter === 'settings') assert.match(section, /href="\/settings\?lang=/u);
+      for (const match of section.matchAll(/href="(\/[^"]+)"/gu)) {
+        const href = match[1]!.replaceAll('&amp;', '&');
+        assert.equal((await owner.get(href)).status, 200, chapter + ' ' + href);
+      }
+    }
+  }
 });

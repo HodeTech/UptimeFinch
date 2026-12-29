@@ -31,6 +31,7 @@ export function invite(
   user: Actor,
   team: Directory,
   scope: string,
+  emailEnabled: boolean,
   member?: Person,
   draft?: URLSearchParams
 ) {
@@ -78,9 +79,12 @@ export function invite(
  <p data-complete hidden role="status">${tr('All roles in this scope are already assigned. Choose another scope.', 'Bu kapsamdaki tüm roller zaten atanmış. Farklı bir kapsam seçin.')}</p>
  <div class="team-note"><strong data-review-scope>${esc(scopeLabel(c, team, scope))}</strong>
  <small>${tr(
-   'An independent administrator or two operations reviewers must approve. The recipient must then accept in the portal. No email will be sent.',
-   'Önce bağımsız bir yönetici veya iki operasyon görevlisi onaylar. Ardından ekip arkadaşınız panelden kabul eder. E-posta gönderilmez.'
- )}</small></div>`;
+   'An independent administrator or two operations reviewers must approve. The recipient must then accept in the portal.',
+   'Önce bağımsız bir yönetici veya iki operasyon görevlisi onaylar. Ardından ekip arkadaşınız panelden kabul eder.'
+ )} ${emailEnabled
+   ? tr('The recipient may receive an invitation email after approval.', 'Onaydan sonra alıcıya davet e-postası gönderilebilir.')
+   : tr('No invitation email is scheduled. Delivery settings are checked again at approval.', 'Davet e-postası planlanmaz. Gönderim ayarları onay sırasında tekrar kontrol edilir.')
+ }</small></div>`;
   return `<section class="team-editor"><h2>${add}</h2>${choose}
  ${!member && !team.expired ? `<small>${Math.max(0, team.count.limit - team.count.used - team.count.reserved)} ${tr('seats available. Existing members can take more roles without a new seat.', 'boş yer var. Mevcut üyelere ek rol vermek için yeni yer gerekmez.')}</small>` : ''}
  ${team.expired ? tr('Renew the platform term to add roles.', 'Rol eklemek için hizmet süresini yenileyin.') : command(c, user, p.domain, p.version, ['invite'], details)}

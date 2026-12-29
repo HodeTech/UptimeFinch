@@ -7,15 +7,6 @@ footer nav { justify-content: center }
 .more { margin-top: 1.1rem }
 .more:hover, .plain:hover, .quick-links a:hover { color: var(--ink); text-decoration-thickness: 2px }
 .contact .address { flex-wrap: wrap }
-.interior { --sky: clamp(27rem, 35vw, 35rem); background: linear-gradient(#fff3df 0, var(--body) var(--sky)) }
-.interior::before {
-  position: absolute; z-index: -1; content: ""; inset: 2rem 0 auto;
-  background: url('assets/in-flight.webp') 76% 65%/cover no-repeat;
-  height: var(--sky); mask-image: linear-gradient(transparent, black 14% 78%, transparent);
-}
-.page-intro { padding: clamp(3.25rem,4.8vw,5.7rem) 0 3.1rem; min-height: calc(var(--sky) - 8.1rem) }
-.page-intro h1 { font-size: clamp(3.7rem,5.8vw,6.3rem); max-width: 70%; text-wrap: balance }
-.page-intro p { color: #30473f; font-size: clamp(1.09rem,1.36vw,1.25rem); max-width: min(55%, 50ch); text-wrap: pretty; margin-top: .95rem; letter-spacing: -.01em }
 .page-intro .quick-links { margin-top: 1.25rem }
 .inset { max-width: 72rem }
 .interior h2 { font-size: clamp(2.65rem, 4.15vw, 4.1rem) }
@@ -36,10 +27,10 @@ footer nav { justify-content: center }
 .split { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1rem 1.25rem }
 .split label { display: flex !important; flex-direction: column; justify-content: space-between }
 .pills { gap: .5rem; margin-top: 1.25rem }
-.pills button { padding: .6rem 1.15rem; min-height: 2.75rem; font-weight: 550; font-size: .95rem; border: 1px solid #bdcdc0; border-radius: 2rem }
+.pills button { padding: .6rem 1.15rem; min-height: 2.75rem; font-weight: 550; font-size: .95rem; border: 1px solid #706579; border-radius: 2rem }
 .pills button:hover { background: var(--mist) }
 .pills button[aria-pressed="true"] { color: white; background: var(--pine); border-color: var(--pine) }
-.interior p:not(.overline) { color: #40564e }
+.interior p:not(.overline) { color: var(--muted) }
 .interior :is(.stories,.answers,.tier,.correspondence) {
   border: 1px solid #142f2b24; border-radius: 1rem; background: #fffefa;
   box-shadow: 0 .5rem 1.6rem -.85rem #293e3015;
@@ -59,7 +50,6 @@ footer nav { justify-content: center }
 .setup-preview summary span { color: var(--pine); font-size: .95rem; font-variant-numeric: tabular-nums }
 .setup-preview details p { padding: 0 0 1.4rem 2.1rem }
 .setup-preview aside { background: #fffefa; border: 1px solid var(--line); border-radius: 1.35rem; padding: clamp(1.25rem,3vw,2.2rem); overflow: hidden; box-shadow: 0 1.2rem 3rem -1.25rem #293e301a }
-.setup-preview aside::before { display: block; content: ""; margin: -2.3rem -2.3rem 1.6rem; height: clamp(9.5rem,16vw,13rem); background: url('assets/in-flight.webp') 100% center/cover }
 .setup-preview aside h2 { font-size: 2.7rem }
 .setup-preview aside strong { display: block; border-top: 1px solid var(--line); margin-block: 1.2rem .4rem; padding-top: 1.2rem; color: var(--pine) }
 .setup-preview aside .button { display: flex; text-align: center; margin-top: 1.5rem; padding-inline: .7rem }
@@ -103,14 +93,11 @@ footer nav { justify-content: center }
 .tier h2 small { color: var(--pine); font-size: .82rem; font-weight: 620; letter-spacing: 0; border-radius: 2rem; padding: .4rem .75rem; background: var(--mist) }
 .tier p { margin-top: .72rem; min-height: 3.25rem }
 .amount { display: flex; flex-wrap: wrap; gap: .7rem; align-items: baseline; margin-block: 1.4rem 1.15rem; font-size: 1rem }
-.amount span { font: 400 clamp(3.5rem, 4.4vw, 4.8rem)/1 var(--serif); letter-spacing: -.055em }
+.amount span { font: 400 clamp(3.5rem, 4.4vw, 4.8rem)/1 var(--heading); letter-spacing: -.055em }
 .tier ul { padding: 1.45rem 0 1.85rem; margin: 0; border-top: 1px solid var(--line); list-style: none; display: grid; gap: .8rem }
 .tier li { display: flex; gap: .6rem; line-height: 1.45; font-size: .995rem }
 .tier .icon { width: 1.1rem; height: 1.1rem; margin-top: .14rem; color: var(--pine); stroke-width: 2.5 }
 .tier .button { border-radius: .68rem; margin-top: auto; padding-inline: .8rem; text-align: center }
-.interior .tier.tier-team { background: #f5f9f4; border-color: #739382; box-shadow: inset 0 3px 0 var(--pine) }
-.tier-team .button { background: var(--pine); color: #fff }
-.tier-team .button:hover { background: var(--ink) }
 .finder, .reasons { display: grid; grid-template-columns: minmax(0,.85fr) minmax(0,1.15fr); gap: 8%; padding-block: clamp(4.5rem,8vw,8rem) }
 .finder h2 + p, .comparison h2 + p, .terms p, .reasons p, .mailbox p { font-size: 1.08rem; margin-top: 1rem; line-height: 1.65 }
 .finder summary { justify-content: space-between; font-weight: 580; padding-block: 1.1rem }
@@ -137,24 +124,21 @@ footer nav { justify-content: center }
 
 /* Keep plan selection close to the illustration, with one focal plan. */
 .pilot-pricing .inset {max-width:71rem}
-.interior .pilot-pricing .tier {padding:clamp(1.28rem,2.25vw,2rem);border-radius:1.4rem;box-shadow:0 .9rem 2.4rem -.85rem #2c493816}
+.interior .pilot-pricing .tier {padding:clamp(1.28rem,2.25vw,2rem)}
 .pilot-pricing .tier .button {border-radius:3rem}
 .pilot-pricing .tier .invited {font-size:.88rem}
-.interior .pilot-pricing .tier-team {background:#183e35;border-color:#183e35;color:#fff}
-.pilot-pricing .tier-team :is(.icon,.invited,p) {color:#f7fbf5}
-.pilot-pricing .tier-team :focus-visible {outline-color:#fff9ee}
-.pilot-pricing .tier-team ul {border-top-color:#ffffff40}
-.pilot-pricing .tier-team h2 small {background:#ffe4be;color:#1b3932}
-.pilot-pricing .tier-team .button {background:#fff9ee;color:#14382f}
-.pilot-pricing .tier-team .button:hover {background:#f4e5cc;color:#142f2b}
+.interior .tier-team {background:var(--ink);border-color:var(--ink);color:#fff}
+.tier-team :is(.icon,.invited,p) {color:#f7fbf5}
+.tier-team :focus-visible {outline-color:#fff9ee}
+.tier-team ul {border-top-color:#ffffff40}
+.tier-team h2 small {background:#ffe4be;color:#1b3932}
+.tier-team .button {background:#fff9ee;color:#14382f}
+.tier-team .button:hover {background:#f4e5cc;color:#142f2b}
 .pilot-pricing .finder {padding-bottom:clamp(2.8rem,5vw,5rem)}
 .finder .split label:nth-child(3) {grid-column:1 / -1}
 .pilot-pricing .suggestion {gap:.8rem}
 .pilot-pricing .suggestion p {margin-right:auto}
 @media(min-width:54.01rem) {
-  .interior[data-page=pricing] .pilot-pricing .page-intro {padding:2rem 0 5.5rem;margin-bottom:-3.1rem;min-height:26vw}
-  .interior[data-page=pricing] .pilot-pricing .page-intro::after {mask-image:linear-gradient(transparent,#000 6% 83%,transparent)}
-  .interior .pilot-pricing .page-intro p {font-size:clamp(1rem,1.31vw,1.16rem);max-width:min(50%,52ch)}
   .pilot-pricing .tiers {position:relative}
 }
 @media(max-width:54rem) {
@@ -168,7 +152,7 @@ footer nav { justify-content: center }
 .story-list article { padding: clamp(1.5rem,2.8vw,2.5rem); background: var(--mist); border-radius: 1rem }
 .story-list article + article { margin-top: 1rem }
 .ready .story-list article { margin-top: 0 }
-.story-list h3 { font: italic 400 clamp(1.95rem,2.8vw,2.9rem)/1.05 var(--serif); letter-spacing: -.025em; text-wrap: balance }
+.story-list h3 { font: italic 400 clamp(1.95rem,2.8vw,2.9rem)/1.05 var(--heading); letter-spacing: -.025em; text-wrap: balance }
 .story-list article > div { border-top: 1px solid #b9cfc1; margin-top: 1.25rem; padding-top: 1.2rem }
 .story-list p { margin-block: .4rem 1rem }
 .story-list small { display: block; font-weight: 600; font-size: .92rem }
@@ -217,9 +201,6 @@ footer nav { justify-content: center }
 .letter #mail-result:empty { display: none }
 
 /* Compact screens */
-@media (min-width: 106rem) {
-  .interior::before { max-width: 112rem; margin: auto; mask-image: linear-gradient(transparent, black 15% 80%, transparent),linear-gradient(to right,transparent,black 8% 90%,transparent); mask-composite: intersect }
-}
 @media (min-width: 56.01rem) and (max-width: 70rem) {
   .mast nav { gap: 1rem; letter-spacing: -.02em }
   .mast .compact { padding-inline: 1rem }
@@ -236,7 +217,6 @@ footer nav { justify-content: center }
   .amount span { font-size: clamp(3rem,5.8vw,3.65rem) }
   .pilot-pricing .tier .button {padding-inline:.45rem;font-size:.92rem}
   .finder, .reasons { gap: 5% }
-  .page-intro h1 { font-size: 5.85vw }
   .answers .faq { display: grid; grid-template-columns: 1fr 2fr; gap: 1rem }
   footer .wrap { gap: 1.25rem; justify-content: center }
   footer nav { font-size: .91rem; gap: .5rem 1.15rem }
@@ -261,17 +241,8 @@ footer nav { justify-content: center }
   footer .wrap { justify-content: space-between }
   footer nav { width: 100% }
   footer span { margin-right: 0 }
-  .page-intro h1 { font-size: 6.6vw }
-  .interior::before { background-position-x: 76% }
-  .page-intro p { max-width: 56%; font-size: 1.05rem }
 }
 @media (max-width: 42rem) {
-  .interior { --sky: clamp(13.5rem,44vw,19rem); background: linear-gradient(#fff6e7 0 15rem,var(--body) 37rem) }
-  .interior::before { display: none }
-  .page-intro { position: relative; padding-block: 2.1rem calc(var(--sky) - 1.8rem); text-align: center }
-  .page-intro::after { position: absolute; content: ""; inset: auto 0 -2rem; height: var(--sky); z-index: -1; background: url('assets/in-flight.webp') 96% center/cover; mask-image: linear-gradient(transparent,black 18% 85%,transparent) }
-  .page-intro h1 { max-width: 100%; font-size: clamp(2.55rem,10.5vw,4rem) }
-  .page-intro p { margin-inline: auto; max-width: 26rem; text-wrap: balance }
   .quick-links { justify-content: center; gap: .6rem 1rem }
   .quick-links a { font-size: .94rem }
   .inset, .interior .answers { width: 92% }
@@ -315,41 +286,25 @@ footer nav { justify-content: center }
   .story-choices h2 { font-size: 2.1rem }
 }
 
-/* A single print fills each title spread. Leave the bird and foreground unobstructed. */
-[data-page=pricing] { --print:url(assets/summit.webp) }
-[data-page=faq] { --print:url(assets/blossom.webp) }
-[data-page=contact] { --print:url(assets/lakeside.webp) }
-:is(.interior:not([data-page=why]),.brand) {background:linear-gradient(#fff4e2,#faecd7 10rem,var(--body) 30rem)}
-.interior:not([data-page=why])::before {content:none}
-.interior:not([data-page=why]) .page-intro {
-  position:relative;display:grid;align-items:center;
-  min-height:22vw;padding-block:2rem 3rem;margin-bottom:clamp(1.5rem,3vw,3rem);
+/* Interior title spread */
+.page-intro { background:var(--lavender); border-bottom:var(--panel); margin-bottom:clamp(2rem,4vw,4rem) }
+.page-intro .wrap { display:grid; grid-template-columns:minmax(0,1fr) 26%; align-items:center; gap:7%; padding-block:clamp(2rem,4.6vw,4.4rem) }
+.page-intro h1 { font-size:clamp(2.15rem,5vw,4.8rem); text-wrap:balance }
+.page-intro p { margin-top:1.2rem; max-width:47em; font-size:clamp(1rem,1.42vw,1.23rem) }
+.page-intro .comic { width:100%; transform:rotate(4deg) }
+.brand .brand-intro { text-align:center; padding-block:3rem }
+.kit .brand-intro p { margin-inline:auto }
+.signals > div, .interior .tier, .interior .correspondence, .interior .stories, .interior .answers, .support-body .support-topics {
+  background:var(--body); border:var(--panel); border-radius:4px; box-shadow:var(--shadow);
 }
-.interior:not([data-page=why]) .page-intro::after {
-  position:absolute;content:"";inset:0;z-index:-1;height:auto;
-  background:var(--print) 71% bottom /cover no-repeat;
-  mask-image:linear-gradient(transparent,#000 6%);
-}
-.brand .brand-intro {position:relative;text-align:center;padding-bottom:clamp(5rem,9vw,10rem)}
-.kit .brand-intro p {margin-inline:auto}
-.brand .brand-intro::after {
-  position:absolute;content:"";inset:0 calc(50% - 50vw);z-index:-1;
-  background:url(assets/valley.webp) center bottom/cover;
-  mask-image:linear-gradient(transparent 32%,#0004 63%,#000 93%,transparent)
+.signals > div, .support-body .support-topics { padding:clamp(1rem,2vw,1.65rem) }
+.signals > div:nth-child(2) { background:var(--paper) }
+@container (max-width:42em) {
+  .page-intro .wrap { display:block }
+  .page-intro .comic { display:none }
+  .interior h2 { font-size:clamp(1.65rem,7vw,2.5rem) }
 }
 .tier .invited {display:block;padding:.9rem .15rem .15rem;font-weight:590;font-size:.91rem;text-align:center;color:var(--pine);text-underline-offset:.23em}
-@media (min-width:42.01rem) {
- .page-intro h1 {max-width:58%}
- .page-intro p {max-width:min(50%,47ch)}
- .page-intro {padding-block:clamp(2.6rem,4.5vw,5rem) 2.6rem}
- .interior:not([data-page=why]) .page-intro h1 {font-size:clamp(2.7rem,5.1vw,5.5rem);max-width:55%}
- .interior:not([data-page=why]) .page-intro::after {background-image:linear-gradient(90deg,#faecd7 2%,#faecd7ec 49%,transparent 64%),var(--print)}
-}
-@media (max-width:42rem) {
- .interior:not([data-page=why]) .page-intro {padding-block:1.6rem calc(42vw + 1.1rem)}
- .interior:not([data-page=why]) .page-intro::after {inset:auto 0 0;height:42vw;background-position:90% bottom}
- .hero-actions {flex-wrap:wrap}
-}
 .letter [hidden] { display:none }
 .letter input[type=email] { margin:.5rem 0 1rem; width:100%; padding:.78rem 1rem; font:inherit; border:1px solid #87968c; border-radius:.75rem; background:white }
 

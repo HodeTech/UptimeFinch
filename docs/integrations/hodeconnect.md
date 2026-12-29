@@ -1,10 +1,10 @@
 # UptimeFinch · HodeConnect integration handoff
 
-**27 December 2026 · REST v2 · Local qualification only.** [Owner direction](../reviews/owner.md#hodeconnect-integration) · [ADR-23](../decisions/23-hodeconnect.md) · [M4f decision](../decisions/24-hodeconnect-m4f.md) · [Evidence and delivery matrix](../evidence/hodeconnect-m4f.md) · [F06-02](../roadmap/current.md#engineering-tasks)
+**28 December 2026, Istanbul · REST v2 · Merged, local qualification only.** [Owner direction](../reviews/owner.md#hodeconnect-integration) · [ADR-23](../decisions/23-hodeconnect.md) · [M4f decision](../decisions/24-hodeconnect-m4f.md) · [Evidence and delivery matrix](../evidence/hodeconnect-m4f.md) · [F06-02](../roadmap/current.md#engineering-tasks)
 
 ## Ownership and environments
 
-HodeTech/UptimeFinch on `development` started at `596a2a4`, implemented v2 at `ae1f18f` and reviewed it at `d2c7f81` and `5865133`. See the [PR 9 follow-up](../evidence/pr-9-remediation.md). The [reviewed product contract](../evidence/hodeconnect-m4f.md#reviewed-product-contract) pairs UptimeFinch `37686ff` with HodeConnect `5380b20ad756aad5bf9e99445b99a0d989e9ae8f`. Read `docs/integrations/README.md` and its product guides at that revision. Use only `contracts/v2.openapi.json` (OpenAPI 3.1, API 2.0.0, SHA-256 `910e986c465db221a78cb42680043b0cac8d5ab6aaabe4d472336a6b06013488`). Cemil ILIK owns product approval. Identity and Messaging own integration.
+HodeTech/UptimeFinch on `development` started at `596a2a4`, implemented v2 at `ae1f18f` and reviewed it at `d2c7f81` and `5865133`. [PR 9](../evidence/pr-9-remediation.md#merge-and-verification) merged at `9b3ad52`. The isolated check on that merge repeated the contract digest check, sign-in, 30 bilingual samples and five M4f groups with the same pinned producer. The [reviewed product contract](../evidence/hodeconnect-m4f.md#reviewed-product-contract) pairs UptimeFinch `37686ff` with HodeConnect `5380b20ad756aad5bf9e99445b99a0d989e9ae8f`. Read `docs/integrations/README.md` and its product guides at that revision. Use only `contracts/v2.openapi.json` (OpenAPI 3.1, API 2.0.0, SHA-256 `910e986c465db221a78cb42680043b0cac8d5ab6aaabe4d472336a6b06013488`). Cemil ILIK owns product approval. Identity and Messaging own integration.
 
 | Record | Local | Staging | Production |
 | --- | --- | --- | --- |

@@ -1,3 +1,5 @@
+import { canCustomize, dashboardPages, editorialTools, pageLive } from './customer-access.ts';
+import { applicationProgress } from './admissions/views.ts';
 import { inboxCount } from './team/requests.ts';
 import { teamPath } from './team/controls.ts';
 import { teamRole } from './team/authority.ts';
@@ -58,7 +60,7 @@ import { date, details, dns, editor, revision, select, setupDraft, setupProblem 
 import { benefit } from './promotions.ts';
 import { renewalFields } from './operations/opening.ts';
 
-function stateName(c: Context, r: PageRecord) {
+function stateName(c: Context, r: Pick<PageRecord, 'state'>) {
   const tr = t(c);
   if (r.state === 'submitted') return tr('In review', 'İncelemede');
   if (r.state === 'changes') return tr('Needs changes', 'Düzeltme bekliyor');
@@ -67,10 +69,7 @@ function stateName(c: Context, r: PageRecord) {
 export function overview(c: Context, store: Store, user: Actor) {
   const tr = t(c);
   const ownerScope = user.scope;
-  const rows = store.db.all<PageRecord & Pick<Contract, 'until' | 'plan'> & { pending: number }>(
-    "SELECT p.id,p.domain,p.host,p.owner,p.state,p.updated,p.verified,p.dirty,t.until,t.plan,CASE WHEN p.owner=? AND p.state='active' THEN (SELECT count(*) FROM monitor_request q JOIN page_identity pi ON pi.page=q.page AND pi.binding=q.binding WHERE q.page=p.id AND q.owner=p.owner AND q.payload IS NOT NULL) ELSE 0 END pending FROM pages p LEFT JOIN platforms t ON t.domain=p.domain AND t.owner=p.owner WHERE (p.owner=? OR p.id IN (SELECT page FROM members WHERE principal=?)) AND (?=0 OR (p.state='active' AND EXISTS(SELECT 1 FROM platform_term x WHERE x.domain=p.domain AND x.retired IS NULL) AND (p.owner=? OR EXISTS (SELECT 1 FROM team_grant g WHERE g.domain=p.domain AND g.principal=? AND g.page IN ('',p.id) AND g.role IN ('publisher','backup','viewer','responder'))))) ORDER BY p.updated DESC",
-    [user.id, user.id, user.id, Number(!!user.operations), user.id, user.id]
-  );
+  const rows = dashboardPages(store, user, true);
   const target = user.plan ? '/setup?plan=' + user.plan : '/setup';
   const create = ownerScope ? link(c, target, tr('Create a page', 'Sayfa oluştur') + ' →', true) : '';
   const guide = link(c, '/help', tr('Getting started', 'İlk adımlar'));
@@ -78,12 +77,9 @@ export function overview(c: Context, store: Store, user: Actor) {
   const inbox = invitations
     ? `<section class="row">${invitations} ${tr(invitations === 1 ? 'team invitation' : 'team invitations', 'ekip daveti')} ${link(c, '/team?view=mine', tr('Review invitations', 'Davetleri incele'), true)}</section>`
     : '';
+  const progress = user.operations ? applicationProgress(c, store, user) : '';
   if (!rows.length) {
     if (user.operations) {
-      const draft = store.db.get<{ id: string; host: string }>(
-        "SELECT id,host FROM admission_application WHERE owner=? AND state='draft' ORDER BY updated DESC LIMIT 1",
-        [user.id]
-      );
       const roles = new Set(store.db.all<{ role: string }>(
         `SELECT role FROM team_grant JOIN platform_term USING(domain) WHERE principal=? AND retired IS NULL
          UNION SELECT 'admin' FROM platforms JOIN platform_term USING(domain) WHERE owner=? AND retired IS NULL`,
@@ -94,18 +90,19 @@ export function overview(c: Context, store: Store, user: Actor) {
         ${roles.has('billing') ? link(c, '/billing', tr('Plan and billing', 'Paket ve faturalama')) : ''}
         ${roles.has('support') ? link(c, '/support', tr('Support', 'Destek')) : ''}
         ${roles.has('privacy') ? link(c, '/migration', tr('Import and export', 'Veri aktarımı')) : ''}</div></section>` : '';
+      if (user.enterpriseLinked) return inbox + access + guide;
+      if (progress) return inbox + progress + access;
       return (
         inbox + access +
         '<section class="welcome"><div><h2>' +
-        (draft ? esc(draft.host || tr('Set up your status page', 'Durum sayfanızı hazırlayın')) : tr('Applications and invitations', 'Başvurular ve davetler')) +
+        tr('Applications and invitations', 'Başvurular ve davetler') +
         '</h2><p>' +
         tr(
           'Choose a plan, add your services and select a monitoring method. You can resume a draft or join an existing team.',
           'Paketinizi seçin, hizmetleri ekleyin ve izleme yöntemini belirleyin. Taslağınıza dönebilir veya mevcut bir ekibe katılabilirsiniz.'
         ) +
         '</p><div class="row">' +
-        (draft ? link(c, '/applications?id=' + encodeURIComponent(draft.id), tr('Continue application', 'Başvuruya devam et'), true)
-          : link(c, '/applications', tr('My applications', 'Başvurularım'), true)) +
+        link(c, '/applications', tr('My applications', 'Başvurularım'), true) +
         (invitations || roles.size ? '' : link(c, '/team?view=mine', tr('Team invitations', 'Ekip davetleri'))) +
         '</div></div></section>'
       );
@@ -118,17 +115,27 @@ export function overview(c: Context, store: Store, user: Actor) {
       <div class="row">${create}${guide}</div></div></section>
       <ol class="milestones"><li>${tr('Account verified', 'Hesap doğrulandı')}</li><li>${tr('Page setup', 'Sayfa kurulumu')}</li><li>${tr('DNS and review', 'DNS ve inceleme')}</li><li>${tr('Publication', 'Yayın')}</li></ol>`;
   }
+  const canOpen = (row: (typeof rows)[number]) =>
+    row.state === 'active' && pageLive(store, row, row.until);
+  const ownerLinks = (r: (typeof rows)[number]) => {
+    if (r.owner !== user.id || !canOpen(r)) return '';
+    const brand = canCustomize(store, r.setupPlan, r.plan)
+      ? link(c, '/brand?id=' + r.id, tr('Theme and branding', 'Tema ve marka') + ' →')
+      : '';
+    const requestLabel = tr(r.pending === 1 ? ' request' : ' requests', ' talep');
+    const pending = r.pending ? ' · ' + r.pending + requestLabel : '';
+    return brand + link(c, '/sources?id=' + r.id, tr('Monitoring', 'İzleme') + pending + ' →');
+  };
   return (
-    inbox + `<div class="overview-tools"><h2>${rows.length} ${tr(rows.length === 1 ? 'status page' : 'status pages', 'durum sayfası')}</h2>
-    <div class="row">${create}${link(c, '/help?topic=services', tr('Service guide', 'Hizmet rehberi'))}</div></div>` +
+    inbox + progress + `<div class="overview-tools"><h2>${rows.length} ${tr(rows.length === 1 ? 'status page' : 'status pages', 'durum sayfası')}</h2>
+    <div class="row">${create}${link(c, '/settings', tr('Manage settings', 'Ayarları yönet'))}${user.operations ? link(c, '/help', tr('Management guide', 'Yönetim rehberi')) : link(c, '/help?topic=services', tr('Service guide', 'Hizmet rehberi'))}</div></div>` +
     rows
       .map(
-        (r) => `<section class="record platform" data-state="${r.state}">
-    <div><h2>${link(c, '/page?id=' + r.id, r.host)}</h2><small>${tr('Last change', 'Son değişiklik')} · ${date(r.updated)}</small></div>
+        (r) => `<section class="record platform" data-state="${r.state === 'active' && !canOpen(r) ? 'inactive' : r.state}">
+    <div>${r.title && r.title !== r.host ? '<strong class="page-label">' + esc(r.title) + '</strong>' : ''}<h2>${link(c, '/page?id=' + r.id, r.host)}</h2><small>${tr('Last change', 'Son değişiklik')} · ${date(r.updated)}</small></div>
     <div class="platform-links"><span class="tag">${stateName(c, r)}${r.state === 'active' && r.plan ? ' · ' + PLANS[r.plan].name + ' · ' + snapshotStatus(c, store, r, r) : ''}</span>
-    ${r.owner === user.id && r.state === 'active' && r.verified <= store.now && r.until > store.now && authorized(store, r)
-      ? link(c, '/sources?id=' + r.id, tr('Monitoring', 'İzleme') + (r.pending ? ' · ' + r.pending + tr(r.pending === 1 ? ' request' : ' requests', ' talep') : '') + ' →')
-      : ''}
+    ${link(c, '/settings?id=' + encodeURIComponent(r.id), tr('Page settings', 'Sayfa ayarları') + ' →')}
+    ${ownerLinks(r)}
     ${user.operations && r.owner === user.id && r.state === 'active'
       ? link(c, teamPath(r.domain, '', r.id), tr('Team access', 'Ekip erişimi') + ' →')
       : ''}</div></section>`
@@ -278,7 +285,7 @@ interface Workspace {
   live: boolean;
   publisher: boolean;
   enabled: boolean;
-  role: string;
+  responder: boolean;
 }
 function serviceNames(c: Context, store: Store, r: PageRecord, s: Setup) {
   return new Map(displayServices(store, r.id, s.primary, lang(c)).map((x) => [x.value, x.label]));
@@ -378,7 +385,15 @@ function branded(store: Store, r: PageRecord) {
     identity(store, r.id).binding,
   ]);
 }
-function design(c: Context, store: Store, user: Actor, r: PageRecord, s: Setup, live: boolean) {
+function appearanceLinks(c: Context, store: Store, r: PageRecord, s: Setup, contract: Contract) {
+  const tr = t(c);
+  if (!canCustomize(store, s.plan, contract.plan))
+    return '<small>' + tr('Branding and visitor languages are unavailable.', 'Marka ve ziyaretçi dili ayarları kullanılamıyor.') + '</small>';
+  return link(c, '/brand?id=' + r.id, tr('Branding', 'Sayfa görünümü')) +
+    link(c, '/languages?id=' + r.id, tr('Languages and service names', 'Diller ve hizmet adları'));
+}
+
+function design(c: Context, store: Store, user: Actor, r: PageRecord, s: Setup, live: boolean, contract: Contract) {
   if (!live) return details(c, s) + dns(c, r);
   const tr = t(c);
   const fields =
@@ -386,7 +401,7 @@ function design(c: Context, store: Store, user: Actor, r: PageRecord, s: Setup, 
     editor(c, s, true, undefined, undefined, branded(store, r)) +
     button(tr('Publish changes', 'Değişiklikleri yayımla'), 'settings');
   return (
-    `<nav class="row">${user.id === r.owner ? link(c, '/sources?id=' + r.id, tr('Monitoring and connections', 'İzleme ve bağlantılar')) : ''}${link(c, '/brand?id=' + r.id, tr('Branding', 'Marka görünümü'))}${link(c, '/languages?id=' + r.id, tr('Languages and service names', 'Diller ve hizmet adları'))}</nav>` +
+    `<nav class="row">${user.id === r.owner ? link(c, '/sources?id=' + r.id, tr('Monitoring and connections', 'İzleme ve bağlantılar')) : ''}${appearanceLinks(c, store, r, s, contract)}</nav>` +
     `<p>${tr('Complete translations on all visible updates before adding a language. Services with published history must remain listed.', 'Yeni bir dil eklemeden önce görünen duyuruları çevirin. Yayın geçmişi olan hizmetler listede kalmalıdır.')}</p>` +
     `<details><summary>${tr('Rename a service without losing subscribers', 'Aboneleri koruyarak hizmet adını değiştir')}</summary>${renameForm(c, store, user, r)}</details>
     <p>${tr('Removing a line retires that service. Adding it again creates a new audience.', 'Bir satırı silmek hizmeti sonlandırır. Tekrar eklerseniz abonelikler aktarılmaz.')}</p>` +
@@ -424,7 +439,7 @@ function snapshotStatus(
   )
     return tr('Expired · temporary public access', 'Süre doldu · geçici açık yayın');
   if (contract.until <= store.now) return tr('Expired', 'Süresi doldu');
-  if (!authorized(store, p)) return tr('Suspended', 'Askıda');
+  if (p.verified > store.now || !authorized(store, p)) return tr('Suspended', 'Askıda');
   return p.dirty ? tr('Publication queued', 'Yayın bekliyor') : tr('Snapshot written', 'Yayın kaydedildi');
 }
 
@@ -707,8 +722,8 @@ function settingsFeedback(c: Context, action: string, key?: string): [string, st
   if (key === 'brand-workflow')
     return [
       tr(
-        'Use Branding to change the title, accent color or service order.',
-        'Başlığı, vurgu rengini veya hizmet sırasını değiştirmek için Marka görünümü bölümünü kullanın.'
+        'Use Branding to change the theme, title, accent color or service order.',
+        'Temayı, başlığı, vurgu rengini veya hizmet sırasını değiştirmek için Marka görünümü bölümünü kullanın.'
       ),
     ];
   if (key === 'locale-workflow')
@@ -912,8 +927,7 @@ function designDraft(c: Context, store: Store, context: DraftContext, contract: 
             draftButton(c, draft, 'settings', tr('Publish changes', 'Değişiklikleri yayımla')),
           user
         );
-  content += link(c, '/brand?id=' + r.id, tr('Branding', 'Marka görünümü'));
-  content += link(c, '/languages?id=' + r.id, tr('Languages and service names', 'Diller ve hizmet adları'));
+  if (pageLive(store, r, contract.until)) content += appearanceLinks(c, store, r, settings, contract);
   return { current, content };
 }
 
@@ -993,7 +1007,7 @@ function confirmedWithdrawal(store: Store, pageId: string, value: string | undef
 
 function updatesTab(c: Context, store: Store, workspace: Workspace) {
   const tr = t(c);
-  const { r, s, contract, publisher, live, role } = workspace;
+  const { r, s, contract, publisher, live, responder } = workspace;
   const before = c.req.query('before');
   const { items, next } = editorialPage(store, r.id, before);
   const base = '/page?id=' + r.id + '&tab=updates';
@@ -1006,7 +1020,7 @@ function updatesTab(c: Context, store: Store, workspace: Workspace) {
     content += `<nav aria-label="${tr('Update history', 'Duyuru geçmişi')}">
     ${before ? link(c, base, tr('Latest updates', 'Son duyurular')) : ''}
     ${next ? link(c, base + '&before=' + next, tr('Older updates', 'Önceki duyurular')) : ''}</nav>`;
-  if (live && (publisher || role === 'responder')) {
+  if (live && s.plan === contract.plan && (publisher || responder)) {
     const help = contract.plan === 'launch' ? '' : pollingExample(lang(c));
     const tools = `<div class="row">${link(c, '/updates?id=' + encodeURIComponent(r.id), tr('Incidents and maintenance', 'Olaylar ve bakım'), true)}${!publisher || contract.plan === 'launch' ? '' : link(c, '/templates?id=' + encodeURIComponent(r.id), tr('Templates', 'Şablonlar'))}</div>`;
     content = tools + statusReadiness(lang(c), s.languages, current) + help + content;
@@ -1105,11 +1119,11 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
       tr = t(c);
     const { settings: s, r, contract, role } = getPage(store, c.req.query('id') ?? '', user);
     if (!contract) return applicationStatus(c, store, user, r, s);
-    const live = contract.until > store.now && authorized(store, r),
+    const live = pageLive(store, r, contract.until),
       owner = role === 'owner';
     const tab = c.req.query('tab') ?? 'updates',
       tabs: Record<string, string> = { updates: tr('Updates', 'Duyurular') };
-    const publisher = (owner || role === 'editor') && mayPublish(store, r, user.id);
+    const { publisher, responder } = editorialTools(store, r, user, role);
     const enabled = publisher && available(store);
     if (publisher)
       tabs.delivery = enabled
@@ -1142,10 +1156,10 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
         content = terms(c, store, contract) + benefit(c, store, r, user);
         break;
       case 'design':
-        content = design(c, store, user, r, s, live);
+        content = design(c, store, user, r, s, live, contract);
         break;
       default:
-        content = updatesTab(c, store, { r, s, user, contract, live, publisher, enabled, role });
+        content = updatesTab(c, store, { r, s, user, contract, live, publisher, enabled, responder });
     }
     if (owner && user.operations && !r.verified && contract.until > store.now) {
       content =
@@ -1172,7 +1186,7 @@ export function workspaces(management: Hono, admin: Hono, store: Store) {
         content;
     }
     const status = publicationStatus(c, store, r, contract, live);
-    const header = `<div class="workspace-meta"><strong>${status}</strong><small>${tr('Last change', 'Son değişiklik')} · ${date(r.updated)} · v${r.version}</small></div>`;
+    const header = `<div class="workspace-meta"><strong>${status}</strong>${link(c, '/settings?id=' + encodeURIComponent(r.id), tr('All settings · ', 'Tüm ayarlar · ') + r.host)}<small>${tr('Last change', 'Son değişiklik')} · ${date(r.updated)} · v${r.version}</small></div>`;
     return c.html(page(c, 'management', s.title, header + nav + content, user));
   });
   management.post('/manage', async (c) => {

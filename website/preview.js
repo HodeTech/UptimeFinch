@@ -9,7 +9,7 @@ function dailyHistory(demo, track) {
   function inspect(visible) {
     const i = input.valueAsNumber;
     const cell = days[i];
-    const status = cell.classList.contains('slow') ? 'slow' : cell.classList.contains('unknown') ? 'unknown' : 'ok';
+    const status = ['slow', 'unknown'].find(name => cell.classList.contains(name)) ?? 'ok';
     const label = date.format(today - (days.length - 1 - i) * 86400000);
     tip.textContent = `${label} · ${demo.dataset[status]}`;
     input.setAttribute('aria-valuetext', tip.textContent);
@@ -25,7 +25,7 @@ function dailyHistory(demo, track) {
 
   function adjustRange() {
     input.min = compact.matches ? '60' : '0';
-    inspect(false);
+    inspect(document.activeElement === input);
   }
   compact.addEventListener('change', adjustRange);
   adjustRange();

@@ -24,10 +24,10 @@ export function publishingQuestions(t, limited = false) {
       t('On Launch, authors with publishing access can publish their own submissions. Team and Scale provide templates and require independent review. A team member other than the author publishes the approved version.',
         'Launch paketinde yayın yetkisi olan yazar kendi gönderisini yayımlayabilir. Team ve Scale paketlerinde şablon kullanabilirsiniz. Bağımsız onay gerekir ve onaylanan sürümü yazardan başka biri yayımlar.')],
     ['branding', t('How can I customize the page?', 'Sayfanın görünümünü nasıl özelleştirebilirim?'),
-      limited ? t('Preview your logo, colors and service groups on mobile and desktop. You can restore the previous appearance.',
-        'Logo, renk ve hizmet gruplarını mobil ve masaüstü görünümlerinde inceleyebilir, önceki görünüme dönebilirsiniz.') :
-      t('Preview your logo, colors and service groups on mobile and desktop. You can restore the previous appearance. Maintain a shared theme on Team or individual page designs on Scale.',
-        'Logo, renk ve hizmet gruplarını mobil ve masaüstü görünümlerinde inceleyebilir, önceki görünüme dönebilirsiniz. Team ile ortak tema, Scale ile sayfaya özel tasarım kullanabilirsiniz.')],
+      limited ? t('Choose from four themes. Preview your logo, accent color and service groups on mobile and desktop. You can restore the previous appearance.',
+        'Dört temadan birini seçin. Logonuzu, vurgu renginizi ve hizmet gruplarınızı telefon ve masaüstü görünümlerinde inceleyin. Önceki görünüme dönebilirsiniz.') :
+      t('Choose from four themes. Preview your logo, accent color and service groups on mobile and desktop. You can restore the previous appearance. Maintain a shared theme on Team or individual page designs on Scale.',
+        'Dört temadan birini seçin. Logonuzu, vurgu renginizi ve hizmet gruplarınızı telefon ve masaüstü görünümlerinde inceleyin. Önceki görünüme dönebilirsiniz. Team ile ortak tema, Scale ile sayfaya özel tasarım kullanabilirsiniz.')],
     ['archive', t('Can I look up a past incident?', 'Geçmiş bir olayı bulabilir miyim?'),
       t('Filter the history by service and date. Select a report to read its updates. Planned maintenance appears separately from measured outages.',
         'Geçmişi hizmete ve tarihe göre filtreleyin. Gelişmeleri okumak için ilgili kaydı açın. Planlı bakım ve ölçülen kesinti ayrı gösterilir.')],

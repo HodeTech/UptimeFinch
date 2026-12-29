@@ -2,6 +2,8 @@
 
 [Phase 06](../roadmap/current.md#engineering-tasks) · [Recovery rehearsal](../runbooks/cx33-production.md#recovery-sequence) · [Application checkout](../reference/contracts.md#application-checkout-v1) · [Reader limits](../reference/public-updates.md#reader-capacity)
 
+[PR 9 merge and final verification](pr-9-remediation.md#merge-and-verification) records the later checks on `4a7012a` and `9b3ad52`. The local rehearsals below retain their original scope.
+
 ## Scope and decisions
 
 The starting point was the development worktree based on `8a450a2`, including pending recovery, access, upload, coupon and CI changes. This record describes the combined candidate. It grants no authority for hosted customer operations, sending, provisioning, settlement or deployment. Keep F06-06 open.

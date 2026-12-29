@@ -14,6 +14,8 @@ Later on 23 December 2026 UTC, [PR 7](phase05-commerce.md#merge-and-verification
 
 On 25 December 2026 UTC, [PR 8](pr-8-remediation.md#merge-and-verification) merged Phase 06 preparation, service monitoring and application checkout at `abb25c7`. Validation, packaging, monthly monitoring history and both SonarCloud quality gates passed. The Master workflow produced a pilot archive and skipped deployment. The separate shared CX33 profile was checked in isolation.
 
+On 27 December 2026 UTC, [PR 9](pr-9-remediation.md#merge-and-verification) merged at `9b3ad52`. It adds the [HodeConnect handoff](../integrations/hodeconnect.md), plan controls, capacity diagnostics, platform v26 and [inventory v6](../decisions/25-audit-and-backup-trust.md). The journal stays at v4. Validation and packaging passed on retry. The pilot archive matched the isolated build. The shared profile remains held. No deployment followed the merge.
+
 Prior reviews identified [PR 2](https://github.com/HodeTech/UptimeFinch/pull/2) at `87787ee` as the private installation. The [26 December placement review](phase06-execution.md#external-evidence-and-next-actions) leaves that deployment unverified. The [owner review follow-up](pr-2-remediation.md) defines registration and eligibility for that release. See [current product capabilities and gaps](../reviews/product-capabilities-tr.md) for the scope of the merged package.
 
 ## Procedure

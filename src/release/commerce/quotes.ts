@@ -3,6 +3,7 @@ import { estimate, PLANS, maxQuoteCents } from '../../domain/plans.ts';
 import { randomToken } from '../../lib/crypto.ts';
 import { escapeHtml as esc } from '../../web/html.ts';
 import { accountActive, principal } from '../accounts/sessions.ts';
+import { preserveZone } from '../management-ui.ts';
 import { check, confirmAction, day, field, form, hidden, input, t, type Actor, type Store } from '../core.ts';
 import type { Access } from './sponsor.ts';
 
@@ -160,7 +161,7 @@ export function quoteView(
     latestQuote && (finance || (JSON.parse(latestQuote.scope)[1].ownership ?? 0) === transferVersion(store, row.domain))
       ? latestQuote
       : undefined;
-  const submit = (body: string) => form(c, '/billing', hidden('domain', row.domain) + body, user);
+  const submit = (body: string) => form(c, preserveZone(c, '/billing'), hidden('domain', row.domain) + body, user);
   let html =
     '<section><h2>' +
     tr('Price estimate', 'Fiyat tahmini') +

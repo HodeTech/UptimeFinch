@@ -57,17 +57,24 @@ function passkeyPanel(c: Context, store: Store, actor: Actor, recent: boolean) {
     (recent && keys.length < 4
       ? form(c, '/account/passkey', button(tr('Add a passkey', 'Geçiş anahtarı ekle'), 'register'), actor)
       : '') +
+    (recent
+      ? ''
+      : '<p>' + tr(
+          'Verify again to add or remove a passkey.',
+          'Geçiş anahtarı eklemek veya kaldırmak için yeniden doğrulama yapın.'
+        ) + '</p>') +
     keys
-      .map((key) =>
-        form(
+      .map((key, index) => {
+        const label = tr('Passkey ', 'Geçiş anahtarı ') + (index + 1) + ' · ' + date(key.created);
+        if (!recent) return '<p>' + label + '</p>';
+        return form(
           c,
           '/account',
-          hidden('key', key.id) +
-            date(key.created) +
+          hidden('key', key.id) + label +
             confirmAction(c, tr('Remove passkey', 'Geçiş anahtarını kaldır'), 'remove', true),
           actor
-        )
-      )
+        );
+      })
       .join('') +
     (recent && individual(store, principal(store, actor.id)!)
       ? form(
@@ -171,6 +178,7 @@ export function accountRoutes(management: Hono, admin: Hono, store: Store) {
           c,
           realm,
           tr('Account security', 'Hesap güvenliği'),
+          (realm === 'management' ? link(c, '/settings', tr('All settings', 'Tüm ayarlar')) : '') +
           (feedback ? '<p role="status">' + feedback + '</p>' : '') +
             (latest
               ? '<p role="alert">' +

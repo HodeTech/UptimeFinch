@@ -7,6 +7,7 @@ const paths = {
   '/support': 'M4 14V9a8 8 0 1 1 16 0v8l-6 4 M3 11h4v6H3z M17 11h4v6h-4z',
   '/migration': 'M4 8h15l-4-4 M20 16H5l4 4',
   '/restricted': 'M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3',
+  '/settings': 'M3 6h6m4 0h8M3 12h12m4 0h2M3 18h3m4 0h11M9 4h4v4H9zM15 10h4v4h-4zM6 16h4v4H6z',
   '/account': 'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21a8 7 0 1 1 16 0',
   '/applications': 'M5 3h14v18H5z M9 8h6 M9 12h6 M9 16h3',
   '/team': 'M13 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M2 20a7 6 0 0 1 14 0 M16 5a4 4 0 0 1 0 7 M17 14q5 1 5 6',
@@ -23,6 +24,9 @@ const paths = {
   '/diagnostics': 'M2 12h5l3-9 4 18 3-9h5',
 };
 export type Route = keyof typeof paths;
+export function isRoute(path: string): path is Route {
+  return Object.hasOwn(paths, path);
+}
 export type Destination = { path: Route; label: string };
 type Translate = (en: string, tr: string) => string;
 
@@ -32,7 +36,7 @@ export function destinations(user: Actor, tr: Translate, diagnostics: boolean) {
   if (user.monitored && (customer ? user.scope || user.operations : user.roles.includes('review')))
     routes.push({ path: '/sources', label: tr('Monitoring', 'İzleme') });
   if (user.operations) {
-    if (customer || user.roles.some((duty) => ['sales', 'review', 'finance', 'admin'].includes(duty)))
+    if ((customer && !user.enterpriseLinked) || user.roles.some((duty) => ['sales', 'review', 'finance', 'admin'].includes(duty)))
       routes.push({ path: '/applications', label: tr('Applications', 'Başvurular') });
     if (customer || user.roles.includes('review'))
       routes.push({ path: '/team', label: customer ? tr('Team access', 'Ekip erişimi') : tr('Access reviews', 'Erişim onayları') });
@@ -50,7 +54,10 @@ export function destinations(user: Actor, tr: Translate, diagnostics: boolean) {
   }
   if (user.portal === 'management') {
     if (user.scope) routes.push({ path: '/setup', label: tr('New page', 'Yeni sayfa') });
-    routes.push({ path: '/help', label: tr('Guide', 'Rehber') });
+    routes.push(
+      { path: '/settings', label: tr('Settings', 'Ayarlar') },
+      { path: '/help', label: tr('Guide', 'Rehber') }
+    );
     return routes;
   }
   const has = (role: Actor['roles'][number]) => user.roles.includes(role);
@@ -63,13 +70,17 @@ export function destinations(user: Actor, tr: Translate, diagnostics: boolean) {
     routes.push({ path: '/cases', label: tr('Investigations', 'İncelemeler') });
   if (has('operations') && diagnostics)
     routes.push({ path: '/diagnostics', label: tr('Service health', 'Sistem sağlığı') });
+  routes.push({ path: '/help', label: tr('Admin guide', 'Admin rehberi') });
   return routes;
 }
 export const symbol = (path: Route) =>
   `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[path]}"/></svg>`;
 
 export function navigation(routes: Destination[], title: string, current: string, href: (path: string) => string, menu: string) {
-  const parent = current === 'workspace' ? '/' : current === '/opening' ? '/applications' : current.split('/').slice(0, 2).join('/');
+  let parent = current.split('/').slice(0, 2).join('/');
+  if (current === 'workspace') parent = '/';
+  if (current === '/opening') parent = '/applications';
+  if (current === '/retirement' && routes.some(r => r.path === '/settings')) parent = '/portfolio';
   const items = routes.map(({ path, label }) => {
     const state =
       current === path
